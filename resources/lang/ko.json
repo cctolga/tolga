@@ -261,5 +261,12 @@
   "Couldn't save the reading model.": "읽기 모델을 저장할 수 없습니다.",
   "The reading model is damaged.": "읽기 모델이 손상되었습니다.",
   "This computer can't read text from pictures.": "이 컴퓨터는 이미지의 글자를 읽을 수 없습니다.",
-  "The subtitles for the next minutes are ready; the rest follow.": "다음 몇 분의 자막이 준비되었습니다. 나머지도 곧 준비됩니다."
+  "The subtitles for the next minutes are ready; the rest follow.": "다음 몇 분의 자막이 준비되었습니다. 나머지도 곧 준비됩니다.",
+  "Video Quality": "비디오 품질",
+  "Automatic": "자동",
+  "Battery Saver": "배터리 절약",
+  "Best Quality": "최고 화질",
+  "Automatic: the best picture when plugged in, the battery saver on battery.": "자동: 전원에 연결되어 있으면 최고 화질, 배터리 사용 중에는 배터리 절약.",
+  "Automatic (now: battery saver, on battery)": "자동 (현재: 배터리 절약, 배터리 사용 중)",
+  "Automatic (now: best quality, plugged in)": "자동 (현재: 최고 화질, 전원 연결됨)"
 }

@@ -261,5 +261,12 @@
   "Couldn't save the reading model.": "无法保存识别模型。",
   "The reading model is damaged.": "识别模型已损坏。",
   "This computer can't read text from pictures.": "这台电脑无法读取图像中的文字。",
-  "The subtitles for the next minutes are ready; the rest follow.": "接下来几分钟的字幕已就绪，其余的随后完成。"
+  "The subtitles for the next minutes are ready; the rest follow.": "接下来几分钟的字幕已就绪，其余的随后完成。",
+  "Video Quality": "视频质量",
+  "Automatic": "自动",
+  "Battery Saver": "省电",
+  "Best Quality": "最佳画质",
+  "Automatic: the best picture when plugged in, the battery saver on battery.": "自动：接通电源时画质最佳，使用电池时省电。",
+  "Automatic (now: battery saver, on battery)": "自动（当前：省电，使用电池）",
+  "Automatic (now: best quality, plugged in)": "自动（当前：最佳画质，已接通电源）"
 }

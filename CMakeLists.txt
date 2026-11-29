@@ -187,6 +187,8 @@ target_include_directories(tolga PRIVATE ${TOLGA_API_INCLUDE})
 
 # Translations: resources/lang/<code>.json are built into the program (src/I18n.cpp)
 file(GLOB _lang_files CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/lang/*.json)
+# (a changed translation runs CMake again, so the build has it; without this only new files did)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_lang_files})
 set(_lang_inc "")
 foreach(_f ${_lang_files})
   get_filename_component(_code ${_f} NAME_WE)

@@ -17,7 +17,7 @@
 
 namespace {
 constexpr int kThumbWidth = 240;
-constexpr int kMaxThumbs = 240;
+constexpr int kMaxThumbs = 100;  // (each one a short ffmpeg run: 240 kept a core busy for minutes)
 constexpr int kSearchSteps = 8;  // how far frameAt looks for a ready preview
 }
 
@@ -133,10 +133,15 @@ void Thumbnailer::run(std::string path, double duration, uint64_t gen) {
 
         char at[32];
         std::snprintf(at, sizeof at, "%.3f", index * interval);
-        const std::vector<std::string> args = {ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-                                               "-threads", "1", "-skip_frame", "nokey", "-noaccurate_seek",
-                                               "-ss", at, "-i", path, "-an", "-sn", "-dn", "-frames:v", "1",
-                                               "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"};
+        std::vector<std::string> args = {ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                                         "-threads", "1", "-skip_frame", "nokey", "-noaccurate_seek"};
+#ifdef __APPLE__
+        // the picture decoded by the graphics chip (HEVC 10-bit took the processor ~0.6 s each);
+        // ffmpeg decodes it itself where that can't be done
+        args.insert(args.end(), {"-hwaccel", "videotoolbox"});
+#endif
+        args.insert(args.end(), {"-ss", at, "-i", path, "-an", "-sn", "-dn", "-frames:v", "1",
+                                 "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"});
         tolga_sub::Process proc;
         if (!proc.start(args, logPath)) {
             std::fprintf(stderr, "[thumbs] could not start %s\n", ffmpeg.c_str());

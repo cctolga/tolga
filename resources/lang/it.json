@@ -261,5 +261,12 @@
   "Couldn't save the reading model.": "Impossibile salvare il modello di lettura.",
   "The reading model is damaged.": "Il modello di lettura è danneggiato.",
   "This computer can't read text from pictures.": "Questo computer non può leggere il testo dalle immagini.",
-  "The subtitles for the next minutes are ready; the rest follow.": "I sottotitoli dei prossimi minuti sono pronti; il resto arriva."
+  "The subtitles for the next minutes are ready; the rest follow.": "I sottotitoli dei prossimi minuti sono pronti; il resto arriva.",
+  "Video Quality": "Qualità video",
+  "Automatic": "Automatica",
+  "Battery Saver": "Risparmio batteria",
+  "Best Quality": "Massima qualità",
+  "Automatic: the best picture when plugged in, the battery saver on battery.": "Automatica: la migliore immagine con l'alimentatore collegato, il risparmio batteria a batteria.",
+  "Automatic (now: battery saver, on battery)": "Automatica (ora: risparmio batteria, a batteria)",
+  "Automatic (now: best quality, plugged in)": "Automatica (ora: massima qualità, alimentatore)"
 }

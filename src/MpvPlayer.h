@@ -92,6 +92,10 @@ public:
     // the cheaper scaling and no dithering of mpv's "fast" profile, for weak graphics
     // (OpenGL 2.1: Intel graphics before 2011), where the default ones can't keep up
     void useLightRendering();
+    // Battery saver (mpv's "fast" profile: simple scaling, no dithering etc.) or mpv's own,
+    // better looking defaults. The first call notes those defaults (after useLightRendering:
+    // old graphics stay light either way).
+    void setBatterySaver(bool on);
     // A property as text ("mpv-version", "ffmpeg-version"...), "" if unknown.
     std::string propertyString(const char* name) const;
 
@@ -182,6 +186,8 @@ private:
     mpv_render_context* m_render = nullptr;
     std::function<void()> m_wakeup;
     std::function<void()> m_newFrame;
+    std::vector<std::pair<std::string, std::string>> m_qualityDefaults;  // option, its value
+    int m_batterySaver = -1;  // -1: never set
     PlayerState m_state;
     float m_eqGains[kEqBands] = {};    // what the user set
     float m_eqApplied[kEqBands] = {};  // what the filter chain has now

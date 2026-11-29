@@ -198,6 +198,11 @@ public:
     Theme theme() const { return m_theme; }
     void setTheme(Theme theme);
     bool lightTheme() const;  // the light appearance is in use (after the last draw)
+    // How the video is drawn: Automatic (the best picture on power, the battery saver on
+    // battery; the default), always the battery saver, or always the best picture.
+    enum class VideoQuality { Automatic, BatterySaver, Best };
+    VideoQuality videoQuality() const { return m_quality; }
+    void setOnBattery(bool on) { m_onBattery = on; }  // (shown next to Automatic)
     void togglePanel(PanelTab tab);
     bool panelOpen() const { return m_panelOpen; }
     void togglePlaylist() { m_playlistOpen = !m_playlistOpen; poke(); }
@@ -311,6 +316,9 @@ private:
     const std::vector<std::string>* m_recent = nullptr;
     Theme m_theme = Theme::System;
     void loadTheme();
+    VideoQuality m_quality = VideoQuality::Automatic;
+    bool m_onBattery = false;
+    void setVideoQuality(VideoQuality q);
     bool m_defaultAvailable = false;
     bool m_offerDefault = false;
     std::string m_defaultNote;

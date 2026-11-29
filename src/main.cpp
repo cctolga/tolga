@@ -1033,6 +1033,27 @@ int main(int argc, char** argv) {
             }
         }
 
+        // ---- video quality: the battery saver on battery (Automatic) or as chosen
+        {
+            static Uint64 lastPowerCheck = 0;
+            static bool onBattery = false;
+            if (lastPowerCheck == 0 || SDL_GetTicks() - lastPowerCheck > 5000) {
+                lastPowerCheck = SDL_GetTicks();
+                onBattery = SDL_GetPowerInfo(nullptr, nullptr) == SDL_POWERSTATE_ON_BATTERY;
+            }
+            overlay.setOnBattery(onBattery);
+            const Overlay::VideoQuality q = overlay.videoQuality();
+            const bool saver = q == Overlay::VideoQuality::BatterySaver ||
+                               (q == Overlay::VideoQuality::Automatic && onBattery);
+            static int applied = -1;
+            if (int(saver) != applied) {
+                applied = int(saver);
+                player.setBatterySaver(saver);
+                trace("video quality: %s%s", saver ? "battery saver" : "best",
+                      q == Overlay::VideoQuality::Automatic ? (onBattery ? " (on battery)" : " (plugged in)") : "");
+            }
+        }
+
         // ---- a picture subtitle read as text: add it and show it (it then goes to the TV)
         {
             const SubtitleOcr::Status ocr = subtitleOcr.status();

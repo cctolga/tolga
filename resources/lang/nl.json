@@ -261,5 +261,12 @@
   "Couldn't save the reading model.": "Kon het leesmodel niet opslaan.",
   "The reading model is damaged.": "Het leesmodel is beschadigd.",
   "This computer can't read text from pictures.": "Deze computer kan geen tekst uit afbeeldingen lezen.",
-  "The subtitles for the next minutes are ready; the rest follow.": "De ondertitels voor de komende minuten zijn klaar; de rest volgt."
+  "The subtitles for the next minutes are ready; the rest follow.": "De ondertitels voor de komende minuten zijn klaar; de rest volgt.",
+  "Video Quality": "Videokwaliteit",
+  "Automatic": "Automatisch",
+  "Battery Saver": "Batterijbesparing",
+  "Best Quality": "Beste kwaliteit",
+  "Automatic: the best picture when plugged in, the battery saver on battery.": "Automatisch: het beste beeld op netstroom, batterijbesparing op de batterij.",
+  "Automatic (now: battery saver, on battery)": "Automatisch (nu: besparing, op batterij)",
+  "Automatic (now: best quality, plugged in)": "Automatisch (nu: beste kwaliteit, op netstroom)"
 }

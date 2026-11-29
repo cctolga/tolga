@@ -318,14 +318,16 @@ void applyThemeColors() {
     style.Colors[ImGuiCol_NavHighlight] = TV(0.18f, 0.80f, 0.76f, 1.0f);
 }
 
-std::string themeFile() {
+std::string settingFile(const char* name) {
     std::string path;
     if (char* pref = SDL_GetPrefPath("", "Tolga")) {
-        path = std::string(pref) + "theme.txt";
+        path = std::string(pref) + name;
         SDL_free(pref);
     }
     return path;
 }
+std::string themeFile() { return settingFile("theme.txt"); }
+std::string qualityFile() { return settingFile("video-quality.txt"); }
 
 }  // namespace
 
@@ -333,6 +335,17 @@ void Overlay::loadTheme() {
     std::ifstream in(utf8Path(themeFile()));
     std::string word;
     if (in >> word) m_theme = word == "dark" ? Theme::Dark : word == "light" ? Theme::Light : Theme::System;
+    std::ifstream q(utf8Path(qualityFile()));
+    if (q >> word)
+        m_quality = word == "saver" ? VideoQuality::BatterySaver : word == "best" ? VideoQuality::Best
+                                                                               : VideoQuality::Automatic;
+}
+
+void Overlay::setVideoQuality(VideoQuality q) {
+    m_quality = q;
+    std::ofstream out(utf8Path(qualityFile()), std::ios::trunc);
+    out << (q == VideoQuality::BatterySaver ? "saver" : q == VideoQuality::Best ? "best" : "auto") << '\n';
+    poke();
 }
 
 void Overlay::setTheme(Theme theme) {
@@ -2881,6 +2894,28 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
         for (int i = 0; i < 3; ++i) if (themes[i] == m_theme) selected = i;
         int picked = -1;
         if (choiceList("##appearance", labels, selected, inner, picked) && picked != selected) setTheme(themes[picked]);
+    }
+    ImGui::Dummy({0, 18});
+
+    // ---- video quality: the best picture or the battery's sake (automatic: by the power source)
+    sectionHeader(nullptr, T("Video Quality"), inner, nullptr);
+    {
+        // Automatic says what it does right now
+        const std::vector<std::string> labels{
+            m_quality != VideoQuality::Automatic ? std::string(T("Automatic"))
+            : m_onBattery ? std::string(T("Automatic (now: battery saver, on battery)"))
+                          : std::string(T("Automatic (now: best quality, plugged in)")),
+            T("Battery Saver"), T("Best Quality")};
+        const VideoQuality qs[] = {VideoQuality::Automatic, VideoQuality::BatterySaver, VideoQuality::Best};
+        int selected = 0;
+        for (int i = 0; i < 3; ++i) if (qs[i] == m_quality) selected = i;
+        int picked = -1;
+        if (choiceList("##quality", labels, selected, inner, picked) && picked != selected) setVideoQuality(qs[picked]);
+        ImGui::Dummy({0, 6});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+        ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                           T("Automatic: the best picture when plugged in, the battery saver on battery."));
+        ImGui::PopTextWrapPos();
     }
     ImGui::Dummy({0, 18});
 

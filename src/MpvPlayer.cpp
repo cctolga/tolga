@@ -200,6 +200,30 @@ static void setInt(mpv_handle* mpv, const char* name, int64_t value) {
     mpv_set_property_async(mpv, 0, name, MPV_FORMAT_INT64, &value);
 }
 
+void MpvPlayer::setBatterySaver(bool on) {
+    if (!m_mpv || m_batterySaver == int(on)) return;
+    // mpv's "fast" profile
+    static const char* const kFast[][2] = {{"scale", "bilinear"},          {"dscale", "bilinear"},
+                                           {"dither", "no"},               {"correct-downscaling", "no"},
+                                           {"linear-downscaling", "no"},   {"sigmoid-upscaling", "no"},
+                                           {"hdr-compute-peak", "no"}};
+    if (m_qualityDefaults.empty())
+        for (const auto& o : kFast) {
+            char* v = mpv_get_property_string(m_mpv, o[0]);
+            if (v) {
+                m_qualityDefaults.emplace_back(o[0], v);
+                mpv_free(v);
+            }
+        }
+    if (on) {
+        for (const auto& o : kFast) setString(m_mpv, o[0], o[1]);
+    } else {
+        for (const auto& [name, value] : m_qualityDefaults) setString(m_mpv, name.c_str(), value);
+    }
+    m_batterySaver = int(on);
+}
+
+
 
 void MpvPlayer::command(const char* const* args) {
     mpv_command_async(m_mpv, 0, const_cast<const char**>(args));
@@ -684,10 +708,15 @@ std::string MpvPlayer::frameCounters() {
     };
     double avsync = 0;
     mpv_get_property(m_mpv, "avsync", MPV_FORMAT_DOUBLE, &avsync);
-    char buf[200];
-    std::snprintf(buf, sizeof buf, "dropped %lld (decoder %lld), late %lld, delayed %lld, a/v %.0f ms",
+    char* hw = mpv_get_property_string(m_mpv, "hwdec-current");
+    char* scale = mpv_get_property_string(m_mpv, "scale");
+    char buf[300];
+    std::snprintf(buf, sizeof buf, "dropped %lld (decoder %lld), late %lld, delayed %lld, a/v %.0f ms, decoding %s, scaler %s",
                   i("frame-drop-count"), i("decoder-frame-drop-count"), i("mistimed-frame-count"),
-                  i("vo-delayed-frame-count"), avsync * 1000.0);
+                  i("vo-delayed-frame-count"), avsync * 1000.0, hw && *hw ? hw : "by the processor",
+                  scale ? scale : "?");
+    if (hw) mpv_free(hw);
+    if (scale) mpv_free(scale);
     return buf;
 }
 

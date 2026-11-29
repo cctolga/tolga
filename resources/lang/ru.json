@@ -261,5 +261,12 @@
   "Couldn't save the reading model.": "Не удалось сохранить модель распознавания.",
   "The reading model is damaged.": "Модель распознавания повреждена.",
   "This computer can't read text from pictures.": "Этот компьютер не может распознавать текст на изображениях.",
-  "The subtitles for the next minutes are ready; the rest follow.": "Субтитры на ближайшие минуты готовы; остальные скоро будут."
+  "The subtitles for the next minutes are ready; the rest follow.": "Субтитры на ближайшие минуты готовы; остальные скоро будут.",
+  "Video Quality": "Качество видео",
+  "Automatic": "Автоматически",
+  "Battery Saver": "Экономия батареи",
+  "Best Quality": "Лучшее качество",
+  "Automatic: the best picture when plugged in, the battery saver on battery.": "Автоматически: лучшее изображение от сети, экономия батареи при работе от батареи.",
+  "Automatic (now: battery saver, on battery)": "Автоматически (сейчас: экономия, от батареи)",
+  "Automatic (now: best quality, plugged in)": "Автоматически (сейчас: лучшее качество, от сети)"
 }
