@@ -12,6 +12,7 @@
 #include "ResumePositions.h"
 #include "VideoSettings.h"
 #include "MacWindow.h"
+#include "ImageCodec.h"
 #include "WindowChrome.h"
 
 #include <imgui.h>
@@ -361,6 +362,23 @@ int main(int argc, char** argv) {
         window = nullptr;
     }
     }
+#ifndef __APPLE__
+    // the window's own icon (Windows / Linux taskbars): the one built in, not whatever the system
+    // kept from an older version
+    if (window) {
+        static const uint8_t kIcon[] = {
+#include "AppIcon.inc"
+        };
+        std::vector<uint8_t> px;
+        int iw = 0, ih = 0;
+        if (decodeImage(kIcon, sizeof kIcon, px, iw, ih)) {
+            if (SDL_Surface* icon = SDL_CreateSurfaceFrom(iw, ih, SDL_PIXELFORMAT_RGBA32, px.data(), iw * 4)) {
+                SDL_SetWindowIcon(window, icon);
+                SDL_DestroySurface(icon);
+            }
+        }
+    }
+#endif
     if (!gl) {
         std::fprintf(stderr, "Could not create an OpenGL context (Tolga Player needs OpenGL 2.1 or newer):%s\n",
                      glError.c_str());

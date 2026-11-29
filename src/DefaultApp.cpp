@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <vector>
 #endif
 
@@ -196,6 +197,26 @@ void refresh() {
     std::error_code ec;
     const fs::path entry = dataHome() / "applications" / kDesktopId;
     if (!fs::exists(entry, ec)) return;  // never made the default: nothing to do
+    // the icon copied then: replaced by this version's (the desktop kept showing the old one)
+    {
+        fs::path icon;
+        if (const char* appdir = std::getenv("APPDIR"); appdir && *appdir) icon = fs::path(appdir) / "app.tolga.player.png";
+        if (const std::string exe = selfPath(); (icon.empty() || !fs::exists(icon, ec)) && !exe.empty())
+            icon = fs::path(exe).parent_path().parent_path() / "share/icons/hicolor/256x256/apps/app.tolga.player.png";
+        const fs::path mine = dataHome() / "icons/hicolor/256x256/apps/app.tolga.player.png";
+        if (fs::exists(icon, ec) && fs::exists(mine, ec)) {
+            auto bytes = [](const fs::path& p) {
+                std::ifstream f(p, std::ios::binary);
+                return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            };
+            if (bytes(icon) != bytes(mine)) {
+                fs::copy_file(icon, mine, fs::copy_options::overwrite_existing, ec);
+                fs::last_write_time(mine.parent_path().parent_path().parent_path(), fs::file_time_type::clock::now(), ec);  // (the theme's cache notices)
+                if (const std::string gtk = findProgram("gtk-update-icon-cache"); !gtk.empty())
+                    run({gtk, "-f", "-t", (dataHome() / "icons/hicolor").string()});
+            }
+        }
+    }
     const std::string prog = registeredProgram();
     if (prog.empty() || fs::exists(prog, ec)) return;  // still fine (or another copy the user keeps)
     const std::string exe = selfPath();

@@ -200,6 +200,13 @@ endforeach()
 file(WRITE ${CMAKE_BINARY_DIR}/lang/Languages.inc.new "${_lang_inc}")
 configure_file(${CMAKE_BINARY_DIR}/lang/Languages.inc.new ${CMAKE_BINARY_DIR}/lang/Languages.inc COPYONLY)
 target_include_directories(tolga PRIVATE ${CMAKE_BINARY_DIR}/lang)
+# the app's icon, built in: the window's own icon on Windows and Linux (the taskbar showed an
+# icon kept by the system from an older version)
+file(READ ${CMAKE_SOURCE_DIR}/resources/linux/icon_256.png _icon_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _icon_bytes "${_icon_hex}")
+file(WRITE ${CMAKE_BINARY_DIR}/lang/AppIcon.inc.new "${_icon_bytes}\n")
+configure_file(${CMAKE_BINARY_DIR}/lang/AppIcon.inc.new ${CMAKE_BINARY_DIR}/lang/AppIcon.inc COPYONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/linux/icon_256.png)
 target_link_libraries(tolga PRIVATE imgui PkgConfig::MPV PkgConfig::LIBAV ${_airplay_lib} CURL::libcurl nlohmann_json::nlohmann_json
                       Threads::Threads)
 target_compile_definitions(tolga PRIVATE TOLGA_WEBSITE="${TOLGA_WEBSITE}" TOLGA_VERSION="${PROJECT_VERSION}"

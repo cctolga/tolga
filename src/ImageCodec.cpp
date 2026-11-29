@@ -1,6 +1,7 @@
 #include "ImageCodec.h"
 
 #define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -24,6 +25,15 @@ void append(void* context, void* data, int size) {
 bool encodeJpeg(const uint8_t* rgba, int width, int height, int quality, std::vector<uint8_t>& out) {
     out.clear();
     return stbi_write_jpg_to_func(append, &out, width, height, 4, rgba, quality) != 0 && !out.empty();
+}
+
+bool decodeImage(const uint8_t* data, size_t size, std::vector<uint8_t>& rgba, int& width, int& height) {
+    int n = 0;
+    stbi_uc* px = stbi_load_from_memory(data, int(size), &width, &height, &n, 4);
+    if (!px) return false;
+    rgba.assign(px, px + size_t(width) * size_t(height) * 4);
+    stbi_image_free(px);
+    return true;
 }
 
 bool decodeJpeg(const uint8_t* data, size_t size, int width, int height, std::vector<uint8_t>& rgba) {

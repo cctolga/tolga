@@ -89,6 +89,8 @@ Section "Install"
   !insertmacro FileTypes AddType
   WriteRegStr HKCU "Software\RegisteredApplications" "${APP}" "${CAPS}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'  ; SHCNE_ASSOCCHANGED
+  ; the taskbar / Start menu kept the old icon after an update: Windows' icon cache refreshed
+  nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
 
   WriteRegStr HKCU "${UNINST}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST}" "DisplayVersion" "${VERSION}"
