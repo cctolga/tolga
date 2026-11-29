@@ -260,5 +260,6 @@
   "The downloaded reading model was damaged. Try again.": "다운로드한 읽기 모델이 손상되었습니다. 다시 시도하세요.",
   "Couldn't save the reading model.": "읽기 모델을 저장할 수 없습니다.",
   "The reading model is damaged.": "읽기 모델이 손상되었습니다.",
-  "This computer can't read text from pictures.": "이 컴퓨터는 이미지의 글자를 읽을 수 없습니다."
+  "This computer can't read text from pictures.": "이 컴퓨터는 이미지의 글자를 읽을 수 없습니다.",
+  "The subtitles for the next minutes are ready; the rest follow.": "다음 몇 분의 자막이 준비되었습니다. 나머지도 곧 준비됩니다."
 }

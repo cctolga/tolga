@@ -260,5 +260,6 @@
   "The downloaded reading model was damaged. Try again.": "下载的识别模型已损坏。请重试。",
   "Couldn't save the reading model.": "无法保存识别模型。",
   "The reading model is damaged.": "识别模型已损坏。",
-  "This computer can't read text from pictures.": "这台电脑无法读取图像中的文字。"
+  "This computer can't read text from pictures.": "这台电脑无法读取图像中的文字。",
+  "The subtitles for the next minutes are ready; the rest follow.": "接下来几分钟的字幕已就绪，其余的随后完成。"
 }

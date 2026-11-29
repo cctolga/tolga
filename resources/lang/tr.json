@@ -260,5 +260,6 @@
   "The downloaded reading model was damaged. Try again.": "İndirilen okuma modeli bozuk. Tekrar deneyin.",
   "Couldn't save the reading model.": "Okuma modeli kaydedilemedi.",
   "The reading model is damaged.": "Okuma modeli bozuk.",
-  "This computer can't read text from pictures.": "Bu bilgisayar resimlerdeki yazıyı okuyamıyor."
+  "This computer can't read text from pictures.": "Bu bilgisayar resimlerdeki yazıyı okuyamıyor.",
+  "The subtitles for the next minutes are ready; the rest follow.": "Sonraki dakikaların altyazıları hazır; gerisi geliyor."
 }

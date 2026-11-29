@@ -257,7 +257,8 @@ void fitWindowToVideo(SDL_Window* window, int vw, int vh) {
 // "audio:1 audio:2 sub:3 ..." - changes when tracks are added (e.g. a subtitle file)
 static std::string trackSignature(const PlayerState& st) {
     std::string sig;
-    for (const Track& t : st.tracks) sig += t.type + ":" + std::to_string(t.id) + " ";
+    // (with the file: mpv may give a subtitle added after another was taken off the same ID)
+    for (const Track& t : st.tracks) sig += t.type + ":" + std::to_string(t.id) + ":" + t.externalFile + " ";
     return sig;
 }
 
@@ -460,6 +461,9 @@ int main(int argc, char** argv) {
     RecentFiles recent(configDir);
     ResumePositions positions(configDir);  // where each video was left
     SubtitleOcr subtitleOcr(pushWake);     // picture subtitles read as text, for the Apple TV
+    int ocrPartialSeen = 0;                // the first part of a conversion already added
+    std::string ocrPartialShown;           // ... its file (a later part replaces it)
+    uint64_t castTrackHoldUntil = 0;       // track list changes wait until then (a swap in two steps)
     std::string castPath;                  // the file the TV was given (its position is the TV's)
     // A file opened while casting goes to the TV once mpv has listed its tracks: at "file
     // loaded" the list can still be empty, and with no video track in it the module took the
@@ -517,6 +521,8 @@ int main(int argc, char** argv) {
     uint64_t subDelayChangedAt = 0;
     int64_t  castSentAudio = -1, castSentSub = -1;
     uint64_t castSeenSerial = 0;
+    int64_t castWantAudio = -1;            // the sound picked here, held on the TV for a moment after
+    uint64_t castWantAudioUntil = 0;       // the start (the Apple TV may switch to its own language)
     Uint64   castMirrorUntil = 0;  // a selection from the TV is being applied here (see below)
 
     // Starts casting what is loaded locally, from the current position.
@@ -1005,12 +1011,49 @@ int main(int argc, char** argv) {
         {
             const SubtitleOcr::Status ocr = subtitleOcr.status();
             const PlayerState& pst = player.state();
+            // the track added from a file (by its name: mpv may spell the folder differently)
+            auto trackOfFile = [&](const std::string& file) -> int64_t {
+                if (file.empty()) return -1;
+                const std::string name = file.substr(file.find_last_of("/\\") + 1);
+                for (const Track& t : pst.tracks)
+                    if (t.type == "sub" && t.external && t.externalFile.size() >= name.size() &&
+                        t.externalFile.compare(t.externalFile.size() - name.size(), name.size(), name) == 0)
+                        return t.id;
+                return -1;
+            };
+            // where the movie is (a jump there is read first); on the TV only while it plays: while
+            // it loads, the position means nothing
+            if (ocr.state == SubtitleOcr::State::Running && !pst.idle && pst.path == ocr.video) {
+                if (!castStatus.active())
+                    subtitleOcr.watch(pst.timePos);
+                else if (castStatus.phase == CastStatus::Phase::Playing || castStatus.phase == CastStatus::Phase::Paused)
+                    subtitleOcr.watch(castStatus.position);
+            }
             if (ocr.state == SubtitleOcr::State::Running && (pst.idle || pst.path != ocr.video)) {
                 subtitleOcr.cancel();  // another video was opened
+            } else if (ocr.state == SubtitleOcr::State::Running && ocr.partialSerial != ocrPartialSeen &&
+                       !ocr.partial.empty()) {
+                // the next minutes from where the movie is: shown (and sent to the TV) already;
+                // after a jump, a newer part takes the place of the one before
+                ocrPartialSeen = ocr.partialSerial;
+                const int64_t before = ocr.partial != ocrPartialShown ? trackOfFile(ocrPartialShown) : -1;
+                ocrPartialShown = ocr.partial;
+                if (before >= 0) castTrackHoldUntil = SDL_GetTicks() + 1500;
+                addTextSubtitle(ocr.partial, ocr.trackId);
+                if (before >= 0) player.removeSubtitle(before);
+                overlay.showToast(T("The subtitles for the next minutes are ready; the rest follow."));
+                redrawFrames = std::max(redrawFrames, 2);
             } else if (ocr.state == SubtitleOcr::State::Done || ocr.state == SubtitleOcr::State::Failed) {
                 subtitleOcr.acknowledge();
+                ocrPartialSeen = 0;
+                // the first part's track, if it was added (it gives way to the whole film's)
+                const int64_t partialId = trackOfFile(ocrPartialShown);
+                ocrPartialShown.clear();
                 if (ocr.state == SubtitleOcr::State::Done && !pst.idle && pst.path == ocr.video) {
+                    // adding one and removing the other is one change for the TV, not two
+                    castTrackHoldUntil = SDL_GetTicks() + 1500;
                     addTextSubtitle(ocr.output, ocr.trackId);
+                    if (partialId >= 0) player.removeSubtitle(partialId);
                     overlay.showToast(T("Subtitles converted to text."));
                 } else if (ocr.state == SubtitleOcr::State::Failed) {
                     overlay.showToast(ocr.error.empty() ? T("Couldn't read text from these subtitles.") : T(ocr.error.c_str()));
@@ -1071,7 +1114,8 @@ int main(int argc, char** argv) {
             // (only for the file on the TV: another one being opened empties the track list
             // first, which isn't a change of this file's tracks; that one goes with castAfterLoad)
             const bool sameFile = pst.path == castPath && castAfterLoad.empty() && !pst.tracks.empty();
-            if (!pst.idle && sameFile && trackSignature(pst) != castTrackSig && (live || castStatus.phase == P::Loading)) {
+            if (!pst.idle && sameFile && trackSignature(pst) != castTrackSig && (live || castStatus.phase == P::Loading) &&
+                SDL_GetTicks() >= castTrackHoldUntil) {
                 // a subtitle file was added: package again and continue on the TV where it is
                 std::fprintf(stderr, "[airplay] tracks changed, sending the video again\n");
                 const double pos = castStatus.position;
@@ -1098,12 +1142,42 @@ int main(int argc, char** argv) {
                     // the TV reports its tracks (e.g. changed with the Siri remote): mirror them here
                     const bool firstReport = castSeenSerial == 0;
                     castSeenSerial = castStatus.selectionSerial;
+                    // The sound picked here wins too: the Apple TV may start with the file's default
+                    // (or one in its own language). Only a TrueHD / DTS one may have been swapped by
+                    // the module for the same language in Dolby Digital (Plus): that one stays.
+                    if (firstReport) {
+                        castWantAudio = castSentAudio;
+                        castWantAudioUntil = SDL_GetTicks() + 10000;
+                    }
+                    const bool holding = SDL_GetTicks() < castWantAudioUntil;
+                    const int64_t pickedAudio = holding ? castWantAudio : castSentAudio;
+                    bool keepAudio = false;
+                    if (holding && pickedAudio >= 0 && castStatus.tvAudio >= 0 && castStatus.tvAudio != pickedAudio) {
+                        const Track* mine = nullptr;
+                        const Track* tv = nullptr;
+                        for (const Track& t : pst.tracks)
+                            if (t.type == "audio") {
+                                if (t.id == pickedAudio) mine = &t;
+                                if (t.id == castStatus.tvAudio) tv = &t;
+                            }
+                        const bool swappable = mine && mine->codec != "eac3" && mine->codec != "ac3" &&
+                                               mine->codec != "aac" && mine->channels > 2;
+                        const bool swapped = swappable && tv && (tv->codec == "eac3" || tv->codec == "ac3") &&
+                                             tv->lang == mine->lang;
+                        keepAudio = mine && !swapped;
+                        if (!keepAudio) castWantAudioUntil = 0;  // the TV's one stays
+                    }
                     castSentAudio = castStatus.tvAudio;
+                    if (keepAudio) {
+                        std::fprintf(stderr, "[sync] the TV took audio %lld, sending audio %lld chosen here\n",
+                                     (long long)castStatus.tvAudio, (long long)pickedAudio);
+                        airplay->selectAudio(pickedAudio);
+                        castSentAudio = pickedAudio;
+                    }
                     // The TV's first report after the start: the Apple TV picks subtitles by its own
                     // settings and languages, not always the one marked as the default (e.g. not
                     // a downloaded Turkish one). The subtitle chosen here wins: sent to the TV
-                    // instead of being turned off here. (The sound stays the TV's: the module may
-                    // have sent Dolby Digital Plus first instead of TrueHD / DTS.)
+                    // instead of being turned off here. (The sound: see above.)
                     const bool keepSub = firstReport && castStatus.tvSub != castSentSub;
                     if (keepSub) {
                         std::fprintf(stderr, "[sync] the TV started with sub %lld, sending sub %lld chosen here\n",
@@ -1119,7 +1193,7 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "[sync] TV has audio %lld sub %lld; here audio %lld sub %lld (visible %d)\n",
                                  (long long)castStatus.tvAudio, (long long)castStatus.tvSub,
                                  (long long)selectedTrack(pst, "audio"), (long long)selectedTrack(pst, "sub"), int(pst.subVisible));
-                    if (castStatus.tvAudio >= 0 && castStatus.tvAudio != selectedTrack(pst, "audio"))
+                    if (!keepAudio && castStatus.tvAudio >= 0 && castStatus.tvAudio != selectedTrack(pst, "audio"))
                         player.selectAudio(castStatus.tvAudio);
                     // (a picture subtitle here stays when the TV shows its text counterpart)
                     if (!keepSub && castStatus.tvSub != selectedTrack(pst, "sub") &&
@@ -1137,6 +1211,7 @@ int main(int argc, char** argv) {
                             std::fprintf(stderr, "[sync] audio %lld picked here -> TV\n", (long long)aid);
                             airplay->selectAudio(aid);
                             castSentAudio = aid;
+                            castWantAudio = aid;
                         }
                         if (sid != castSentSub) {
                             std::fprintf(stderr, "[sync] sub %lld picked here -> TV\n", (long long)sid);
@@ -1233,7 +1308,11 @@ int main(int argc, char** argv) {
                     } else {
                         std::fprintf(stderr, "[ocr] reading subtitle %lld (stream %lld, %s) as text\n",
                                      (long long)t.id, (long long)t.ffIndex, t.lang.c_str());
-                        subtitleOcr.start(st.path, t.id, t.ffIndex, t.lang, srt);
+                        // from where the movie is (on the TV, if it plays there): that part comes first
+                        const double at = castStatus.active() ? castStatus.position : st.timePos;
+                        ocrPartialSeen = 0;
+                        ocrPartialShown.clear();
+                        subtitleOcr.start(st.path, t.id, t.ffIndex, t.lang, srt, at);
                     }
                 }
         }

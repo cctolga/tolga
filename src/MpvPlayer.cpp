@@ -241,6 +241,12 @@ void MpvPlayer::addSubtitle(const std::string& path, const std::string& title, c
     }
 }
 
+void MpvPlayer::removeSubtitle(int64_t id) {
+    const std::string v = std::to_string(id);
+    const char* args[] = {"sub-remove", v.c_str(), nullptr};
+    command(args);
+}
+
 void MpvPlayer::toggleSubVisibility() {
     const char* args[] = {"cycle", "sub-visibility", nullptr};
     command(args);

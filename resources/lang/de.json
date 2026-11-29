@@ -260,5 +260,6 @@
   "The downloaded reading model was damaged. Try again.": "Das heruntergeladene Lesemodell war beschädigt. Versuchen Sie es erneut.",
   "Couldn't save the reading model.": "Das Lesemodell konnte nicht gespeichert werden.",
   "The reading model is damaged.": "Das Lesemodell ist beschädigt.",
-  "This computer can't read text from pictures.": "Dieser Computer kann keinen Text aus Bildern lesen."
+  "This computer can't read text from pictures.": "Dieser Computer kann keinen Text aus Bildern lesen.",
+  "The subtitles for the next minutes are ready; the rest follow.": "Die Untertitel für die nächsten Minuten sind bereit; der Rest folgt."
 }

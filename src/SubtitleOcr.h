@@ -5,6 +5,7 @@
 // once.
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -51,6 +52,11 @@ public:
         std::string video;          // the video file
         int64_t     trackId = -1;   // mpv's ID of the picture track
         std::string output;         // the .srt (Done)
+        // The subtitles from where the movie is for the next few minutes, kept while the rest is
+        // still being read (a slow computer takes minutes for a whole film): `partial` is that
+        // .srt, written again whenever `partialSerial` changes.
+        std::string partial;
+        int         partialSerial = 0;
     };
 
     explicit SubtitleOcr(std::function<void()> wake) : m_wake(std::move(wake)) {}
@@ -61,19 +67,29 @@ public:
 
     // Starts converting stream `ffIndex` (mpv track `trackId`) of `video` into `output`.
     // Cancels a conversion already running.
+    // Starting `from` seconds into the video: those subtitles are ready first (see partial).
     void start(const std::string& video, int64_t trackId, int64_t ffIndex, const std::string& lang,
-               const std::string& output);
+               const std::string& output, double from = 0);
     void cancel();
+    // Where the movie is now (called often while it runs): after a jump to a part not read yet,
+    // the next minutes from there come first.
+    void watch(double position);
     Status status() const;
     // Done / Failed was handled: back to Idle.
     void acknowledge();
 
 private:
-    void run(std::string video, int64_t ffIndex, std::string lang, std::string output);
+    void run(std::string video, int64_t ffIndex, std::string lang, std::string output, double from);
 
     std::function<void()> m_wake;
     mutable std::mutex m_mutex;
     Status m_status;
     std::thread m_thread;
     std::atomic<bool> m_cancel{false};
+    std::atomic<double> m_jumpTo{-1};
+    std::atomic<double> m_position{-1};  // where the movie is (watch())
+    double m_watched = -1;
+    double m_jumpSeen = -1;  // a jump not trusted yet (it has to stay for a moment)
+    std::chrono::steady_clock::time_point m_jumpSeenAt{};
+    std::chrono::steady_clock::time_point m_watchedAt{};
 };

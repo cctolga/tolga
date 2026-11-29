@@ -13,6 +13,8 @@ extern "C" {
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <functional>
+#include <set>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -393,6 +395,31 @@ void lowerThisThread() {
 #endif
 }
 
+// Writes `events` (in time order, each with its text) as an .srt, through a temporary file so
+// a reader never sees half of it. Back to back repeats of the same text become one entry.
+bool writeSrt(std::vector<Event> events, const std::string& path) {
+    std::vector<Event> merged;
+    for (Event& e : events) {
+        if (e.end <= e.start) e.end = e.start + 2.0;
+        if (!merged.empty() && merged.back().text == e.text && e.start - merged.back().end < 0.1)
+            merged.back().end = e.end;
+        else
+            merged.push_back(std::move(e));
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(utf8Path(path).parent_path(), ec);
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(utf8Path(tmp), std::ios::binary);
+        for (size_t i = 0; i < merged.size(); ++i)
+            out << (i + 1) << "\n" << srtTime(merged[i].start) << " --> " << srtTime(merged[i].end) << "\n"
+                << merged[i].text << "\n\n";
+        if (!out) return false;
+    }
+    std::filesystem::rename(utf8Path(tmp), utf8Path(path), ec);
+    return !ec;
+}
+
 }  // namespace
 
 std::string ocrAssemble(const std::vector<uint8_t>& gray, int width, int height, const std::string& lang,
@@ -567,7 +594,7 @@ std::string SubtitleOcr::cachePath(const std::string& configDir, const std::stri
 }
 
 void SubtitleOcr::start(const std::string& video, int64_t trackId, int64_t ffIndex, const std::string& lang,
-                        const std::string& output) {
+                        const std::string& output, double from) {
     cancel();
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -578,7 +605,11 @@ void SubtitleOcr::start(const std::string& video, int64_t trackId, int64_t ffInd
         m_status.output = output;
     }
     m_cancel = false;
-    m_thread = std::thread(&SubtitleOcr::run, this, video, ffIndex, lang, output);
+    m_jumpTo = -1;
+    m_position = -1;
+    m_watched = -1;
+    m_jumpSeen = -1;
+    m_thread = std::thread(&SubtitleOcr::run, this, video, ffIndex, lang, output, from);
 }
 
 void SubtitleOcr::cancel() {
@@ -586,6 +617,29 @@ void SubtitleOcr::cancel() {
     if (m_thread.joinable()) m_thread.join();
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_status.state == State::Running) m_status = Status{};
+}
+
+void SubtitleOcr::watch(double position) {
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_status.state != State::Running || position < 0) return;
+    if (m_watched >= 0) {
+        // playing moves it by the time gone by, paused not at all: anything else is a jump; it
+        // counts once the movie has stayed there for two seconds (a TV that is starting over, a
+        // seek on the way somewhere else)
+        const double gone = std::chrono::duration<double>(now - m_watchedAt).count();
+        if (std::fabs(position - m_watched) > 15.0 + 2.0 * gone) {
+            m_jumpSeen = position;
+            m_jumpSeenAt = now;
+        } else if (m_jumpSeen >= 0 && std::chrono::duration<double>(now - m_jumpSeenAt).count() >= 1.0) {
+            m_jumpTo = position;
+            m_jumpSeen = -1;
+            std::fprintf(stderr, "[ocr] the movie jumped to %.0f s\n", position);
+        }
+    }
+    m_watched = position;
+    m_watchedAt = now;
+    m_position = position;
 }
 
 SubtitleOcr::Status SubtitleOcr::status() const {
@@ -598,7 +652,7 @@ void SubtitleOcr::acknowledge() {
     if (m_status.state == State::Done || m_status.state == State::Failed) m_status = Status{};
 }
 
-void SubtitleOcr::run(std::string video, int64_t ffIndex, std::string lang, std::string output) {
+void SubtitleOcr::run(std::string video, int64_t ffIndex, std::string lang, std::string output, double from) {
     auto finish = [&](bool ok, const char* why) {
         if (!ok) std::fprintf(stderr, "[ocr] %s\n", why);
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -649,13 +703,24 @@ void SubtitleOcr::run(std::string video, int64_t ffIndex, std::string lang, std:
     const double offset = fmt->start_time != AV_NOPTS_VALUE ? fmt->start_time / double(AV_TIME_BASE) : 0.0;
     const int64_t fileSize = fmt->pb ? avio_size(fmt->pb) : -1;
 
-    // Every subtitle picture, in file order, with its time. They are read as text by a few
-    // workers at once (recognition is what takes the time; on an older PC with two cores that
-    // is the difference between minutes and many minutes), while this thread reads the file.
-    std::vector<Event> events;
-    struct Job { size_t index; std::vector<uint8_t> src; int sw, sh; float base; };
+    // The film is read in this order: from a little before where it is playing (`from`) for
+    // the next minutes, then on to the end, then from the start up to `from`. The first part's
+    // subtitles are written on their own as soon as they are read (status.partial): on a slow
+    // computer the whole film takes minutes, and the TV shows them meanwhile.
+    constexpr double kFirstPart = 180;   // seconds of film shown first
+    constexpr double kStretch = 480;     // read at a time
+    const double duration = fmt->duration > 0 ? fmt->duration / double(AV_TIME_BASE) : 0.0;
+
+    // Every subtitle picture, by its start (ms), with its time; and the moments a subtitle is
+    // taken off the screen (an empty one, as Blu-ray subtitles do). The pictures are read as
+    // text by a few workers at once (recognition is what takes the time; on an older PC with
+    // two cores that is the difference between minutes and many minutes), while this thread
+    // reads the file.
+    std::map<long long, Event> events;
+    std::set<long long> clears;
+    struct Job { long long key; std::vector<uint8_t> src; int sw, sh; float base; };
     std::deque<Job> queue;
-    std::map<size_t, std::string> texts;
+    std::map<long long, std::string> texts;
     std::mutex qm;
     std::condition_variable hasJob, hasRoom;
     bool fed = false;
@@ -686,7 +751,7 @@ void SubtitleOcr::run(std::string video, int64_t ffIndex, std::string lang, std:
             }
             std::string text = found ? ocrAssemble(gray, w, h, lang, std::move(pieces)) : std::string();
             std::lock_guard<std::mutex> lock(qm);
-            texts[job.index] = std::move(text);
+            texts[job.key] = std::move(text);
         }
     };
     std::vector<std::thread> workers;
@@ -696,62 +761,312 @@ void SubtitleOcr::run(std::string video, int64_t ffIndex, std::string lang, std:
         ~Joiner() { { std::lock_guard<std::mutex> lock(m); fed = true; } cv.notify_all(); for (auto& th : t) if (th.joinable()) th.join(); }
     } joinWorkers{workers, qm, hasJob, fed};
     const auto began = std::chrono::steady_clock::now();
+    auto seconds = [](std::chrono::steady_clock::time_point since) {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+    };
 
-    int read = 0, recognized = 0;
+    // The events from..to (all of them: -1) with their texts, each ending where the next one
+    // starts or the screen is cleared, if it doesn't say itself.
+    auto collect = [&](double lo, double hi, std::vector<Event>& out) {
+        out.clear();
+        std::lock_guard<std::mutex> lock(qm);
+        for (auto it = events.begin(); it != events.end(); ++it) {
+            Event e = it->second;
+            if (hi >= 0 && (e.start < lo || e.start > hi)) continue;
+            auto next = std::next(it);
+            double stop = next != events.end() ? next->second.start : e.start + 4.0;
+            auto c = clears.upper_bound(it->first);
+            if (c != clears.end()) stop = std::min(stop, *c / 1000.0);
+            if (e.end < 0 || e.end > stop) e.end = stop;
+            auto t = texts.find(it->first);
+            if (t == texts.end() || t->second.empty()) continue;
+            e.text = t->second;
+            out.push_back(std::move(e));
+        }
+    };
+
+    int read = 0;
     AVPacket* pkt = av_packet_alloc();
     struct PktFree { AVPacket** p; ~PktFree() { av_packet_free(p); } } freePkt{&pkt};
     std::vector<uint8_t> src;
-    while (!m_cancel && av_read_frame(fmt, pkt) >= 0) {
-        if (pkt->stream_index == ffIndex && pkt->pts != AV_NOPTS_VALUE) {
-            AVSubtitle sub{};
-            int got = 0;
-            if (avcodec_decode_subtitle2(dec, &sub, &got, pkt) >= 0 && got) {
-                const double at = pkt->pts * tb - offset;
-                const double start = at + sub.start_display_time / 1000.0;
-                // an open subtitle ends where the next one (or an empty clear) begins
-                if (!events.empty() && (events.back().end < 0 || events.back().end > start)) events.back().end = start;
-                int sw = 0, sh = 0;
-                if (sub.num_rects > 0 && subtitlePicture(sub, src, sw, sh)) {
-                    ++read;
-                    Event ev;
-                    ev.start = start;
-                    // the end, when the subtitle says it (else: the next one's start); "forever"
-                    // and similar nonsense counts as unknown
-                    constexpr double kLongest = 60.0;
-                    if (sub.end_display_time > sub.start_display_time &&
-                        (sub.end_display_time - sub.start_display_time) / 1000.0 < kLongest)
-                        ev.end = at + sub.end_display_time / 1000.0;
-                    else if (pkt->duration > 0 && pkt->duration * tb < kLongest)
-                        ev.end = start + pkt->duration * tb;
-                    // Letters about 50 pixels high read best: DVD subtitles (480 / 576 lines) three
-                    // times bigger, Blu-ray ones as they are on a 1080 line picture (a 4K one: half)
-                    const int canvas = dec->height > 0 ? dec->height : videoHeight;
-                    const float base = canvas > 0 && canvas <= 600 ? 3.0f
-                                       : canvas > 0 ? std::clamp(1080.0f / canvas, 0.4f, 2.0f) : 1.0f;
-                    events.push_back(std::move(ev));
-                    {
-                        std::unique_lock<std::mutex> lock(qm);
-                        while (!hasRoom.wait_for(lock, std::chrono::milliseconds(100),
-                                                 [&] { return queue.size() < maxQueued || m_cancel; })) {}
-                        if (m_cancel) break;
-                        queue.push_back(Job{events.size() - 1, src, sw, sh, base});
-                    }
-                    hasJob.notify_one();
+    auto seekTo = [&](double t) {
+        const int64_t ts = int64_t(t * AV_TIME_BASE) + (fmt->start_time != AV_NOPTS_VALUE ? fmt->start_time : 0);
+        if (av_seek_frame(fmt, -1, ts, AVSEEK_FLAG_BACKWARD) < 0) return false;
+        avcodec_flush_buffers(dec);
+        return true;
+    };
+    // What has been read so far, as stretches of film time (merged, in order); the end of the
+    // file counts as "forever" (the duration may be a little off)
+    constexpr double kForever = 1e9;
+    const double filmEnd = duration > 0 ? duration : kForever;
+    std::vector<std::pair<double, double>> done;
+    auto markRead = [&](double a, double b) {
+        if (b <= a) return;
+        done.push_back({a, b});
+        std::sort(done.begin(), done.end());
+        std::vector<std::pair<double, double>> merged;
+        for (const auto& r : done) {
+            if (!merged.empty() && r.first <= merged.back().second + 0.5)
+                merged.back().second = std::max(merged.back().second, r.second);
+            else
+                merged.push_back(r);
+        }
+        done.swap(merged);
+    };
+    std::vector<std::pair<double, double>> shown;  // what was read when a part was last written
+    auto isRead = [&](double lo, double hi, const std::vector<std::pair<double, double>>* in = nullptr) {
+        hi = std::min(hi, filmEnd - 0.5);
+        for (const auto& r : in ? *in : done)
+            if (r.first <= lo + 0.5 && r.second >= hi) return true;
+        return false;
+    };
+    // the first stretch not read yet from t on (then from the start); false: all of it is read
+    auto nextGap = [&](double t, double& a, double& b) {
+        for (int pass = 0; pass < 2; ++pass) {
+            double cur = pass ? 0.0 : t;
+            for (const auto& r : done) {
+                if (r.second <= cur) continue;
+                if (r.first > cur + 0.5) { a = cur; b = r.first; return true; }
+                cur = std::max(cur, r.second);
+            }
+            if (cur < filmEnd - 0.5) { a = cur; b = filmEnd; return true; }
+        }
+        return false;
+    };
+    auto readSoFar = [&]() {
+        double sum = 0;
+        for (const auto& r : done) sum += std::min(r.second, filmEnd) - r.first;
+        return sum;
+    };
+
+    // The part to show first: the next minutes from where the movie is (at the start, and again
+    // after a jump to somewhere not read yet). Once it is read, everything read so far is written
+    // on its own (status.partial), and the rest follows.
+    bool allRead = false;
+    double partLo = -1, partHi = -1;
+    bool partShown = true, partReadKnown = false;
+    std::chrono::steady_clock::time_point partReadAt{};
+    int partsShown = 0;
+    double firstSeconds = 0;
+    auto setPart = [&](double at) {
+        partLo = std::max(0.0, at - 10.0);
+        partHi = at + kFirstPart;
+        partShown = false;
+        partReadKnown = false;
+    };
+    // all that is read written on its own (the part, and what came before it), for the TV meanwhile
+    auto publish = [&](const char* what, double at) {
+        std::vector<Event> part;
+        collect(0, -1, part);
+        if (part.empty()) return;
+        // two names in turn: the one shown stays until the next has taken its place
+        const std::string path = output + (partsShown % 2 ? ".part2.srt" : ".first.srt");
+        if (!writeSrt(std::move(part), path)) return;
+        ++partsShown;
+        // what the TV has now: what is read, up to the first picture of each stretch not read as text yet
+        shown = done;
+        {
+            std::lock_guard<std::mutex> lock(qm);
+            for (auto& r : shown)
+                for (auto it = events.lower_bound(std::llround(r.first * 1000.0));
+                     it != events.end() && it->first / 1000.0 <= r.second; ++it)
+                    if (!texts.count(it->first)) { r.second = it->first / 1000.0 - 0.1; break; }
+        }
+        std::fprintf(stderr, "[ocr] %s from %.0f s ready after %.0f s\n", what, at, seconds(began));
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_status.partial = path;
+        ++m_status.partialSerial;
+        if (m_wake) m_wake();
+    };
+    auto textsFor = [&](double lo, double hi) {
+        std::lock_guard<std::mutex> lock(qm);
+        const auto hiKey = std::llround(std::min(hi, kForever) * 1000.0);
+        for (auto it = events.lower_bound(std::llround(lo * 1000.0)); it != events.end() && it->first <= hiKey; ++it)
+            if (!texts.count(it->first)) return false;
+        return true;
+    };
+    // The movie nearing the end of what the TV has (a slow computer): the next minutes read
+    // since then go to the TV, before its subtitles run out.
+    auto keepAhead = [&]() {
+        const double pos = m_position.load();
+        if (allRead || !partsShown || pos < 0) return;
+        for (const auto& r : shown) {
+            if (!(r.first <= pos + 0.5 && pos < r.second)) continue;
+            if (r.second >= filmEnd - 1 || pos < r.second - 30) return;
+            for (const auto& d : done)
+                if (d.first <= pos + 0.5 && d.second >= std::min(r.second + 120, filmEnd - 1) &&
+                    textsFor(r.second, std::min(d.second, r.second + kFirstPart))) {
+                    publish("the next subtitles", r.second);
+                    return;
                 }
-                avsubtitle_free(&sub);
-            }
+            return;
         }
-        av_packet_unref(pkt);
-        if (fileSize > 0) {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            const float p = float(double(avio_tell(fmt->pb)) / double(fileSize));
-            if (p - m_status.progress > 0.01f || p < m_status.progress) {
-                m_status.progress = std::clamp(p, 0.0f, 1.0f);
-                if (m_wake) m_wake();
-            }
+    };
+    auto partReady = [&]() {
+        if (m_cancel) return;
+        if (partShown) { keepAhead(); return; }
+        if (!isRead(partLo, partHi)) return;
+        if (!partReadKnown) {
+            partReadKnown = true;
+            partReadAt = std::chrono::steady_clock::now();
+            if (!partsShown) firstSeconds = seconds(began);
         }
+        if (!textsFor(partLo, partHi)) return;
+        if (allRead) { partShown = true; return; }  // the whole film is moments away: no part first
+        if (seconds(partReadAt) < 1.0) return;      // give a fast computer the chance to finish first
+        partShown = true;
+        publish("the next minutes", partLo);
+    };
+    // a jump asked for (by watch()): true if it changes what is read next
+    auto takeJump = [&]() {
+        const double j = m_jumpTo.exchange(-1);
+        if (j < 0) return false;
+        if (!partShown && j >= partLo && j + 60 <= partHi) {
+            std::fprintf(stderr, "[ocr] %.0f s is in the part being read\n", j);
+            return false;
+        }
+        if (isRead(std::max(0.0, j - 10.0), j + 60)) {
+            // read already: shown, if the part on the TV doesn't have it
+            const bool onTv = partsShown && isRead(std::max(0.0, j - 10.0), j + 60, &shown);
+            std::fprintf(stderr, "[ocr] %.0f s is read already%s\n", j, onTv ? " and on the TV" : ": showing it");
+            if (!onTv) setPart(j);
+            return false;
+        }
+        std::fprintf(stderr, "[ocr] the movie jumped to %.0f s: reading from there first\n", j);
+        setPart(j);
+        return true;
+    };
+
+    // Reads on from where the file is until a subtitle starts after `stopAt`, the end of the
+    // file, or a jump. Returns 1 past stopAt, 0 at the end, -1 for a jump (or cancel).
+    double lastAt = -1, readFrom = 0;
+    std::chrono::steady_clock::time_point lastLook{};
+    auto readOn = [&](double stopAt) -> int {
+        while (!m_cancel) {
+            if (av_read_frame(fmt, pkt) < 0) return 0;
+            bool past = false;
+            if (pkt->stream_index == ffIndex && pkt->pts != AV_NOPTS_VALUE) {
+                const double at = pkt->pts * tb - offset;
+                lastAt = std::max(lastAt, at);
+                AVSubtitle sub{};
+                int got = 0;
+                if (avcodec_decode_subtitle2(dec, &sub, &got, pkt) >= 0 && got) {
+                    const double start = at + sub.start_display_time / 1000.0;
+                    const long long key = std::llround(start * 1000.0);
+                    past = start > stopAt;
+                    int sw = 0, sh = 0;
+                    if (sub.num_rects == 0) {
+                        std::lock_guard<std::mutex> lock(qm);
+                        clears.insert(key);
+                    } else if (!past && !events.count(key) && subtitlePicture(sub, src, sw, sh)) {
+                        ++read;
+                        Event ev;
+                        ev.start = start;
+                        // the end, when the subtitle says it (else: the next one's start); "forever"
+                        // and similar nonsense counts as unknown
+                        constexpr double kLongest = 60.0;
+                        if (sub.end_display_time > sub.start_display_time &&
+                            (sub.end_display_time - sub.start_display_time) / 1000.0 < kLongest)
+                            ev.end = at + sub.end_display_time / 1000.0;
+                        else if (pkt->duration > 0 && pkt->duration * tb < kLongest)
+                            ev.end = start + pkt->duration * tb;
+                        // Letters about 50 pixels high read best: DVD subtitles (480 / 576 lines) three
+                        // times bigger, Blu-ray ones as they are on a 1080 line picture (a 4K one: half)
+                        const int canvas = dec->height > 0 ? dec->height : videoHeight;
+                        const float base = canvas > 0 && canvas <= 600 ? 3.0f
+                                           : canvas > 0 ? std::clamp(1080.0f / canvas, 0.4f, 2.0f) : 1.0f;
+                        {
+                            std::lock_guard<std::mutex> lock(qm);
+                            events[key] = std::move(ev);
+                        }
+                        bool jumped = false;
+                        {
+                            std::unique_lock<std::mutex> lock(qm);
+                            while (!hasRoom.wait_for(lock, std::chrono::milliseconds(100),
+                                                     [&] { return queue.size() < maxQueued || m_cancel; })) {
+                                lock.unlock();
+                                // (the workers are the slow part: this thread mostly waits here)
+                                partReady();
+                                jumped = jumped || takeJump();
+                                lock.lock();
+                            }
+                            if (m_cancel) { avsubtitle_free(&sub); av_packet_unref(pkt); return -1; }
+                            queue.push_back(Job{key, src, sw, sh, base});
+                        }
+                        hasJob.notify_one();
+                        if (jumped) { avsubtitle_free(&sub); av_packet_unref(pkt); return -1; }
+                    }
+                    avsubtitle_free(&sub);
+                }
+            }
+            av_packet_unref(pkt);
+            // When the workers keep up, this thread never waits above: look now and then here too
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastLook > std::chrono::milliseconds(250)) {
+                lastLook = now;
+                partReady();
+                if (takeJump()) return -1;
+                std::lock_guard<std::mutex> lock(m_mutex);
+                const float p = duration > 0 ? float(std::min(1.0, (readSoFar() + std::max(0.0, lastAt - readFrom)) / duration))
+                                             : 0.0f;
+                if (std::fabs(p - m_status.progress) > 0.01f) {
+                    m_status.progress = p;
+                    if (m_wake) m_wake();
+                }
+            }
+            if (past) return 1;
+        }
+        return -1;
+    };
+
+    // The film is read stretch by stretch: the part to show first, then on to the end, then from
+    // the start; a jump moves the reading there (what is read already is not read again).
+    const bool inParts = from > 1.0 || (duration > 0 && duration > 720);
+    double cursor = 0;
+    if (inParts) {
+        setPart(from);
+        cursor = partLo;
     }
-    const double readSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    double gapFrom = 0, gapTo = 0;
+    while (!m_cancel && nextGap(cursor, gapFrom, gapTo)) {
+        // a stretch at a time (the part to show first is one), so what is read is known as it goes
+        gapTo = std::min(gapTo, !partShown && gapFrom < partHi ? partHi : gapFrom + kStretch);
+        if (gapFrom > 0.5 && !seekTo(gapFrom)) {
+            if (gapFrom == cursor && cursor > 0) { cursor = 0; continue; }  // can't seek: from the start
+            break;
+        }
+        if (gapFrom <= 0.5) seekTo(0);
+        readFrom = gapFrom;
+        lastAt = -1;
+        const double stretchBegan = seconds(began);
+        const int r = readOn(gapTo);
+        std::fprintf(stderr, "[ocr] read %.0f..%.0f s in %.1f s%s\n", gapFrom, std::max(gapFrom, lastAt),
+                     seconds(began) - stretchBegan, r < 0 ? " (a jump)" : "");
+        if (r == 0) {
+            markRead(gapFrom, kForever);  // the end of the file
+            cursor = 0;
+        } else if (r == 1) {
+            markRead(gapFrom, gapTo);
+            cursor = gapTo;
+        } else {
+            markRead(gapFrom, std::max(gapFrom, lastAt));
+            if (!partShown) cursor = partLo;  // a jump: there now
+        }
+        readFrom = 0;
+        lastAt = -1;
+    }
+    allRead = true;
+    const double readSeconds = seconds(began);
+    // the workers finish what is left; the part may still be the first thing ready
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> lock(qm);
+            if (m_cancel || (queue.empty() && texts.size() >= events.size())) break;
+        }
+        takeJump();
+        partReady();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
     {
         std::lock_guard<std::mutex> lock(qm);
         fed = true;
@@ -760,42 +1075,12 @@ void SubtitleOcr::run(std::string video, int64_t ffIndex, std::string lang, std:
     hasRoom.notify_all();
     for (std::thread& t : workers) t.join();
     if (m_cancel) return;
-    // the text of each picture; the ones nothing could be read from go
-    std::vector<Event> withText;
-    for (size_t i = 0; i < events.size(); ++i) {
-        if (events[i].end < 0) events[i].end = i + 1 < events.size() ? events[i + 1].start : events[i].start + 4.0;
-        auto it = texts.find(i);
-        if (it == texts.end() || it->second.empty()) continue;
-        events[i].text = std::move(it->second);
-        withText.push_back(std::move(events[i]));
-        ++recognized;
-    }
-    events = std::move(withText);
-    std::fprintf(stderr, "[ocr] %d picture(s), %d read as text, %d worker(s), %.0f s (the file read in %.0f s)\n", read,
-                 recognized, nWorkers,
-                 std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(), readSeconds);
-    if (events.empty()) return finish(false, "no text found");
-
-    // one entry per subtitle; the same text repeated back to back is one longer entry
-    std::vector<Event> merged;
-    for (Event& e : events) {
-        if (e.end <= e.start) e.end = e.start + 2.0;
-        if (!merged.empty() && merged.back().text == e.text && e.start - merged.back().end < 0.1)
-            merged.back().end = e.end;
-        else
-            merged.push_back(std::move(e));
-    }
-    std::error_code ec;
-    std::filesystem::create_directories(utf8Path(output).parent_path(), ec);
-    const std::string tmp = output + ".tmp";
-    {
-        std::ofstream out(utf8Path(tmp), std::ios::binary);
-        for (size_t i = 0; i < merged.size(); ++i)
-            out << (i + 1) << "\n" << srtTime(merged[i].start) << " --> " << srtTime(merged[i].end) << "\n"
-                << merged[i].text << "\n\n";
-        if (!out) return finish(false, "can't write the text subtitles");
-    }
-    std::filesystem::rename(utf8Path(tmp), utf8Path(output), ec);
-    if (ec) return finish(false, "can't save the text subtitles");
+    std::vector<Event> all;
+    collect(0, -1, all);
+    std::fprintf(stderr, "[ocr] %d picture(s), %zu read as text, %d worker(s), %.0f s (the file read in %.0f s, "
+                         "the first part in %.0f s)\n",
+                 read, all.size(), nWorkers, seconds(began), readSeconds, firstSeconds);
+    if (all.empty()) return finish(false, "no text found");
+    if (!writeSrt(std::move(all), output)) return finish(false, "can't save the text subtitles");
     finish(true, nullptr);
 }

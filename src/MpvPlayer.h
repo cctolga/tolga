@@ -119,6 +119,7 @@ public:
     void selectSubtitle(int64_t id);
     void selectAudio(int64_t id);
     void addSubtitle(const std::string& path, const std::string& title = {}, const std::string& lang = {});
+    void removeSubtitle(int64_t id);
     void toggleSubVisibility();
     void setSubVisibility(bool visible);
     void selectSecondarySubtitle(int64_t id);  // -1 = none

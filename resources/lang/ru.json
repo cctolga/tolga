@@ -260,5 +260,6 @@
   "The downloaded reading model was damaged. Try again.": "Загруженная модель распознавания повреждена. Попробуйте ещё раз.",
   "Couldn't save the reading model.": "Не удалось сохранить модель распознавания.",
   "The reading model is damaged.": "Модель распознавания повреждена.",
-  "This computer can't read text from pictures.": "Этот компьютер не может распознавать текст на изображениях."
+  "This computer can't read text from pictures.": "Этот компьютер не может распознавать текст на изображениях.",
+  "The subtitles for the next minutes are ready; the rest follow.": "Субтитры на ближайшие минуты готовы; остальные скоро будут."
 }
