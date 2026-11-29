@@ -63,11 +63,13 @@ private:
 
     void run();
     void draw(const Frame& f, bool newVideoFrame);
+    void drawContent(const Frame& f, int fbo, int w, int h);  // video and controls into `fbo`
     // runs `job` on the render thread and waits for it
     void runThere(const std::function<void()>& job);
 
     SDL_Window* m_window = nullptr;
     SDL_GLContext m_gl = nullptr;
+    bool m_metal = false;  // macOS: shown through Metal (macMetalAttach)
     MpvPlayer* m_player = nullptr;
     TraceFn m_trace = nullptr;
     std::thread m_thread;

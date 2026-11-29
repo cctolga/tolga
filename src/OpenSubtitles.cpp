@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <regex>
 #include <sstream>
 
@@ -330,6 +331,116 @@ bool OpenSubtitles::ensureLogin(std::string& error) {
         return false;
     }
     return true;
+}
+
+// ================================================================== cover
+
+namespace {
+// a picture from anywhere (no API key sent along)
+std::string fetchImage(const std::string& url) {
+    std::string body;
+    CURL* c = newCurl();
+    if (!c) return body;
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, 20L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &body);
+    long code = 0;
+    if (curl_easy_perform(c) != CURLE_OK) body.clear();
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+    curl_easy_cleanup(c);
+    if (code != 200) body.clear();
+    // only pictures (JPEG, PNG)
+    const bool jpeg = body.size() > 3 && (unsigned char)body[0] == 0xFF && (unsigned char)body[1] == 0xD8;
+    const bool png = body.size() > 8 && body.compare(0, 4, "\x89PNG") == 0;
+    if (!jpeg && !png) body.clear();
+    return body;
+}
+}  // namespace
+
+void OpenSubtitles::findCover(const std::string& videoPath, const std::string& title,
+                              std::function<void(std::string)> done) {
+    if (!settings().hasApiKey()) return;
+    post([=] {
+        const std::string hash = videoPath.empty() ? "" : movieHash(videoPath);
+        const std::string query = !title.empty() ? title : (videoPath.empty() ? "" : queryFromFileName(videoPath));
+        if (hash.empty() && query.empty()) return;
+        // kept: the picture, or an empty file for "none found"
+        std::string key = hash.empty() ? "q-" + lower(query) : hash;
+        uint64_t h = 1469598103934665603ull;  // FNV-1a (a file name of the query)
+        for (const unsigned char ch : key) h = (h ^ ch) * 1099511628211ull;
+        char name[32];
+        std::snprintf(name, sizeof name, "%016llx", (unsigned long long)h);
+        std::error_code ec;
+        const std::filesystem::path dir = utf8Path(m_configDir + "covers");
+        std::filesystem::create_directories(dir, ec);
+        const std::filesystem::path file = dir / name;
+        if (std::filesystem::exists(file, ec)) {
+            std::ifstream in(file, std::ios::binary);
+            std::string image((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (!image.empty()) done(std::move(image));
+            return;
+        }
+        std::string error;
+        if (!ensureLogin(error)) return;  // (tried again next time)
+        auto getJson = [&](const std::string& url, json& out) {
+            const Reply r = request("GET", url, {}, true);
+            if (!r.error.empty() || r.code != 200) return false;
+            try { out = json::parse(r.body); } catch (...) { return false; }
+            return true;
+        };
+        bool answered = false;  // OpenSubtitles answered (else nothing is kept: tried again later)
+        std::string imgUrl;
+        auto imgOf = [](const json& item) -> std::string {
+            const json& a = item.value("attributes", json::object());
+            std::string u = a.contains("img_url") && a["img_url"].is_string() ? a["img_url"].get<std::string>() : "";
+            if (u.find("no-poster") != std::string::npos || u.find("noposter") != std::string::npos) u.clear();
+            return u;
+        };
+        // 1) this very file (its hash): the movie / episode it is
+        int64_t featureId = 0, parentId = 0;
+        if (!hash.empty()) {
+            json j;
+            if (getJson(apiBase() + "/subtitles?moviehash=" + hash, j)) {
+                answered = true;
+                for (const json& item : j.value("data", json::array())) {
+                    const json& a = item.value("attributes", json::object());
+                    if (!a.value("moviehash_match", false) || !a.contains("feature_details")) continue;
+                    const json& fd = a["feature_details"];
+                    featureId = fd.value("feature_id", int64_t(0));
+                    parentId = fd.contains("parent_feature_id") && fd["parent_feature_id"].is_number()
+                                   ? fd["parent_feature_id"].get<int64_t>() : 0;
+                    break;
+                }
+            }
+        }
+        for (const int64_t id : {featureId, parentId}) {  // (an episode: its show's picture if it has none)
+            if (!id || !imgUrl.empty()) continue;
+            json j;
+            if (getJson(apiBase() + "/features?feature_id=" + std::to_string(id), j))
+                for (const json& item : j.value("data", json::array()))
+                    if (imgUrl.empty()) imgUrl = imgOf(item);
+        }
+        // 2) else by its name
+        if (imgUrl.empty() && !featureId && !query.empty()) {
+            json j;
+            if (getJson(apiBase() + "/features?query=" + escape(lower(query)), j)) {
+                answered = true;
+                const json data = j.value("data", json::array());
+                if (!data.empty()) imgUrl = imgOf(data[0]);
+            }
+        }
+        std::string image = imgUrl.empty() ? std::string() : fetchImage(imgUrl);
+        if (!answered || (!imgUrl.empty() && image.empty())) return;  // (network trouble: not kept)
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(image.data(), std::streamsize(image.size()));
+        }
+        if (!image.empty()) done(std::move(image));
+    });
 }
 
 // ================================================================== search

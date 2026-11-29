@@ -253,7 +253,8 @@ if(APPLE)
   target_sources(tolga PRIVATE src/MacWindow.mm src/DefaultAppMac.mm src/SubtitleOcrMac.mm)
   set_source_files_properties(src/SubtitleOcrMac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_link_libraries(tolga PRIVATE "-framework Cocoa" "-framework CoreServices" "-framework UniformTypeIdentifiers"
-                        "-framework Vision" "-framework CoreGraphics")
+                        "-framework Vision" "-framework CoreGraphics" "-framework MediaPlayer" "-framework QuartzCore" "-framework OpenGL"
+                        "-framework Metal" "-framework IOSurface")
   target_compile_definitions(tolga PRIVATE GL_SILENCE_DEPRECATION)
   target_compile_definitions(imgui PRIVATE GL_SILENCE_DEPRECATION)
 endif()

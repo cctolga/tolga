@@ -3,9 +3,13 @@
 
 #import <Cocoa/Cocoa.h>
 #import <OpenGL/OpenGL.h>
+#include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <vector>
 #include <SDL3/SDL.h>
 
 static NSWindow* nsWindowOf(SDL_Window* window) {
@@ -57,6 +61,7 @@ void macSetTitlebarAlpha(SDL_Window* window, float alpha) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 static NSOpenGLContext* g_gl = nil;
+static void macMetalResize(int w, int h, double scale);
 static std::atomic<int> g_surfaceW{0}, g_surfaceH{0};  // the size the context's surface has now
 
 bool macSurfaceSize(int* w, int* h) {
@@ -94,6 +99,7 @@ bool macDrawableSize(SDL_Window* window, int* w, int* h, float* scale) {
         lastW = pw;
         lastH = ph;
         lastScreen = win.screen;
+        macMetalResize(pw, ph, win.backingScaleFactor);
         if (g_gl) {
             CGLContextObj c = [g_gl CGLContextObj];
             CGLLockContext(c);  // (the render thread doesn't draw meanwhile)
@@ -156,3 +162,389 @@ void macClearRecentFiles() {
     [[NSDocumentController sharedDocumentController] clearRecentDocuments:nil];
 }
 
+
+// ------------------------------------------------------------------ media keys, Now Playing
+
+#import <MediaPlayer/MediaPlayer.h>
+
+static void (*g_mediaCommand)(int, double) = nullptr;
+
+void macWaitForEvents(int timeoutMs) {
+    @autoreleasepool {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, timeoutMs / 1000.0, true);
+    }
+}
+
+// (a stop, not a wake-up: woken without a source handled, the run loop goes on waiting)
+void macWakeMain() { CFRunLoopStop(CFRunLoopGetMain()); }
+
+void macMediaStart(void (*onCommand)(int command, double value)) {
+    @autoreleasepool {
+    if (@available(macOS 10.12.2, *)) {
+        g_mediaCommand = onCommand;
+        MPRemoteCommandCenter* c = [MPRemoteCommandCenter sharedCommandCenter];
+        auto add = [](MPRemoteCommand* cmd, int what) {
+            cmd.enabled = YES;
+            [cmd addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent* e) {
+                (void)e;
+                if (g_mediaCommand) g_mediaCommand(what, 0);
+                return MPRemoteCommandHandlerStatusSuccess;
+            }];
+        };
+        add(c.togglePlayPauseCommand, MediaTogglePause);
+        add(c.playCommand, MediaPlay);
+        add(c.pauseCommand, MediaPause);
+        add(c.nextTrackCommand, MediaNext);
+        add(c.previousTrackCommand, MediaPrevious);
+        c.changePlaybackPositionCommand.enabled = YES;
+        [c.changePlaybackPositionCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent* e) {
+            if (g_mediaCommand) g_mediaCommand(MediaSeekTo, ((MPChangePlaybackPositionCommandEvent*)e).positionTime);
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
+        c.skipForwardCommand.enabled = YES;
+        c.skipForwardCommand.preferredIntervals = @[ @10 ];
+        [c.skipForwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent* e) {
+            if (g_mediaCommand) g_mediaCommand(MediaSkipBy, ((MPSkipIntervalCommandEvent*)e).interval);
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
+        c.skipBackwardCommand.enabled = YES;
+        c.skipBackwardCommand.preferredIntervals = @[ @10 ];
+        [c.skipBackwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent* e) {
+            if (g_mediaCommand) g_mediaCommand(MediaSkipBy, -((MPSkipIntervalCommandEvent*)e).interval);
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
+    }
+    }
+}
+
+// on a queue of its own: telling the system took the main thread up to a second at a time
+static dispatch_queue_t nowPlayingQueue() {
+    static dispatch_queue_t queue = dispatch_queue_create("tolga.nowplaying", DISPATCH_QUEUE_SERIAL);
+    return queue;
+}
+static id g_artwork = nil;  // MPMediaItemArtwork of the video playing (on that queue only)
+
+void macMediaSetArtwork(const unsigned char* rgba, int w, int h) {
+    NSData* data = (rgba && w > 0 && h > 0) ? [[NSData alloc] initWithBytes:rgba length:size_t(w) * size_t(h) * 4] : nil;
+    dispatch_async(nowPlayingQueue(), ^{
+    @autoreleasepool {
+    if (@available(macOS 10.13.2, *)) {
+        if (g_artwork) { [g_artwork release]; g_artwork = nil; }
+        if (data) {
+            // made smaller (Control Center shows it small): at most 640 pixels wide
+            const int tw = std::min(w, 640), th = std::max(1, int(double(h) * tw / w));
+            CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGDataProviderRef src = CGDataProviderCreateWithCFData((CFDataRef)data);
+            CGImageRef full = CGImageCreate(size_t(w), size_t(h), 8, 32, size_t(w) * 4, cs,
+                                            kCGBitmapByteOrderDefault | kCGImageAlphaNoneSkipLast, src, nullptr, false,
+                                            kCGRenderingIntentDefault);
+            CGContextRef ctx = CGBitmapContextCreate(nullptr, size_t(tw), size_t(th), 8, 0, cs,
+                                                     kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst);
+            CGImageRef small = nullptr;
+            if (full && ctx) {
+                CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+                CGContextDrawImage(ctx, CGRectMake(0, 0, tw, th), full);
+                small = CGBitmapContextCreateImage(ctx);
+            }
+            if (small) {
+                NSImage* img = [[NSImage alloc] initWithCGImage:small size:NSMakeSize(tw, th)];
+                g_artwork = [[MPMediaItemArtwork alloc] initWithBoundsSize:img.size
+                                                            requestHandler:^NSImage*(CGSize size) { (void)size; return img; }];
+                [img release];  // (the handler keeps it)
+                CGImageRelease(small);
+            }
+            if (ctx) CGContextRelease(ctx);
+            if (full) CGImageRelease(full);
+            CGDataProviderRelease(src);
+            CGColorSpaceRelease(cs);
+            [data release];
+        }
+        MPNowPlayingInfoCenter* center = [MPNowPlayingInfoCenter defaultCenter];
+        if (center.nowPlayingInfo) {
+            NSMutableDictionary* info = [[center.nowPlayingInfo mutableCopy] autorelease];
+            if (g_artwork) info[MPMediaItemPropertyArtwork] = g_artwork;
+            else [info removeObjectForKey:MPMediaItemPropertyArtwork];
+            center.nowPlayingInfo = info;
+        }
+    }
+    }
+    });
+}
+
+void macMediaSetArtworkImage(const std::string& imageFile) {
+    NSData* data = [[NSData alloc] initWithBytes:imageFile.data() length:imageFile.size()];
+    dispatch_async(nowPlayingQueue(), ^{
+    @autoreleasepool {
+    if (@available(macOS 10.13.2, *)) {
+        NSImage* img = [[NSImage alloc] initWithData:data];
+        [data release];
+        if (!img) return;
+        if (g_artwork) [g_artwork release];
+        g_artwork = [[MPMediaItemArtwork alloc] initWithBoundsSize:img.size
+                                                    requestHandler:^NSImage*(CGSize size) { (void)size; return img; }];
+        [img release];  // (the handler keeps it)
+        MPNowPlayingInfoCenter* center = [MPNowPlayingInfoCenter defaultCenter];
+        if (center.nowPlayingInfo) {
+            NSMutableDictionary* info = [[center.nowPlayingInfo mutableCopy] autorelease];
+            info[MPMediaItemPropertyArtwork] = g_artwork;
+            center.nowPlayingInfo = info;
+        }
+    }
+    }
+    });
+}
+
+void macMediaUpdate(bool active, const std::string& title, double duration, double position, bool playing) {
+    dispatch_queue_t queue = nowPlayingQueue();
+    const std::string name8 = title;
+    dispatch_async(queue, ^{
+    @autoreleasepool {
+    if (@available(macOS 10.12.2, *)) {
+        const std::string& title = name8;
+        MPNowPlayingInfoCenter* center = [MPNowPlayingInfoCenter defaultCenter];
+        if (!active) {
+            center.nowPlayingInfo = nil;
+            center.playbackState = MPNowPlayingPlaybackStateStopped;
+            return;
+        }
+        NSString* name = [NSString stringWithUTF8String:title.c_str()];
+        NSMutableDictionary* info = [NSMutableDictionary dictionary];
+        info[MPMediaItemPropertyTitle] = name ? name : @"";
+        if (duration > 0) info[MPMediaItemPropertyPlaybackDuration] = @(duration);
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(position);
+        info[MPNowPlayingInfoPropertyPlaybackRate] = @(playing ? 1.0 : 0.0);
+        info[MPNowPlayingInfoPropertyMediaType] = @(MPNowPlayingInfoMediaTypeVideo);
+        if (g_artwork) info[MPMediaItemPropertyArtwork] = g_artwork;
+        center.nowPlayingInfo = info;
+        center.playbackState = playing ? MPNowPlayingPlaybackStatePlaying : MPNowPlayingPlaybackStatePaused;
+    }
+    }
+    });
+}
+
+// ------------------------------------------------------------------ the picture through Metal
+
+#import <QuartzCore/QuartzCore.h>
+#define GL_DO_NOT_WARN_IF_MULTI_GL_VERSION_HEADERS_INCLUDED
+#import <OpenGL/gl3.h>
+
+// The view holding the Metal layer: above SDL's, letting the mouse through to it
+@interface TolgaPassView : NSView
+@end
+@implementation TolgaPassView
+- (NSView*)hitTest:(NSPoint)point { (void)point; return nil; }
+- (BOOL)acceptsFirstResponder { return NO; }
+@end
+
+// The picture shown through Metal (as mpv's own window, whose layer is a CAMetalLayer): the
+// render thread draws with the OpenGL context into one of three IOSurfaces, and the surface is
+// copied into the layer's drawable and presented by Metal. Shown through OpenGL
+// (CGLFlushDrawable), a frame had to wait for the WindowServer, which kept it back while the
+// system's volume / brightness indicator or Control Center faded (a stutter in the video).
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+#import <IOSurface/IOSurface.h>
+#import <OpenGL/CGLIOSurface.h>
+
+namespace {
+struct MetalSlot {
+    IOSurfaceRef surface = nullptr;
+    GLuint tex = 0, fbo = 0;
+    id<MTLTexture> texture = nil;
+};
+id<MTLDevice> g_mtlDevice = nil;
+id<MTLCommandQueue> g_mtlQueue = nil;
+id<MTLRenderPipelineState> g_mtlPipe = nil;
+CAMetalLayer* g_mtlLayer = nil;
+MetalSlot g_slots[3];
+int g_slotW = 0, g_slotH = 0, g_slot = 0;
+
+const char* kMetalShader = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct V { float4 p [[position]]; float2 t; };
+vertex V vs(uint i [[vertex_id]]) {
+    float2 q = float2((i << 1) & 2, i & 2);
+    V o;
+    o.p = float4(q * 2.0 - 1.0, 0.0, 1.0);
+    o.t = q;  // (OpenGL's bottom row is the surface's first: the picture comes out upright)
+    return o;
+}
+fragment float4 fs(V in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
+    constexpr sampler s(filter::nearest, address::clamp_to_edge);
+    return tex.sample(s, in.t);
+}
+)";
+
+void freeSlots() {
+    for (MetalSlot& s : g_slots) {
+        if (s.fbo) glDeleteFramebuffers(1, &s.fbo);
+        if (s.tex) glDeleteTextures(1, &s.tex);
+        if (s.texture) [s.texture release];
+        if (s.surface) CFRelease(s.surface);
+        s = MetalSlot{};
+    }
+    g_slotW = g_slotH = 0;
+}
+
+bool makeSlots(int w, int h) {
+    freeSlots();
+    CGLContextObj ctx = CGLGetCurrentContext();
+    if (!ctx) return false;
+    for (MetalSlot& s : g_slots) {
+        NSDictionary* props = @{
+            (id)kIOSurfaceWidth: @(w),
+            (id)kIOSurfaceHeight: @(h),
+            (id)kIOSurfaceBytesPerElement: @4,
+            (id)kIOSurfacePixelFormat: @((uint32_t)'BGRA'),
+        };
+        s.surface = IOSurfaceCreate((CFDictionaryRef)props);
+        if (!s.surface) { freeSlots(); return false; }
+        glGenTextures(1, &s.tex);
+        glBindTexture(GL_TEXTURE_RECTANGLE, s.tex);
+        if (CGLTexImageIOSurface2D(ctx, GL_TEXTURE_RECTANGLE, GL_RGBA, w, h, GL_BGRA,
+                                   GL_UNSIGNED_INT_8_8_8_8_REV, s.surface, 0) != kCGLNoError) {
+            glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+            freeSlots();
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+        glGenFramebuffers(1, &s.fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, s.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, s.tex, 0);
+        const GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (st != GL_FRAMEBUFFER_COMPLETE) { freeSlots(); return false; }
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                     width:NSUInteger(w)
+                                                                                    height:NSUInteger(h)
+                                                                                 mipmapped:NO];
+        d.usage = MTLTextureUsageShaderRead;
+        d.storageMode = MTLStorageModeShared;
+        s.texture = [g_mtlDevice newTextureWithDescriptor:d iosurface:s.surface plane:0];
+        if (!s.texture) { freeSlots(); return false; }
+    }
+    g_slotW = w;
+    g_slotH = h;
+    g_slot = 0;
+    return true;
+}
+}  // namespace
+
+bool macMetalAttach(SDL_Window* window, void* sdlGlContext) {
+    const char* on = getenv("TOLGA_MAC_METAL");
+    if (on && *on == '0') return false;
+    NSWindow* win = nsWindowOf(window);
+    NSView* content = win ? win.contentView : nil;
+    if (!content) return false;
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (!device) return false;
+    NSError* err = nil;
+    id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:kMetalShader] options:nil error:&err];
+    if (!lib) {
+        fprintf(stderr, "[mac] Metal: the shader: %s\n", err ? err.localizedDescription.UTF8String : "?");
+        [device release];
+        return false;
+    }
+    MTLRenderPipelineDescriptor* pd = [[MTLRenderPipelineDescriptor alloc] init];
+    id<MTLFunction> vs = [lib newFunctionWithName:@"vs"];
+    id<MTLFunction> fs = [lib newFunctionWithName:@"fs"];
+    pd.vertexFunction = vs;
+    pd.fragmentFunction = fs;
+    pd.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+    id<MTLRenderPipelineState> pipe = [device newRenderPipelineStateWithDescriptor:pd error:&err];
+    [pd release];
+    [vs release];
+    [fs release];
+    [lib release];
+    if (!pipe) {
+        fprintf(stderr, "[mac] Metal: the pipeline: %s\n", err ? err.localizedDescription.UTF8String : "?");
+        [device release];
+        return false;
+    }
+    CAMetalLayer* layer = [[CAMetalLayer alloc] init];
+    layer.device = device;
+    layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    layer.framebufferOnly = YES;
+    layer.opaque = YES;
+    layer.presentsWithTransaction = NO;
+    layer.maximumDrawableCount = 3;
+    layer.allowsNextDrawableTimeout = YES;
+    layer.contentsScale = win.backingScaleFactor;
+    const NSRect px = [content convertRectToBacking:content.bounds];
+    layer.drawableSize = CGSizeMake(px.size.width, px.size.height);
+    CGColorRef black = CGColorCreateGenericRGB(0, 0, 0, 1);
+    layer.backgroundColor = black;
+    CGColorRelease(black);
+    // SDL's view without a layer of its own: a layer under it was shown only when AppKit
+    // redrew the window (a drawable came back only every ~50 ms); with one, the layer goes
+    // to the WindowServer on its own
+    const bool hadLayer = content.wantsLayer;
+    content.wantsLayer = YES;
+    TolgaPassView* view = [[TolgaPassView alloc] initWithFrame:content.bounds];
+    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    view.layer = layer;  // (layer-hosting: the layer first, then wantsLayer)
+    view.wantsLayer = YES;
+    [content addSubview:view];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [(NSOpenGLContext*)sdlGlContext clearDrawable];  // SDL's surface isn't shown any more
+#pragma clang diagnostic pop
+    g_mtlDevice = device;
+    g_mtlQueue = [device newCommandQueue];
+    g_mtlPipe = pipe;
+    g_mtlLayer = layer;  // (all kept for the app's life)
+    fprintf(stderr, "[mac] the picture is shown through Metal (SDL's view had a layer: %s)\n", hadLayer ? "yes" : "no");
+    return true;
+}
+
+bool macMetalActive() { return g_mtlLayer != nil; }
+
+// main thread (macDrawableSize): the layer follows the view
+static void macMetalResize(int w, int h, double scale) {
+    if (!g_mtlLayer) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    g_mtlLayer.contentsScale = scale;
+    g_mtlLayer.drawableSize = CGSizeMake(w, h);
+    [CATransaction commit];
+}
+
+int macMetalBegin(int w, int h) {
+    if (!g_mtlLayer || w <= 0 || h <= 0) return 0;
+    if ((w != g_slotW || h != g_slotH) && !makeSlots(w, h)) {
+        fprintf(stderr, "[mac] Metal: no surface of %dx%d\n", w, h);
+        return 0;
+    }
+    return int(g_slots[g_slot].fbo);
+}
+
+void macMetalPresent() {
+    if (!g_mtlLayer || !g_slotW) return;
+    glFlush();
+    glFinish();  // (OpenGL is done with the surface before Metal reads it)
+    @autoreleasepool {
+        id<CAMetalDrawable> d = [g_mtlLayer nextDrawable];
+        if (d) {
+            id<MTLCommandBuffer> cb = [g_mtlQueue commandBuffer];
+            MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
+            rp.colorAttachments[0].texture = d.texture;
+            rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+            rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+            id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:rp];
+            [e setRenderPipelineState:g_mtlPipe];
+            [e setFragmentTexture:g_slots[g_slot].texture atIndex:0];
+            [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            [e endEncoding];
+            [cb presentDrawable:d];
+            [cb commit];
+        }
+    }
+    g_slot = (g_slot + 1) % 3;
+}
+
+void macMetalBindFirst() {  // (render thread, before mpv's render context: it draws a test into the bound framebuffer)
+    if (const int fbo = macMetalBegin(64, 64)) glBindFramebuffer(GL_FRAMEBUFFER, GLuint(fbo));
+}
+
+void macMetalFree() { freeSlots(); }  // (render thread, its context current)

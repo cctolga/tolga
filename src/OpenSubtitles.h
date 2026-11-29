@@ -68,6 +68,11 @@ public:
     // Returns the path of a subtitle that finished downloading since the last call ("" if none).
     std::string takeDownloaded(std::string* language = nullptr);
 
+    // The movie's / show's poster (as OpenSubtitles has it): found by the file's hash, else by
+    // its name; `done` gets the image file's bytes (JPEG / PNG), or nothing, on the worker thread.
+    // Kept in the config folder, so a video opened again asks nobody.
+    void findCover(const std::string& videoPath, const std::string& title,
+                   std::function<void(std::string image)> done);
     // "Movie Name 2010" from "Movie.Name.2010.1080p.BluRay.x264.mkv"
     static std::string queryFromFileName(const std::string& path);
     // OpenSubtitles hash: size + sum of the first and last 64 KB as 64-bit words; "" on error.

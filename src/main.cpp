@@ -121,6 +121,9 @@ public:
 
 Uint32 g_wakeEvent = 0;  // pushed by mpv threads (new frame / new events)
 Uint32 g_aboutEvent = 0;  // "About Tolga Player" in the macOS app menu
+std::atomic<uint64_t> g_coverGen{0}, g_coverShown{~0ull};  // Control Center's poster: for which video
+std::function<void(int, double)> g_mediaHandler;  // (set in main, where the player is)
+Uint32 g_mediaEvent = 0;  // a media key / Now Playing command (macOS): code = MediaCommand, data1 = ms
 Uint32 g_openEvent = 0;  // pushed by the file dialog callback (data1 = strdup'ed path,
                          // code 0 = open video, 1 = subtitle, 2 = add to the playlist)
 
@@ -161,6 +164,7 @@ private:
             SDL_Event e{};
             e.type = g_wakeEvent;
             SDL_PushEvent(&e);
+            macWakeMain();  // (macOS: the main thread waits in its run loop, see macWaitForEvents)
             lock.lock();
         }
     }
@@ -188,6 +192,7 @@ void onFileDialog(void* kind, const char* const* files, int) {
         SDL_PushEvent(&e);
         if (code == 1) break;
     }
+    macWakeMain();
 }
 
 bool isSubtitleFile(const std::string& path) {
@@ -301,9 +306,10 @@ int main(int argc, char** argv) {
     }
     i18n::init();  // the language of the user interface, from the system
     trace("SDL_Init done");
-    g_wakeEvent = SDL_RegisterEvents(3);
+    g_wakeEvent = SDL_RegisterEvents(4);
     g_openEvent = g_wakeEvent + 1;
     g_aboutEvent = g_wakeEvent + 2;
+    g_mediaEvent = g_wakeEvent + 3;
     g_waker.start();
 
     // OpenGL: the newest of these that the graphics driver gives us. macOS only gives a modern GL
@@ -393,6 +399,15 @@ int main(int argc, char** argv) {
         ev.type = g_aboutEvent;
         SDL_PushEvent(&ev);
     });
+    macMediaStart([](int command, double value) {
+        SDL_Event ev{};
+        ev.type = g_mediaEvent;
+        ev.user.code = command;
+        ev.user.data1 = reinterpret_cast<void*>(intptr_t(std::llround(value * 1000.0)));
+        if (g_mediaHandler) g_mediaHandler(command, value);  // (on the main thread: right away)
+        else SDL_PushEvent(&ev);
+        g_waker.wake();  // the controls drawn again (once the loop runs)
+    });
 
     SDL_ShowWindow(window);
     macBringToFront(window);
@@ -434,6 +449,7 @@ int main(int argc, char** argv) {
     // The window is drawn on its own thread from here on (the OpenGL context goes there):
     // this one handles the user and the system and builds the controls.
     RenderThread renderer;
+    macMetalAttach(window, gl);            // (macOS: shown through Metal)
     {
         std::string why;
         if (!renderer.start(window, gl, player, glslVersion, 1, trace, why)) {
@@ -687,6 +703,7 @@ int main(int argc, char** argv) {
     int  fittedW = 0, fittedH = 0;  // video size the window was last fitted to
     int  subPos = 100;              // current mpv sub-pos  // ImGui needs a couple of frames to settle after input
 
+
     // moving the window by dragging anywhere on the video (like IINA)
     struct { bool armed = false, moving = false; float mouseX = 0, mouseY = 0; int winX = 0, winY = 0; } winDrag;
 
@@ -801,6 +818,112 @@ int main(int argc, char** argv) {
         }
         return act;
     };
+    // Control Center's picture: the seek bar's preview nearest to `at` (sent when it changes)
+    int artIndex = -1;
+    auto artworkAt = [&](double at) {
+#ifdef __APPLE__
+        if (g_coverShown.load() == g_coverGen.load()) return;  // the poster found online shows
+        static std::vector<uint8_t> pixels;
+        int w = 0, h = 0;
+        const int index = thumbnails.frameAt(at, pixels, w, h);
+        if (index >= 0 && index != artIndex && w > 0 && h > 0) {
+            artIndex = index;
+            macMediaSetArtwork(pixels.data(), w, h);
+        }
+#else
+        (void)at;
+        (void)artIndex;
+#endif
+    };
+
+    // the media keys, Control Center, headphones (macOS): handled right where they come (on the
+    // main thread, but while it waits for events: an event pushed from there was handled only
+    // after Control Center closed, as the main thread wasn't woken while it was open)
+    g_mediaHandler = [&](int code, double value) {
+        // the keyboard's media keys, Control Center, headphones (macOS)
+        const PlayerState& pst = player.state();
+        const bool tv = castStatus.active();
+        trace("media command %d (%.1f)", code, value);
+        if (!pst.idle) switch (code) {
+        case MediaTogglePause:
+            if (tv) airplay->setPaused(castStatus.phase != CastStatus::Phase::Paused);
+            else    player.togglePause();
+            break;
+        case MediaPlay:
+            if (tv) airplay->setPaused(false);
+            else    player.setPause(false);
+            break;
+        case MediaPause:
+            if (tv) airplay->setPaused(true);
+            else    player.setPause(true);
+            break;
+        // the next / previous video of the playlist; without one, 10 seconds on / back
+        case MediaNext:
+            if (pst.playlistPos >= 0 && pst.playlistPos + 1 < int(pst.playlist.size())) {
+                player.playIndex(pst.playlistPos + 1);
+                holdWhileCasting();
+            } else if (tv) {
+                airplay->seek(castStatus.position + 10);
+            } else {
+                player.seekRelative(10);
+            }
+            break;
+        case MediaPrevious:
+            if (pst.playlistPos > 0) {
+                player.playIndex(pst.playlistPos - 1);
+                holdWhileCasting();
+            } else if (tv) {
+                airplay->seek(castStatus.position - 10);
+            } else {
+                player.seekRelative(-10);
+            }
+            break;
+        case MediaSeekTo:
+            if (tv) airplay->seek(value);
+            else    player.seekAbsolute(value, true);
+            break;
+        case MediaSkipBy:
+            if (tv) airplay->seek(castStatus.position + value);
+            else    player.seekRelative(value);
+            break;
+        default:
+            break;
+        }
+        // Control Center told the new state right away: while it is open the loop doesn't run
+        // (and with it the usual update), and it kept showing the pause button after pausing
+        if (!pst.idle) {
+            bool playing = tv ? castStatus.phase == CastStatus::Phase::Playing : !pst.paused;
+            double pos = tv ? castStatus.position : pst.timePos;
+            if (code == MediaTogglePause) playing = !playing;
+            else if (code == MediaPlay) playing = true;
+            else if (code == MediaPause) playing = false;
+            else if (code == MediaSeekTo) pos = value;
+            else if (code == MediaSkipBy) pos += value;
+            const bool nextVideo = (code == MediaNext && pst.playlistPos >= 0 && pst.playlistPos + 1 < int(pst.playlist.size())) ||
+                                   (code == MediaPrevious && pst.playlistPos > 0);
+            if (code == MediaNext && !nextVideo) pos += 10;
+            if (code == MediaPrevious && !nextVideo) pos -= 10;
+            if (!nextVideo) {  // (another video: told once it is loaded)
+                macMediaUpdate(true, pst.title.empty() ? pst.path : pst.title, pst.duration, std::max(0.0, pos), playing);
+                artworkAt(std::max(0.0, pos));  // (its picture too, at the new time)
+                // the window's controls drawn now, at the new time (the loop may not get its turn
+                // while Control Center is open; mpv's own time follows once the seek is done)
+                // the play / pause button too, as it will be (mpv's own state follows)
+                if (code == MediaTogglePause || code == MediaPlay || code == MediaPause) {
+                    if (!tv) player.notePaused(!playing);
+                    else if (castStatus.phase == CastStatus::Phase::Playing || castStatus.phase == CastStatus::Phase::Paused)
+                        castStatus.phase = playing ? CastStatus::Phase::Playing : CastStatus::Phase::Paused;
+                }
+                if (!tv && code != MediaTogglePause && code != MediaPlay && code != MediaPause)
+                    player.noteTimePos(pst.duration > 0 ? std::min(std::max(0.0, pos), pst.duration) : std::max(0.0, pos));
+            }
+        }
+        overlay.poke();
+        redrawFrames = std::max(redrawFrames, 2);
+        drawFrame();
+    };
+    struct MediaHandlerOff { ~MediaHandlerOff() { g_mediaHandler = nullptr; } } mediaHandlerOff;  // (before what it uses goes)
+
     std::function<void()> liveDraw = [&] { drawFrame(); };
     SDL_AddEventWatch(liveResizeWatch, &liveDraw);
     trace("main loop starts");
@@ -837,7 +960,27 @@ int main(int argc, char** argv) {
             (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN)) != 0;
         const bool castScreen = castStatus.active() && !player.state().idle && !windowHidden;
         const Uint64 tWait = SDL_GetTicksNS();
+#ifdef __APPLE__
+        // macOS: not SDL's wait. While Control Center (or the volume / brightness indicator) was
+        // on the screen, SDL's wait (AppKit's nextEvent) didn't return for seconds: neither for
+        // its time limit nor for events pushed from other threads, and the controls stood still.
+        // The run loop waited in directly returns on time and when woken (macWakeMain).
+        // While animating, a turn about every 8 ms (the screen's pace; with the picture shown
+        // through Metal nothing slowed the loop down any more: thousands of turns a second).
+        bool gotEvent = SDL_PollEvent(&e);
+        if (!gotEvent) {
+            static Uint64 lastBusyTurn = 0;
+            const Uint64 nowMs = SDL_GetTicks();
+            const int wait = busy ? int(std::max<Sint64>(0, 8 - Sint64(nowMs - lastBusyTurn))) : (castScreen ? 33 : 100);
+            if (wait > 0) {
+                macWaitForEvents(wait);
+                gotEvent = SDL_PollEvent(&e);
+            }
+            lastBusyTurn = SDL_GetTicks();
+        }
+#else
         bool gotEvent = busy ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, castScreen ? 33 : 100);
+#endif
         if (g_trace && SDL_GetTicksNS() - tWait > 120000000ull)
             trace("waiting for an event took %.0f ms", (SDL_GetTicksNS() - tWait) / 1e6);
 
@@ -901,6 +1044,9 @@ int main(int argc, char** argv) {
                     fittedH = st.videoH;
                 }
                 redrawFrames = std::max(redrawFrames, 1);  // time label etc.
+            } else if (e.type == g_mediaEvent) {
+                // (the keys of other systems; see g_mediaHandler)
+                if (g_mediaHandler) g_mediaHandler(e.user.code, double(reinterpret_cast<intptr_t>(e.user.data1)) / 1000.0);
             } else if (e.type == g_aboutEvent) {
                 overlay.openAbout();
                 redrawFrames = std::max(redrawFrames, 2);
@@ -997,6 +1143,24 @@ int main(int argc, char** argv) {
                         if (castActive()) airplay->setPaused(castStatus.phase != CastStatus::Phase::Paused);
                         else              player.togglePause();
                         break;
+#ifndef __APPLE__
+                    // the keyboard's media keys (on macOS they come through Now Playing instead)
+                    case SDLK_MEDIA_PLAY_PAUSE:
+                    case SDLK_MEDIA_PLAY:
+                    case SDLK_MEDIA_PAUSE:
+                    case SDLK_MEDIA_NEXT_TRACK:
+                    case SDLK_MEDIA_PREVIOUS_TRACK: {
+                        SDL_Event ev{};
+                        ev.type = g_mediaEvent;
+                        ev.user.code = e.key.key == SDLK_MEDIA_PLAY_PAUSE ? MediaTogglePause
+                                     : e.key.key == SDLK_MEDIA_PLAY       ? MediaPlay
+                                     : e.key.key == SDLK_MEDIA_PAUSE      ? MediaPause
+                                     : e.key.key == SDLK_MEDIA_NEXT_TRACK ? MediaNext
+                                                                          : MediaPrevious;
+                        SDL_PushEvent(&ev);
+                        break;
+                    }
+#endif
                     case SDLK_LEFT:
                         if (castActive()) airplay->seek(castStatus.position - 5);
                         else              player.seekRelative(-5);
@@ -1163,6 +1327,58 @@ int main(int argc, char** argv) {
                 std::copy(overlay.eqGains(), overlay.eqGains() + 10, s.eq);
                 s.eqPreset = overlay.eqPreset();
                 videoSettings.put(pst.path, s);
+            }
+        }
+
+        // ---- Now Playing (macOS Control Center): when something changes, not every frame (the
+        // system moves the time on by itself while it plays)
+        {
+            const PlayerState& pst = player.state();
+#ifdef __APPLE__
+            // its picture: the seek bar's preview nearest to where the video is (a new one as it
+            // moves on to the next preview's time)
+            {
+                static std::string artPath;
+                static Uint64 artChecked = 0;
+                if (pst.path != artPath) {
+                    artPath = pst.path;
+                    if (artIndex >= 0 || g_coverShown.load() == g_coverGen.load()) macMediaSetArtwork(nullptr, 0, 0);
+                    artIndex = -1;
+                    // the movie's poster (OpenSubtitles): shown instead of the previews once found
+                    const uint64_t gen = ++g_coverGen;
+                    const bool stream = pst.path.find("://") != std::string::npos;  // (by the title then; files: hash, name)
+                    if (!pst.path.empty())
+                        online.findCover(stream ? std::string() : pst.path, stream ? pst.title : std::string(),
+                                         [gen](std::string image) {
+                                             if (gen != g_coverGen.load()) return;  // another video by now
+                                             g_coverShown = gen;
+                                             macMediaSetArtworkImage(image);
+                                         });
+                }
+                if (!pst.idle && SDL_GetTicks() - artChecked > 500) {
+                    artChecked = SDL_GetTicks();
+                    artworkAt(castStatus.active() ? castStatus.position : pst.timePos);
+                }
+            }
+#endif
+            const bool tv = castStatus.active();
+            const bool active = !pst.idle;
+            const double pos = tv ? castStatus.position : pst.timePos;
+            const bool playing = tv ? castStatus.phase == CastStatus::Phase::Playing : !pst.paused;
+            static bool shownActive = false, shownPlaying = false;
+            static std::string shownTitle;
+            static double shownPos = 0, shownDuration = 0;
+            static Uint64 shownAt = 0;
+            const double expected = shownPos + (shownPlaying ? (SDL_GetTicks() - shownAt) / 1000.0 : 0.0);
+            if (active != shownActive || playing != shownPlaying || pst.title != shownTitle ||
+                std::abs(pst.duration - shownDuration) > 0.5 || (active && std::abs(pos - expected) > 2.0)) {
+                macMediaUpdate(active, pst.title.empty() ? pst.path : pst.title, pst.duration, pos, playing);
+                shownActive = active;
+                shownPlaying = playing;
+                shownTitle = pst.title;
+                shownPos = pos;
+                shownDuration = pst.duration;
+                shownAt = SDL_GetTicks();
             }
         }
 

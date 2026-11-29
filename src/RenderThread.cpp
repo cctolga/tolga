@@ -68,6 +68,7 @@ bool RenderThread::start(SDL_Window* window, SDL_GLContext gl, MpvPlayer& player
     m_trace = trace;
     SDL_GL_MakeCurrent(window, nullptr);  // the context moves to the render thread
     macSetGLContext(gl);                  // (macOS: see MacWindow.mm)
+    m_metal = macMetalActive();
 
     std::mutex readyMutex;
     std::condition_variable readyCv;
@@ -96,6 +97,7 @@ bool RenderThread::start(SDL_Window* window, SDL_GLContext gl, MpvPlayer& player
         SDL_GL_SetSwapInterval(swapInterval);
 #endif
         macGLLock();
+        if (m_metal) macMetalBindFirst();
         if (!m_player->initRender(getProcAddress, [this] { wakeVideo(); })) {
             const std::string e = m_player->initError();
             macGLUnlock();
@@ -143,6 +145,7 @@ void RenderThread::stop() {
             m_thumbTex = 0;
         }
         m_player->freeRender();          // before mpv is shut down, with the context current
+        macMetalFree();                  // (macOS: the surfaces)
         ImGui_ImplOpenGL3_Shutdown();   // (its textures too: they are real ones of this context)
         m_closing = true;               // nothing is drawn any more (the loop ends right after)
     });
@@ -347,12 +350,39 @@ void RenderThread::run() {
 }
 
 void RenderThread::draw(const Frame& f, bool newVideoFrame) {
+    (void)newVideoFrame;
     const uint64_t t0 = SDL_GetTicksNS();
-    const int fbo = 0, w = f.fbw, h = f.fbh;
+    if (m_metal) {
+        // macOS: into a surface, shown through Metal (see MacWindow.mm)
+        const int fbo = macMetalBegin(f.fbw, f.fbh);
+        if (fbo) {
+            drawContent(f, fbo, f.fbw, f.fbh);
+            const uint64_t t1 = SDL_GetTicksNS();
+            macMetalPresent();
+            m_player->reportSwap();
+            const uint64_t t2 = SDL_GetTicksNS();
+            if (m_trace && t2 - t0 > 30000000ull)
+                m_trace("render: %.0f ms (drawing %.0f, showing %.0f)", (t2 - t0) / 1e6, (t1 - t0) / 1e6, (t2 - t1) / 1e6);
+            return;
+        }
+    }
+    drawContent(f, 0, f.fbw, f.fbh);
+    const uint64_t t1 = SDL_GetTicksNS();
+#ifdef __APPLE__
+    macGLFlush();
+#else
+    SDL_GL_SwapWindow(m_window);
+#endif
+    m_player->reportSwap();
+    const uint64_t t2 = SDL_GetTicksNS();
+    if (m_trace && t2 - t0 > 30000000ull)
+        m_trace("render: %.0f ms (drawing %.0f, swap %.0f)", (t2 - t0) / 1e6, (t1 - t0) / 1e6, (t2 - t1) / 1e6);
+}
+
+void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
     glViewport(0, 0, w, h);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
-    (void)newVideoFrame;
     if (f.video) m_player->render(fbo, w, h, false);  // (its time waited for already, in run())
     if (g_bindFramebuffer) g_bindFramebuffer(0x8D40 /* GL_FRAMEBUFFER */, unsigned(fbo));  // the controls go there too
     glViewport(0, 0, w, h);
@@ -391,14 +421,4 @@ void RenderThread::draw(const Frame& f, bool newVideoFrame) {
         delete dl;
     }
     if (f.roundCorners) chrome::clearCorners(w, h, f.pixelsPerPoint);
-    const uint64_t t1 = SDL_GetTicksNS();
-#ifdef __APPLE__
-    macGLFlush();
-#else
-    SDL_GL_SwapWindow(m_window);
-#endif
-    m_player->reportSwap();
-    const uint64_t t2 = SDL_GetTicksNS();
-    if (m_trace && t2 - t0 > 30000000ull)
-        m_trace("render: %.0f ms (drawing %.0f, swap %.0f)", (t2 - t0) / 1e6, (t1 - t0) / 1e6, (t2 - t1) / 1e6);
 }

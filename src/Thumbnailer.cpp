@@ -17,7 +17,7 @@
 #include <filesystem>
 
 namespace {
-constexpr int kMaxThumbs = 100;
+constexpr int kMaxThumbs = 200;
 constexpr uint64_t kCacheLimit = 200ull << 20;  // bytes of previews kept on disk (the oldest go first)
 constexpr uint64_t kCacheKeep = 150ull << 20;   // ... down to this  // (each one a short ffmpeg run: 240 kept a core busy for minutes)
 constexpr int kSearchSteps = 8;  // how far frameAt looks for a ready preview

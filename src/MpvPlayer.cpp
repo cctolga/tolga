@@ -82,6 +82,12 @@ bool MpvPlayer::init(std::function<void()> wakeup) {
     mpv_set_option_string(m_mpv, "sub-shadow-color", "#80000000");
     mpv_set_option_string(m_mpv, "sub-margin-y", "36");
 
+#ifdef __APPLE__
+    // The media keys and Now Playing are Tolga's (MacWindow.mm): mpv's own handling went
+    // through the main thread, and held it (and with it mpv) up while the system's volume /
+    // brightness indicator was on the screen.
+    mpv_set_option_string(m_mpv, "input-media-keys", "no");
+#endif
     // TOLGA_MPV_OPTIONS="name=value,name=value": mpv options for trying things out
     if (const char* opts = std::getenv("TOLGA_MPV_OPTIONS"); opts && *opts) {
         std::string all = opts;

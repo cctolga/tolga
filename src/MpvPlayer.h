@@ -114,6 +114,9 @@ public:
     void seekChapter(int index);
     void setPause(bool paused);
     void seekRelative(double seconds);
+    // the time shown until mpv reports it (a seek asked for elsewhere, drawn right away)
+    void noteTimePos(double seconds) { m_state.timePos = seconds; }
+    void notePaused(bool paused) { m_state.paused = paused; }
     void seekAbsolute(double seconds, bool exact);
     void setVolume(double volume);
     void toggleMute();
