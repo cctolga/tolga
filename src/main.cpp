@@ -13,6 +13,8 @@
 #include "VideoSettings.h"
 #include "MacWindow.h"
 #include "ImageCodec.h"
+#include "Subprocess.h"
+#include "Ffmpeg.h"
 #include "WindowChrome.h"
 
 #include <imgui.h>
@@ -28,6 +30,9 @@
 #endif
 
 #include <algorithm>
+#include <iterator>
+#include <filesystem>
+#include <regex>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -123,6 +128,10 @@ public:
 Uint32 g_wakeEvent = 0;  // pushed by mpv threads (new frame / new events)
 Uint32 g_aboutEvent = 0;  // "About Tolga Player" in the macOS app menu
 std::atomic<uint64_t> g_coverGen{0}, g_coverShown{~0ull};  // Control Center's poster: for which video
+// a sound file's cover found online (iTunes): the picture the TV shows when the file has none
+struct MusicCover { std::string forPath, file, codec; std::string askedFor; bool answered = false; };
+std::mutex g_musicCoverMutex;
+MusicCover g_musicCover;
 std::function<void(int, double)> g_mediaHandler;  // (set in main, where the player is)
 Uint32 g_mediaEvent = 0;  // a media key / Now Playing command (macOS): code = MediaCommand, data1 = ms
 Uint32 g_openEvent = 0;  // pushed by the file dialog callback (data1 = strdup'ed path,
@@ -194,6 +203,127 @@ void onFileDialog(void* kind, const char* const* files, int) {
         if (code == 1) break;
     }
     macWakeMain();
+}
+
+bool isSoundFile(const PlayerState& st);
+// A sound file whose cover is still being looked up: sending it to the TV waits a little (the
+// cover is given only when casting starts; sent at once, the TV went without it now and then).
+bool musicCoverPending(const PlayerState& st) {
+    if (st.idle || !isSoundFile(st)) return false;
+    bool own = false;
+    for (const Track& t : st.tracks) own |= t.type == "video";
+    if (own) return false;  // its own picture goes to the TV
+    std::lock_guard<std::mutex> lock(g_musicCoverMutex);
+    return !(g_musicCover.askedFor == st.path && g_musicCover.answered);
+}
+
+// no moving picture: only sound (perhaps with a cover picture)
+bool isSoundFile(const PlayerState& st) {
+    for (const Track& t : st.tracks)
+        if (t.type == "video" && t.codec != "mjpeg" && t.codec != "png" && t.codec != "bmp" && t.codec != "gif" &&
+            t.codec != "webp")
+            return false;
+    return std::any_of(st.tracks.begin(), st.tracks.end(), [](const Track& t) { return t.type == "audio"; });
+}
+
+// A sound file's own lyrics, when they carry their times ("[01:23.45] ..." lines, as an .lrc):
+// written to a .lrc in the temporary folder and added as a subtitle, so they scroll with the
+// song here and on the TV. Not when an .lrc file next to it was loaded already. Lyrics without
+// times aren't shown (there is no telling when each line is sung).
+void addEmbeddedLyrics(MpvPlayer& player, const PlayerState& st) {
+    for (const Track& t : st.tracks)
+        if (t.type == "sub") return;  // its own .lrc (or other subtitles) already
+    static const std::regex timed(R"(\[\d{1,3}:\d{2}([.:]\d{1,3})?\])");
+    for (const auto& [key, value] : player.metadata()) {
+        std::string k = key;
+        for (char& c : k) c = char(std::tolower((unsigned char)c));
+        const bool lyrics = k.rfind("lyrics", 0) == 0 || k == "unsyncedlyrics" || k == "uslt" || k == "syncedlyrics";
+        if (!lyrics || !std::regex_search(value, timed)) continue;
+        uint64_t h = 1469598103934665603ull;  // FNV-1a of the file's path
+        for (const unsigned char c : st.path) h = (h ^ c) * 1099511628211ull;
+        char name[48];
+        std::snprintf(name, sizeof name, "tolga-lyrics-%016llx.lrc", (unsigned long long)h);
+        const std::filesystem::path file = std::filesystem::temp_directory_path() / name;
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out << value;
+            if (!out) return;
+        }
+        player.addSubtitle(utf8String(file), T("Lyrics"));
+        return;
+    }
+}
+
+// The glow's colors from a cover: the most colorful of its areas (a 6 x 6 grid), lifted a
+// little, those too alike dropped; at most 4.
+std::vector<ImVec4> coverPalette(const std::vector<uint8_t>& rgba, int w, int h) {
+    struct C { float r, g, b, score; };
+    std::vector<C> cells;
+    const int n = 6;
+    for (int gy = 0; gy < n; ++gy)
+        for (int gx = 0; gx < n; ++gx) {
+            double r = 0, g = 0, b = 0;
+            int k = 0;
+            for (int y = gy * h / n; y < (gy + 1) * h / n; y += 2)
+                for (int x = gx * w / n; x < (gx + 1) * w / n; x += 2) {
+                    const uint8_t* p = &rgba[(size_t(y) * w + x) * 4];
+                    r += p[0]; g += p[1]; b += p[2];
+                    ++k;
+                }
+            if (!k) continue;
+            C c{float(r / k / 255), float(g / k / 255), float(b / k / 255), 0};
+            const float mx = std::max({c.r, c.g, c.b}), mn = std::min({c.r, c.g, c.b});
+            c.score = (mx - mn) * (0.3f + mx);  // colorful and not dark
+            cells.push_back(c);
+        }
+    std::sort(cells.begin(), cells.end(), [](const C& a, const C& b) { return a.score > b.score; });
+    std::vector<ImVec4> out;
+    for (const C& c : cells) {
+        bool alike = false;
+        for (const ImVec4& o : out)
+            alike |= std::abs(o.x - c.r) + std::abs(o.y - c.g) + std::abs(o.z - c.b) < 0.35f;
+        if (alike) continue;
+        const float mx = std::max({c.r, c.g, c.b, 0.01f}), lift = std::min(1.0f / mx, 1.6f);
+        out.push_back({std::min(1.0f, c.r * lift), std::min(1.0f, c.g * lift), std::min(1.0f, c.b * lift), 1});
+        if (out.size() == 4) break;
+    }
+    return out;
+}
+
+// A sound file's own cover, as a PNG from ffmpeg ("" if none); on the caller's thread.
+std::string embeddedCover(const std::string& path) {
+    const std::string ffmpeg = findFfmpeg();
+    if (ffmpeg.empty()) return {};
+    tolga_sub::Process proc;
+    if (!proc.start({ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-map", "0:v:0",
+                     "-frames:v", "1", "-vf", "scale='min(800,iw)':-2", "-c:v", "png", "-f", "image2pipe", "-"}))
+        return {};
+    std::string png;
+    char buf[65536];
+    for (;;) {
+        const long n = proc.read(buf, sizeof buf, 5000);
+        if (n == 0) break;
+        if (n > 0) png.append(buf, size_t(n));
+    }
+    return proc.wait() == 0 ? png : std::string();
+}
+
+// The tracks as the AirPlay module gets them. A sound file without a picture of its own gets the
+// cover found online as an extra picture "track" (a file of its own), for the TV to show.
+std::vector<CastTrack> castTracksOf(const PlayerState& st) {
+    std::vector<CastTrack> tracks;
+    bool picture = false;
+    for (const Track& t : st.tracks) {
+        tracks.push_back({t.id, t.type, t.ffIndex, t.codec, t.lang, t.title, t.externalFile, t.selected});
+        tracks.back().channels = t.channels;
+        picture |= t.type == "video";
+    }
+    if (!picture && isSoundFile(st)) {
+        std::lock_guard<std::mutex> lock(g_musicCoverMutex);
+        if (g_musicCover.forPath == st.path && !g_musicCover.file.empty())
+            tracks.push_back({0, "video", -1, g_musicCover.codec, "", "", g_musicCover.file, false});
+    }
+    return tracks;
 }
 
 bool isSubtitleFile(const std::string& path) {
@@ -596,11 +726,7 @@ int main(int argc, char** argv) {
             overlay.openLicenseDialog();
             return;
         }
-        std::vector<CastTrack> tracks;
-        for (const Track& t : st.tracks) {
-            tracks.push_back({t.id, t.type, t.ffIndex, t.codec, t.lang, t.title, t.externalFile, t.selected});
-            tracks.back().channels = t.channels;
-        }
+        std::vector<CastTrack> tracks = castTracksOf(st);
         for (const AirPlayTarget& d : airplayDevices) {
             if (d.deviceId != deviceId) continue;
             std::string reason;
@@ -757,11 +883,7 @@ int main(int argc, char** argv) {
             const std::string key = st.path + "#" + std::to_string(st.tracks.size());
             if (key != castCheckKey) {
                 castCheckKey = key;
-                std::vector<CastTrack> tracks;
-                for (const Track& t : st.tracks) {
-                    tracks.push_back({t.id, t.type, t.ffIndex, t.codec, t.lang, t.title, t.externalFile, t.selected});
-                    tracks.back().channels = t.channels;
-                }
+                const std::vector<CastTrack> tracks = castTracksOf(st);
                 castBlocked.clear();
                 if (airplay->canCast(st.path, tracks, castBlocked)) castBlocked.clear();
             }
@@ -789,7 +911,12 @@ int main(int argc, char** argv) {
         thumbnails.pause(castStatus.active() || !castTarget.empty());
         // seek-bar previews: start once the file's length and picture size are known
         // (shown 200 points wide: on a Retina / HiDPI screen 400 pixels, else 240)
-        if (!st.idle && st.duration > 0 && st.videoW > 0)
+        // (not for sound files: their only "video" is a cover picture)
+        const bool moving = std::any_of(st.tracks.begin(), st.tracks.end(), [](const Track& t) {
+            return t.type == "video" && t.codec != "mjpeg" && t.codec != "png" && t.codec != "bmp" && t.codec != "gif" &&
+                   t.codec != "webp";
+        });
+        if (!st.idle && st.duration > 0 && st.videoW > 0 && moving)
             thumbnails.start(st.path, st.duration, st.videoW, st.videoH, pixelScale > 1.5f ? 400 : 240);
         else if (st.idle) thumbnails.clear();
 
@@ -978,6 +1105,7 @@ int main(int argc, char** argv) {
             (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN)) != 0;
         const bool castScreen = castStatus.active() && !player.state().idle && !windowHidden;
         const bool barsMoving = overlay.barsTick() && !windowHidden;  // (the control bar's playing bars)
+        const bool glowing = overlay.glowTick() && !windowHidden;     // (the music glow)
         const Uint64 tWait = SDL_GetTicksNS();
 #ifdef __APPLE__
         // macOS: not SDL's wait. While Control Center (or the volume / brightness indicator) was
@@ -991,7 +1119,7 @@ int main(int argc, char** argv) {
             static Uint64 lastBusyTurn = 0;
             const Uint64 nowMs = SDL_GetTicks();
             const int wait = busy ? int(std::max<Sint64>(0, 8 - Sint64(nowMs - lastBusyTurn)))
-                                  : (castScreen ? 33 : barsMoving ? 50 : 100);
+                                  : (castScreen || glowing ? 33 : barsMoving ? 50 : 100);
             if (wait > 0) {
                 macWaitForEvents(wait);
                 gotEvent = SDL_PollEvent(&e);
@@ -999,7 +1127,7 @@ int main(int argc, char** argv) {
             lastBusyTurn = SDL_GetTicks();
         }
 #else
-        bool gotEvent = busy ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, castScreen ? 33 : barsMoving ? 50 : 100);
+        bool gotEvent = busy ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, castScreen || glowing ? 33 : barsMoving ? 50 : 100);
 #endif
         if (g_trace && SDL_GetTicksNS() - tWait > 120000000ull)
             trace("waiting for an event took %.0f ms", (SDL_GetTicksNS() - tWait) / 1e6);
@@ -1364,16 +1492,6 @@ int main(int argc, char** argv) {
                     artPath = pst.path;
                     if (artIndex >= 0 || g_coverShown.load() == g_coverGen.load()) macMediaSetArtwork(nullptr, 0, 0);
                     artIndex = -1;
-                    // the movie's poster (OpenSubtitles): shown instead of the previews once found
-                    const uint64_t gen = ++g_coverGen;
-                    const bool stream = pst.path.find("://") != std::string::npos;  // (by the title then; files: hash, name)
-                    if (!pst.path.empty())
-                        online.findCover(stream ? std::string() : pst.path, stream ? pst.title : std::string(),
-                                         [gen](std::string image) {
-                                             if (gen != g_coverGen.load()) return;  // another video by now
-                                             g_coverShown = gen;
-                                             macMediaSetArtworkImage(image);
-                                         });
                 }
                 if (!pst.idle && SDL_GetTicks() - artChecked > 500) {
                     artChecked = SDL_GetTicks();
@@ -1381,6 +1499,72 @@ int main(int argc, char** argv) {
                 }
             }
 #endif
+            // ---- the cover, once the file's tracks are known: a movie's poster (OpenSubtitles), or a
+            // song's / album's cover (iTunes search) for a sound file. Shown in Control Center
+            // (macOS); a sound file without a picture of its own takes it to the TV too.
+            {
+                static std::string coverPath;
+                static bool coverAsked = false;
+                static Uint64 coverSince = 0;
+                if (pst.path != coverPath) {
+                    coverPath = pst.path;
+                    coverAsked = false;
+                    coverSince = SDL_GetTicks();
+                    ++g_coverGen;
+                }
+                if (!coverAsked && !pst.idle && !pst.path.empty() && !pst.tracks.empty() &&
+                    SDL_GetTicks() - coverSince > 100) {
+                    coverAsked = true;
+                    const uint64_t gen = g_coverGen.load();
+                    if (isSoundFile(pst)) {
+                        addEmbeddedLyrics(player, pst);  // (the file's own, timed; a .lrc beside it mpv loads itself)
+                        const std::string artist = player.propertyString("metadata/by-key/artist");
+                        const std::string album = player.propertyString("metadata/by-key/album");
+                        const std::string title = player.propertyString("metadata/by-key/title");
+                        const bool byAlbum = !artist.empty() && !album.empty();
+                        std::string term = byAlbum            ? artist + " " + album
+                                           : !artist.empty() && !title.empty() ? artist + " " + title
+                                                                               : OpenSubtitles::queryFromFileName(pst.path);
+                        const std::string path = pst.path;
+                        bool ownPicture = false;
+                        for (const Track& t : pst.tracks) ownPicture |= t.type == "video";
+                        {
+                            std::lock_guard<std::mutex> lock(g_musicCoverMutex);
+                            g_musicCover.askedFor = path;
+                            g_musicCover.answered = false;
+                        }
+                        online.findMusicCover(term, byAlbum, [gen, path, ownPicture, &player](std::string image, std::string file) {
+                            if (gen != g_coverGen.load()) return;  // another file by now
+                            const bool jpeg = image.size() > 2 && (unsigned char)image[0] == 0xFF;
+                            {
+                                std::lock_guard<std::mutex> lock(g_musicCoverMutex);
+                                if (!image.empty()) {
+                                    g_musicCover.forPath = path;
+                                    g_musicCover.file = file;
+                                    g_musicCover.codec = jpeg ? "mjpeg" : "png";
+                                }
+                                if (g_musicCover.askedFor == path) g_musicCover.answered = true;
+                            }
+                            pushWake();  // (a cast waiting for it goes on)
+                            if (image.empty()) return;
+                            g_coverShown = gen;
+                            macMediaSetArtworkImage(image);
+                            // shown in the window too, as a file's own cover is
+                            if (!ownPicture) player.addCoverPicture(file);
+                        });
+                    } else {
+#ifdef __APPLE__  // (a movie's poster is only for Control Center)
+                        const bool stream = pst.path.find("://") != std::string::npos;  // (by the title then; files: hash, name)
+                        online.findCover(stream ? std::string() : pst.path, stream ? pst.title : std::string(),
+                                         [gen](std::string image) {
+                                             if (gen != g_coverGen.load()) return;  // another video by now
+                                             g_coverShown = gen;
+                                             macMediaSetArtworkImage(image);
+                                         });
+#endif
+                    }
+                }
+            }
             const bool tv = castStatus.active();
             const bool active = !pst.idle;
             const double pos = tv ? castStatus.position : pst.timePos;
@@ -1420,6 +1604,83 @@ int main(int argc, char** argv) {
                 player.setBatterySaver(saver);
                 trace("video quality: %s%s", saver ? "battery saver" : "best",
                       q == Overlay::VideoQuality::Automatic ? (onBattery ? " (on battery)" : " (plugged in)") : "");
+            }
+        }
+
+        // ---- the glow (Settings > While Music Plays): lights in the cover's colors that breathe
+        // with the sound. Its loudness comes from a meter mpv runs on the sound; the cover is
+        // the file's own (from ffmpeg, on a thread) or the one found online.
+        {
+            const PlayerState& pst = player.state();
+            const Overlay::VideoQuality q = overlay.videoQuality();
+            const bool saver = q == Overlay::VideoQuality::BatterySaver ||
+                               (q == Overlay::VideoQuality::Automatic && overlay.onBattery());
+            const bool glow = !pst.idle && overlay.musicView() == Overlay::MusicView::Glow && !saver &&
+                              !castStatus.active() && isSoundFile(pst);
+            overlay.setGlow(glow);
+            player.setLevelMeter(glow);
+            if (glow) {
+                // The loudness against the song's own: mastered music sits around -10..-16 dB
+                // the whole time, so the level is how far above its recent average the sound is
+                // now (a beat, a chorus), not the plain dB.
+                const double db = player.loudnessDb();
+                static double avg = -20.0;
+                if (db > -90.0) avg += (db - avg) * 0.02;  // (about 1.5 s at 30 frames a second)
+                overlay.setGlowLevel(db > -90.0 ? float(std::clamp((db - avg + 4.0) / 9.0, 0.0, 1.0)) : 0.0f);
+            }
+            static std::string glowCoverFor;
+            static std::mutex glowMutex;
+            static std::string glowPendingFor, glowPendingImage;
+            auto useCover = [&](const std::string& image) {
+                std::vector<uint8_t> px;
+                int w = 0, h = 0;
+                if (!image.empty() &&
+                    decodeImage(reinterpret_cast<const uint8_t*>(image.data()), image.size(), px, w, h)) {
+                    renderer.setCover(w, h, px);
+                    overlay.setGlowCover(true, float(w) / float(h), coverPalette(px, w, h));
+                } else {
+                    overlay.setGlowCover(false, 1.0f, {});
+                }
+            };
+            if (glow && glowCoverFor != pst.path) {
+                bool own = false;
+                for (const Track& t : pst.tracks) own |= t.type == "video" && t.externalFile.empty();
+                std::string online;
+                {
+                    std::lock_guard<std::mutex> lock(g_musicCoverMutex);
+                    if (g_musicCover.forPath == pst.path) online = g_musicCover.file;
+                }
+                if (own) {
+                    glowCoverFor = pst.path;
+                    overlay.setGlowCover(false, 1.0f, {});
+                    const std::string path = pst.path;
+                    std::thread([path] {
+                        std::string png = embeddedCover(path);
+                        std::lock_guard<std::mutex> lock(glowMutex);
+                        glowPendingFor = path;
+                        glowPendingImage = std::move(png);
+                        pushWake();
+                    }).detach();
+                } else if (!online.empty()) {
+                    glowCoverFor = pst.path;
+                    std::ifstream in(utf8Path(online), std::ios::binary);
+                    useCover(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+                } else {
+                    overlay.setGlowCover(false, 1.0f, {});  // (none yet: the online one may still come)
+                }
+            }
+            {
+                std::string image;
+                bool ready = false;
+                {
+                    std::lock_guard<std::mutex> lock(glowMutex);
+                    if (!glowPendingFor.empty()) {
+                        ready = glowPendingFor == pst.path;
+                        image.swap(glowPendingImage);
+                        glowPendingFor.clear();
+                    }
+                }
+                if (ready) useCover(image);
             }
         }
 
@@ -1483,7 +1744,7 @@ int main(int argc, char** argv) {
             const PlayerState& pst = player.state();
             if (castTarget != castAfterLoad || pst.idle) {
                 castAfterLoad.clear();  // the cast ended meanwhile
-            } else if (!pst.tracks.empty() || SDL_GetTicks() - castAfterLoadSince > 3000) {
+            } else if ((!pst.tracks.empty() && !musicCoverPending(pst)) || SDL_GetTicks() - castAfterLoadSince > 3000) {
                 const std::string target = castAfterLoad;
                 castAfterLoad.clear();
                 startCast(target, castAfterLoadFrom);
@@ -1648,7 +1909,7 @@ int main(int argc, char** argv) {
         }
         // the control bar's playing bars, about 20 times a second while they show
         static Uint64 lastBarsRedraw = 0;
-        if (barsMoving && SDL_GetTicks() - lastBarsRedraw >= 50) {
+        if ((barsMoving && SDL_GetTicks() - lastBarsRedraw >= 50) || (glowing && SDL_GetTicks() - lastBarsRedraw >= 33)) {
             lastBarsRedraw = SDL_GetTicks();
             redrawFrames = std::max(redrawFrames, 1);
         }
@@ -1719,8 +1980,18 @@ int main(int argc, char** argv) {
         if (act.airplayMenuOpened) airplay->refresh();
         if (act.selectCastTarget) {
             if (act.castTarget.empty())               stopCast(true);
-            else if (act.castTarget != castTarget ||
-                     !castActive())                   startCast(act.castTarget);
+            else if (act.castTarget != castTarget || !castActive()) {
+                if (musicCoverPending(player.state())) {
+                    // a sound file just opened: its cover first (at most 3 s, see castAfterLoad)
+                    castTarget = act.castTarget;
+                    player.setPause(true);
+                    castAfterLoad = castTarget;
+                    castAfterLoadFrom = -1;
+                    castAfterLoadSince = SDL_GetTicks();
+                } else {
+                    startCast(act.castTarget);
+                }
+            }
         }
         if (act.submitPin) airplay->submitPin(act.pin);
         if (act.cancelPin) stopCast(false);

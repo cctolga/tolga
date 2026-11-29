@@ -361,6 +361,72 @@ std::string fetchImage(const std::string& url) {
 }
 }  // namespace
 
+void OpenSubtitles::findMusicCover(const std::string& term, bool album,
+                                   std::function<void(std::string, std::string)> done) {
+    if (term.empty()) {
+        done({}, {});
+        return;
+    }
+    post([=] {
+        // (done is told in every case: an empty picture when there is none)
+        struct Finally { const std::function<void(std::string, std::string)>& f; bool told = false;
+                         ~Finally() { if (!told) f({}, {}); } } finally{done};
+        const std::string key = std::string(album ? "album|" : "song|") + lower(term);
+        uint64_t h = 1469598103934665603ull;  // FNV-1a
+        for (const unsigned char ch : key) h = (h ^ ch) * 1099511628211ull;
+        char name[32];
+        std::snprintf(name, sizeof name, "m%016llx", (unsigned long long)h);
+        std::error_code ec;
+        const std::filesystem::path dir = utf8Path(m_configDir + "covers");
+        std::filesystem::create_directories(dir, ec);
+        const std::filesystem::path file = dir / name;
+        if (std::filesystem::exists(file, ec)) {
+            std::ifstream in(file, std::ios::binary);
+            std::string image((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (!image.empty()) { finally.told = true; done(std::move(image), file.string()); }
+            return;
+        }
+        // https://performance-partners.apple.com/search-api
+        std::string body;
+        {
+            CURL* c = newCurl();
+            if (!c) return;
+            const std::string url = "https://itunes.apple.com/search?media=music&limit=1&entity=" +
+                                    std::string(album ? "album" : "song") + "&term=" + escape(term);
+            curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+            curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
+            curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+            curl_easy_setopt(c, CURLOPT_TIMEOUT, 15L);
+            curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
+            curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
+            curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
+            curl_easy_setopt(c, CURLOPT_WRITEDATA, &body);
+            long code = 0;
+            const bool ok = curl_easy_perform(c) == CURLE_OK;
+            curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+            curl_easy_cleanup(c);
+            if (!ok || code != 200) return;  // (not kept: tried again next time)
+        }
+        std::string art;
+        try {
+            const json j = json::parse(body);
+            const json results = j.value("results", json::array());
+            if (!results.empty()) art = results[0].value("artworkUrl100", "");
+        } catch (...) {
+            return;
+        }
+        // the 100-pixel picture's address also gives larger ones
+        if (const size_t p = art.rfind("100x100"); p != std::string::npos) art.replace(p, 7, "600x600");
+        std::string image = art.empty() ? std::string() : fetchImage(art);
+        if (!art.empty() && image.empty()) return;  // (network trouble: not kept)
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(image.data(), std::streamsize(image.size()));
+        }
+        if (!image.empty()) { finally.told = true; done(std::move(image), file.string()); }
+    });
+}
+
 void OpenSubtitles::findCover(const std::string& videoPath, const std::string& title,
                               std::function<void(std::string)> done) {
     if (!settings().hasApiKey()) return;

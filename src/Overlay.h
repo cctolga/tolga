@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include <imgui.h>  // (ImVec4: the glow's colors)
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -205,7 +206,17 @@ public:
     // battery; the default), always the battery saver, or always the best picture.
     enum class VideoQuality { Automatic, BatterySaver, Best };
     VideoQuality videoQuality() const { return m_quality; }
+    // what the window shows while a sound file plays: its cover, or a picture of the sound
+    enum class MusicView { Cover, Glow };
+    // The glow (MusicView::Glow): soft lights in the cover's colors that breathe with the sound,
+    // the cover in the middle. `level`: the sound's loudness now, 0..1.
+    void setGlow(bool on) { m_glowOn = on; }
+    void setGlowLevel(float level) { m_glowTarget = level; }
+    void setGlowCover(bool has, float aspect, const std::vector<ImVec4>& palette);
+    bool glowTick() const { return m_glowOn; }  // drawn about 30 times a second while it shows
+    MusicView musicView() const { return m_musicView; }
     void setOnBattery(bool on) { m_onBattery = on; }  // (shown next to Automatic)
+    bool onBattery() const { return m_onBattery; }
     void togglePanel(PanelTab tab);
     bool panelOpen() const { return m_panelOpen; }
     void togglePlaylist() { m_playlistOpen = !m_playlistOpen; poke(); }
@@ -276,6 +287,12 @@ private:
 
     SDL_Window* m_window = nullptr;
     bool  m_barsShown = false;  // the playing bars were drawn moving (barsTick)
+    bool  m_glowOn = false;
+    float m_glowTarget = 0.0f, m_glowLevel = 0.0f, m_glowSlow = 0.0f;
+    bool  m_glowHasCover = false;
+    float m_glowAspect = 1.0f;
+    std::vector<ImVec4> m_glowPalette;
+    void drawGlow(const PlayerState& st, float dt);
     float    m_alpha = 1.0f;
     float    m_targetAlpha = 1.0f;
     uint64_t m_lastActivity = 0;
@@ -329,8 +346,10 @@ private:
     Theme m_theme = Theme::System;
     void loadTheme();
     VideoQuality m_quality = VideoQuality::Automatic;
+    MusicView m_musicView = MusicView::Cover;
     bool m_onBattery = false;
     void setVideoQuality(VideoQuality q);
+    void setMusicView(MusicView v);
     bool m_defaultAvailable = false;
     bool m_offerDefault = false;
     std::string m_defaultNote;

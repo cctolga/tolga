@@ -73,6 +73,12 @@ public:
     // Kept in the config folder, so a video opened again asks nobody.
     void findCover(const std::string& videoPath, const std::string& title,
                    std::function<void(std::string image)> done);
+    // A song's / album's cover from Apple's iTunes search (no key needed), by `term` (artist and
+    // album or title; `album`: an album search, else a song search). `done` gets the picture's
+    // bytes and the file it is kept in, on the worker thread (both empty: none found, or no
+    // answer). Kept like the posters.
+    void findMusicCover(const std::string& term, bool album,
+                        std::function<void(std::string image, std::string file)> done);
     // "Movie Name 2010" from "Movie.Name.2010.1080p.BluRay.x264.mkv"
     static std::string queryFromFileName(const std::string& path);
     // OpenSubtitles hash: size + sum of the first and last 64 KB as 64-bit words; "" on error.

@@ -328,6 +328,7 @@ std::string settingFile(const char* name) {
 }
 std::string themeFile() { return settingFile("theme.txt"); }
 std::string qualityFile() { return settingFile("video-quality.txt"); }
+std::string musicViewFile() { return settingFile("music-view.txt"); }
 
 }  // namespace
 
@@ -339,6 +340,16 @@ void Overlay::loadTheme() {
     if (q >> word)
         m_quality = word == "saver" ? VideoQuality::BatterySaver : word == "best" ? VideoQuality::Best
                                                                                : VideoQuality::Automatic;
+    std::ifstream mv(utf8Path(musicViewFile()));
+    if (mv >> word)
+        m_musicView = word == "glow" || word == "visualizer" ? MusicView::Glow : MusicView::Cover;
+}
+
+void Overlay::setMusicView(MusicView v) {
+    m_musicView = v;
+    std::ofstream out(utf8Path(musicViewFile()), std::ios::trunc);
+    out << (v == MusicView::Glow ? "glow" : "cover") << '\n';
+    poke();
 }
 
 void Overlay::setVideoQuality(VideoQuality q) {
@@ -507,6 +518,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     }
 
     OverlayActions out;
+    if (m_glowOn && !st.idle && !cast) drawGlow(st, dt);
     if (cast && !st.idle) drawCastScreen(st, *cast);
     if (st.idle) {
         drawIdleScreen(out);
@@ -1214,6 +1226,77 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     }
 
     ImGui::End();
+}
+
+// ------------------------------------------------------------- the glow (music)
+
+void Overlay::setGlowCover(bool has, float aspect, const std::vector<ImVec4>& palette) {
+    m_glowHasCover = has;
+    m_glowAspect = aspect > 0.1f ? aspect : 1.0f;
+    m_glowPalette = palette;
+}
+
+// Like Apple Music's: large soft lights in the cover's colors drift slowly over a dark ground,
+// swelling and brightening with the sound; the cover sits in the middle, breathing a little.
+// The lights are stacked translucent discs (ImGui has no blur): a soft round falloff.
+void Overlay::drawGlow(const PlayerState& st, float dt) {
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    // the loudness followed quickly up and slowly down (a beat swells, then settles); and a
+    // slower one for the overall mood
+    const float up = 1.0f - std::exp(-dt / 0.03f), down = 1.0f - std::exp(-dt / 0.20f);
+    m_glowLevel += (m_glowTarget - m_glowLevel) * (m_glowTarget > m_glowLevel ? up : down);
+    m_glowSlow += (m_glowTarget - m_glowSlow) * (1.0f - std::exp(-dt / 2.0f));
+    const float l = st.paused ? 0.0f : m_glowLevel, slow = st.paused ? 0.0f : m_glowSlow;
+
+    static const std::vector<ImVec4> kDefault = {{0.36f, 0.88f, 0.84f, 1}, {0.91f, 0.36f, 0.29f, 1},
+                                                 {0.45f, 0.35f, 0.85f, 1}, {0.20f, 0.55f, 0.95f, 1}};
+    const std::vector<ImVec4>& pal = m_glowPalette.empty() ? kDefault : m_glowPalette;
+    const ImVec4 base = pal[0];
+    dl->AddRectFilled({0, 0}, size, ImGui::GetColorU32(ImVec4(base.x * 0.10f, base.y * 0.10f, base.z * 0.12f, 1)));
+
+    const double t = ImGui::GetTime() * (1.3 + 1.0 * slow);  // (livelier music, livelier drift)
+    const float big = std::max(size.x, size.y);
+    static const float kSpeed[5][2] = {{0.11f, 0.13f}, {0.07f, 0.09f}, {0.13f, 0.05f}, {0.05f, 0.12f}, {0.09f, 0.07f}};
+    static const float kPhase[5] = {0.0f, 1.9f, 3.7f, 5.1f, 2.6f};
+    for (int i = 0; i < 5; ++i) {
+        const ImVec4 c = pal[size_t(i) % pal.size()];
+        const float cx = size.x * (0.5f + 0.38f * float(std::sin(t * kSpeed[i][0] * 6.28 + kPhase[i])));
+        const float cy = size.y * (0.5f + 0.34f * float(std::cos(t * kSpeed[i][1] * 6.28 + kPhase[i] * 1.3f)));
+        const float r = big * (0.30f + 0.06f * float(std::sin(t * 0.4 + i))) * (1.0f + 0.30f * l);
+        const float a = 0.30f + 0.35f * l;
+        constexpr int kRings = 16;
+        for (int k = 0; k < kRings; ++k) {
+            const float f = 1.0f - float(k) / kRings;  // outer -> inner
+            dl->AddCircleFilled({cx, cy}, r * f, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, a / kRings)), 64);
+        }
+    }
+
+    // the cover: in the middle, a soft shadow under it, a little bigger on a beat
+    const float side = std::min(size.x, size.y) * 0.46f * (1.0f + 0.025f * l);
+    if (m_glowHasCover) {
+        const float w = m_glowAspect >= 1.0f ? side : side * m_glowAspect;
+        const float h = m_glowAspect >= 1.0f ? side / m_glowAspect : side;
+        const ImVec2 p0{(size.x - w) * 0.5f, (size.y - h) * 0.5f - size.y * 0.04f}, p1{p0.x + w, p0.y + h};
+        for (int k = 8; k > 0; --k) {
+            const float g = float(k) * 4.0f;
+            dl->AddRectFilled({p0.x - g, p0.y - g + 10}, {p1.x + g, p1.y + g + 10}, IM_COL32(0, 0, 0, 10), 14.0f + g);
+        }
+        dl->AddImageRounded(ImTextureRef(RenderThread::kCover), p0, p1, {0, 0}, {1, 1}, IM_COL32_WHITE, 12.0f);
+        // the title under it
+        if (!st.title.empty()) {
+            ImFont* font = ImGui::GetFont();
+            const float fs = 19.0f;
+            std::string text = st.title;
+            ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0, text.c_str());
+            while (ts.x > size.x * 0.8f && text.size() > 4) {  // too long: shortened
+                text.resize(text.size() - 4);
+                text += "...";
+                ts = font->CalcTextSizeA(fs, FLT_MAX, 0, text.c_str());
+            }
+            dl->AddText(font, fs, {(size.x - ts.x) * 0.5f, p1.y + 22}, IM_COL32(255, 255, 255, 220), text.c_str());
+        }
+    }
 }
 
 // ------------------------------------------------------------- title bar
@@ -2969,6 +3052,23 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
         ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
                            T("Automatic: the best picture when plugged in, the battery saver on battery."));
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::Dummy({0, 18});
+
+    // ---- while music plays: the cover, or a picture of the sound
+    sectionHeader(nullptr, T("While Music Plays"), inner, nullptr);
+    {
+        const std::vector<std::string> labels{T("Cover"), T("Glow")};
+        const MusicView views[] = {MusicView::Cover, MusicView::Glow};
+        int selected = 0;
+        for (int i = 0; i < 2; ++i) if (views[i] == m_musicView) selected = i;
+        int picked = -1;
+        if (choiceList("##musicview", labels, selected, inner, picked) && picked != selected) setMusicView(views[picked]);
+        ImGui::Dummy({0, 6});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+        ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                           T("The glow moves with the music. The Apple TV shows the cover, and so does the battery saver."));
         ImGui::PopTextWrapPos();
     }
     ImGui::Dummy({0, 18});

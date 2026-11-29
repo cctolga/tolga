@@ -144,6 +144,11 @@ void RenderThread::stop() {
             glDeleteTextures(1, &tex);
             m_thumbTex = 0;
         }
+        if (m_coverTex) {
+            GLuint tex = m_coverTex;
+            glDeleteTextures(1, &tex);
+            m_coverTex = 0;
+        }
         m_player->freeRender();          // before mpv is shut down, with the context current
         macMetalFree();                  // (macOS: the surfaces)
         ImGui_ImplOpenGL3_Shutdown();   // (its textures too: they are real ones of this context)
@@ -172,6 +177,27 @@ void RenderThread::wakeVideo() {
         m_videoWake = true;
     }
     m_cv.notify_all();
+}
+
+void RenderThread::setCover(int w, int h, const std::vector<uint8_t>& rgba) {
+    if (!m_thread.joinable()) return;
+    runThere([&] {
+        if (w <= 0 || h <= 0 || rgba.size() < size_t(w) * size_t(h) * 4) return;
+        if (!m_coverTex) {
+            GLuint tex = 0;
+            glGenTextures(1, &tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            m_coverTex = tex;
+        }
+        glBindTexture(GL_TEXTURE_2D, m_coverTex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+    });
 }
 
 void RenderThread::setThumbnail(int w, int h, const std::vector<uint8_t>& rgba) {
@@ -394,6 +420,7 @@ void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
     for (List& l : copies) {
         for (ImDrawCmd& c : l.cmds)
             if (!c.UserCallback && c.TexRef._TexID == kThumbnail) c.TexRef = ImTextureRef(ImTextureID(m_thumbTex));
+            else if (!c.UserCallback && c.TexRef._TexID == kCover) c.TexRef = ImTextureRef(ImTextureID(m_coverTex));
         auto* dl = new ImDrawList(nullptr);
         borrow(dl->CmdBuffer, l.cmds);
         borrow(dl->VtxBuffer, l.vtx);

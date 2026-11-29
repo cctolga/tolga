@@ -23,6 +23,8 @@ class RenderThread {
 public:
     // Stands for the seek bar's preview picture in the controls (see setThumbnail).
     static constexpr ImTextureID kThumbnail = ImTextureID(0x7f000001);
+    // Stands for a sound file's cover in the music view (see setCover).
+    static constexpr ImTextureID kCover = ImTextureID(0x7f000002);
 
     using TraceFn = void (*)(const char* fmt, ...);
 
@@ -39,6 +41,8 @@ public:
     void submit(ImDrawData* dd, int fbw, int fbh, bool video, bool roundCorners, float pixelsPerPoint);
     // The seek bar's preview picture (RGBA), shown where the controls use kThumbnail.
     void setThumbnail(int w, int h, const std::vector<uint8_t>& rgba);
+    // The cover (RGBA; empty: none), shown where the controls use kCover. Waits for the render thread.
+    void setCover(int w, int h, const std::vector<uint8_t>& rgba);
 
     // mpv has a frame to draw (any thread).
     void wakeVideo();
@@ -91,6 +95,7 @@ private:
     // render thread only
     std::unique_ptr<Frame> m_current;
     unsigned m_thumbTex = 0;
+    unsigned m_coverTex = 0;
     uint64_t m_lastVideoAt = 0;  // ms, when the last video frame came
     bool m_closing = false;      // stop() freed what draws: the loop ends
 };

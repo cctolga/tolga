@@ -96,6 +96,10 @@ public:
     // better looking defaults. The first call notes those defaults (after useLightRendering:
     // old graphics stay light either way).
     void setBatterySaver(bool on);
+    // A meter on the sound (an audio filter that only measures, astats): loudnessDb() then
+    // gives the latest RMS level in dB (-100 when silent or unknown).
+    void setLevelMeter(bool on);
+    double loudnessDb() const;
     // A property as text ("mpv-version", "ffmpeg-version"...), "" if unknown.
     std::string propertyString(const char* name) const;
 
@@ -126,6 +130,10 @@ public:
     void selectSubtitle(int64_t id);
     void selectAudio(int64_t id);
     void addSubtitle(const std::string& path, const std::string& title = {}, const std::string& lang = {});
+    // a picture shown as the cover of a sound file (as an embedded one is). Any thread.
+    void addCoverPicture(const std::string& path);
+    // the file's tags (title, artist, lyrics...), as mpv reads them; keys as in the file
+    std::vector<std::pair<std::string, std::string>> metadata() const;
     void removeSubtitle(int64_t id);
     void toggleSubVisibility();
     void setSubVisibility(bool visible);
@@ -191,6 +199,7 @@ private:
     std::function<void()> m_newFrame;
     std::vector<std::pair<std::string, std::string>> m_qualityDefaults;  // option, its value
     int m_batterySaver = -1;  // -1: never set
+    bool m_levelMeter = false;
     PlayerState m_state;
     float m_eqGains[kEqBands] = {};    // what the user set
     float m_eqApplied[kEqBands] = {};  // what the filter chain has now

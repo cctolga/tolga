@@ -288,6 +288,56 @@ void MpvPlayer::selectAudio(int64_t id) {
     mpv_set_property_async(m_mpv, 0, "aid", MPV_FORMAT_STRING, &cv);
 }
 
+std::vector<std::pair<std::string, std::string>> MpvPlayer::metadata() const {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (!m_mpv) return out;
+    mpv_node node{};
+    if (mpv_get_property(m_mpv, "metadata", MPV_FORMAT_NODE, &node) < 0) return out;
+    if (node.format == MPV_FORMAT_NODE_MAP)
+        for (int i = 0; i < node.u.list->num; ++i)
+            if (node.u.list->values[i].format == MPV_FORMAT_STRING)
+                out.emplace_back(node.u.list->keys[i], node.u.list->values[i].u.string);
+    mpv_free_node_contents(&node);
+    return out;
+}
+
+// the glow's meter: measures only (all of astats' numbers: older ffmpegs refuse a choice of them)
+static const char* const kLevelMeter = "@tolgalevel:lavfi=[astats=metadata=1:reset=1]";
+
+void MpvPlayer::setLevelMeter(bool on) {
+    if (!m_mpv || on == m_levelMeter) return;
+    m_levelMeter = on;
+    if (on) {
+        const char* args[] = {"af", "add", kLevelMeter, nullptr};
+        command(args);
+    } else {
+        const char* args[] = {"af", "remove", "@tolgalevel", nullptr};
+        command(args);
+    }
+}
+
+double MpvPlayer::loudnessDb() const {
+    if (!m_mpv || !m_levelMeter) return -100.0;
+    mpv_node node{};
+    if (mpv_get_property(m_mpv, "af-metadata/tolgalevel", MPV_FORMAT_NODE, &node) < 0) return -100.0;
+    double db = -100.0;
+    if (node.format == MPV_FORMAT_NODE_MAP)
+        for (int i = 0; i < node.u.list->num; ++i)
+            if (std::strstr(node.u.list->keys[i], "Overall.RMS_level") != nullptr &&
+                node.u.list->values[i].format == MPV_FORMAT_STRING) {
+                const char* v = node.u.list->values[i].u.string;
+                if (std::strstr(v, "inf") == nullptr) db = std::atof(v);
+            }
+    mpv_free_node_contents(&node);
+    return db;
+}
+
+void MpvPlayer::addCoverPicture(const std::string& path) {
+    // video-add <file> <flags> <title> <lang> <albumart>
+    const char* args[] = {"video-add", path.c_str(), "select", "", "", "yes", nullptr};
+    command(args);
+}
+
 void MpvPlayer::addSubtitle(const std::string& path, const std::string& title, const std::string& lang) {
     if (title.empty() && lang.empty()) {
         const char* args[] = {"sub-add", path.c_str(), "select", nullptr};
@@ -416,7 +466,10 @@ void MpvPlayer::applyEqualizer() {
             graph += band;
             m_eqApplied[i] = m_eqGains[i];
         }
-        setString(m_mpv, "af", graph.empty() ? std::string() : "@tolgaeq:lavfi=[" + graph + "]");
+        // (the whole list is set: the glow's meter stays after the equalizer)
+        std::string list = graph.empty() ? std::string() : "@tolgaeq:lavfi=[" + graph + "]";
+        if (m_levelMeter) list += std::string(list.empty() ? "" : ",") + kLevelMeter;
+        setString(m_mpv, "af", list);
         m_eqBuilt = !graph.empty();
         m_eqStale = false;
         m_eqRate = rate;
