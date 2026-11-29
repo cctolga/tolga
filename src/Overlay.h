@@ -160,6 +160,8 @@ public:
     bool overPanel(float x, float y) const;  // a window point on a panel or dialog (see Overlay.cpp)
     bool wantsKeyboard() const;
     bool isAnimating() const;
+    // the "playing" bars in the control bar move: draw again every ~50 ms (not every screen frame)
+    bool barsTick() const { return m_barsShown && m_alpha > 0.0f; }
     // Short message shown at the top of the window for a few seconds.
     void showToast(const std::string& text);
     bool controlsHidden() const { return m_alpha <= 0.0f; }
@@ -273,6 +275,7 @@ private:
     void drawToast();
 
     SDL_Window* m_window = nullptr;
+    bool  m_barsShown = false;  // the playing bars were drawn moving (barsTick)
     float    m_alpha = 1.0f;
     float    m_targetAlpha = 1.0f;
     uint64_t m_lastActivity = 0;

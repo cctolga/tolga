@@ -977,6 +977,7 @@ int main(int argc, char** argv) {
         const bool windowHidden =
             (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN)) != 0;
         const bool castScreen = castStatus.active() && !player.state().idle && !windowHidden;
+        const bool barsMoving = overlay.barsTick() && !windowHidden;  // (the control bar's playing bars)
         const Uint64 tWait = SDL_GetTicksNS();
 #ifdef __APPLE__
         // macOS: not SDL's wait. While Control Center (or the volume / brightness indicator) was
@@ -989,7 +990,8 @@ int main(int argc, char** argv) {
         if (!gotEvent) {
             static Uint64 lastBusyTurn = 0;
             const Uint64 nowMs = SDL_GetTicks();
-            const int wait = busy ? int(std::max<Sint64>(0, 8 - Sint64(nowMs - lastBusyTurn))) : (castScreen ? 33 : 100);
+            const int wait = busy ? int(std::max<Sint64>(0, 8 - Sint64(nowMs - lastBusyTurn)))
+                                  : (castScreen ? 33 : barsMoving ? 50 : 100);
             if (wait > 0) {
                 macWaitForEvents(wait);
                 gotEvent = SDL_PollEvent(&e);
@@ -997,7 +999,7 @@ int main(int argc, char** argv) {
             lastBusyTurn = SDL_GetTicks();
         }
 #else
-        bool gotEvent = busy ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, castScreen ? 33 : 100);
+        bool gotEvent = busy ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, castScreen ? 33 : barsMoving ? 50 : 100);
 #endif
         if (g_trace && SDL_GetTicksNS() - tWait > 120000000ull)
             trace("waiting for an event took %.0f ms", (SDL_GetTicksNS() - tWait) / 1e6);
@@ -1642,6 +1644,12 @@ int main(int argc, char** argv) {
         const Uint64 castEvery = player.state().idle ? 250 : 33;
         if (castStatus.active() && !windowHidden && SDL_GetTicks() - lastCastRedraw >= castEvery) {
             lastCastRedraw = SDL_GetTicks();
+            redrawFrames = std::max(redrawFrames, 1);
+        }
+        // the control bar's playing bars, about 20 times a second while they show
+        static Uint64 lastBarsRedraw = 0;
+        if (barsMoving && SDL_GetTicks() - lastBarsRedraw >= 50) {
+            lastBarsRedraw = SDL_GetTicks();
             redrawFrames = std::max(redrawFrames, 1);
         }
 

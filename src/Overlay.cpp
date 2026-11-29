@@ -1381,6 +1381,30 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     if (iconButton("##fwd", {mid.x + 56, row1}, 17, a)) out.seekRelative = 10;
     iconSkip(dl, {mid.x + 56, row1}, 22, white, true);
 
+    // ---- "playing" bars (as in Control Center), left of AirPlay when there is room: they move
+    // while the sound plays and rest low when paused. Not the sound's real level: a calm,
+    // made-up motion, drawn about 20 times a second (see barsTick).
+    m_barsShown = false;
+    if (const float bx = rightEdge - 14; bx - 12 > mid.x + 56 + 26) {
+        const bool playing = !paused && (cast || (!st.muted && st.volume > 0));
+        const double t = ImGui::GetTime();
+        const float w = 3.0f, gap = 2.5f, hMax = 16.0f, hMin = 3.0f;
+        const float left = bx - (4 * w + 3 * gap) * 0.5f, base = row1 + hMax * 0.5f;
+        static const float kSpeed[4] = {5.1f, 7.3f, 4.2f, 6.4f}, kPhase[4] = {0.0f, 1.7f, 3.1f, 4.6f};
+        for (int i = 0; i < 4; ++i) {
+            float k = 0.0f;
+            if (playing) {
+                const double v = 0.5 + 0.30 * std::sin(t * kSpeed[i] + kPhase[i]) +
+                                 0.20 * std::sin(t * kSpeed[i] * 2.3 + kPhase[i] * 1.9);
+                k = float(std::clamp(v, 0.0, 1.0));
+            }
+            const float h = hMin + (hMax - hMin) * k;
+            const float x = left + i * (w + gap);
+            dl->AddRectFilled({x, base - h}, {x + w, base}, col(1, 1, 1, playing ? 0.85f : 0.40f, a), w * 0.5f);
+        }
+        m_barsShown = playing;
+    }
+
     // ---- playlist, then volume, on the left
     const ImVec2 listC{p0.x + pad + 10, row1};
     if (iconButton("##playlist", listC, 15, a)) togglePlaylist();
