@@ -1099,12 +1099,12 @@ int main(int argc, char** argv) {
                         player.append(e.drop.data);  // dropped videos join the playlist (and play if idle)
                     break;
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                    if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 2 &&
-                        !overlay.wantsMouse() && !player.state().idle)
+                    if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 2 && !overlay.wantsMouse() &&
+                        !overlay.overPanel(e.button.x, e.button.y) && !player.state().idle)
                         toggleFullscreen();
                     // pressing on the video (not on controls) may start moving the window
                     if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 1 && !overlay.wantsMouse() &&
-                        !fullscreen) {
+                        !overlay.overPanel(e.button.x, e.button.y) && !fullscreen) {
                         winDrag.armed = true;
                         winDrag.moving = false;
                         SDL_GetGlobalMouseState(&winDrag.mouseX, &winDrag.mouseY);

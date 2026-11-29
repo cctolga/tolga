@@ -436,6 +436,26 @@ float Overlay::controlsHeight() { return kPanelH + kPanelBottom; }
 
 void Overlay::poke() { m_lastActivity = SDL_GetTicks(); }
 bool Overlay::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
+
+// Whether the window point (x, y) is on one of the panels or dialogs drawn last time. Not
+// ImGui's WantCaptureMouse alone: that is from the last frame drawn, and the loop draws only
+// when something changed, so a double-click in the playlist sometimes found it false (and the
+// window went fullscreen).
+bool Overlay::overPanel(float x, float y) const {
+    const ImGuiContext* g = ImGui::GetCurrentContext();
+    if (!g) return false;
+    const ImVec2 p{x / m_uiScale, y / m_uiScale};
+    for (const ImGuiWindow* w : g->Windows) {
+        if (!w->WasActive || w->Hidden || (w->Flags & ImGuiWindowFlags_ChildWindow)) continue;
+        // the controls bar, the title bar's buttons and the idle screen: not panels (WantCaptureMouse
+        // covers the controls while they show)
+        const char* n = w->Name;
+        if (!std::strcmp(n, "##controls") || !std::strcmp(n, "##chrome") || !std::strcmp(n, "##idle")) continue;
+        if (p.x >= w->Pos.x && p.y >= w->Pos.y && p.x < w->Pos.x + w->Size.x && p.y < w->Pos.y + w->Size.y)
+            return true;
+    }
+    return false;
+}
 bool Overlay::wantsKeyboard() const { return ImGui::GetIO().WantCaptureKeyboard; }
 
 // ================================================================== frame
@@ -493,7 +513,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     } else if (m_alpha > 0.0f) {
         m_menuOpen = false;  // set again below by whichever popup is open
         if (fullscreen) drawTitleBar(st);
-        else if (m_titlebarOverlay || m_customChrome) drawTitleShade();
+        else if (m_customChrome) drawTitleShade();  // (Linux; on the Mac the video stays clear up to the top)
         drawControls(st, fullscreen, airplay, out);
     } else {
         m_hoveringPanel = false;
@@ -1207,8 +1227,8 @@ void Overlay::drawTitleBar(const PlayerState& st) {
     dl->AddText(ImGui::GetFont(), 17.0f, {24, 20}, col(1, 1, 1, 0.92f, a), st.title.c_str());
 }
 
-// Windowed on macOS the native title bar is transparent over the video: a soft shade
-// keeps the traffic lights and the title readable while they are shown.
+// Linux: a soft shade keeps the window's title and buttons (drawn by Tolga) readable over
+// the video while they are shown.
 void Overlay::drawTitleShade() {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();

@@ -23,13 +23,64 @@ static NSView* titlebarViewOf(NSWindow* win) {
     return close ? close.superview : nil;
 }
 
+// macOS draws a blurred, darkened band (a visual-effect / glass view) behind the title bar even
+// when it is transparent: over the video's top while the controls show. Those views are hidden;
+// the traffic lights and the title stay. TOLGA_TRACE: the title bar's views are listed once.
+static void hideTitlebarBackdrop(NSView* v, int depth, bool list) {
+    for (NSView* sub in v.subviews) {
+        NSString* cls = NSStringFromClass([sub class]);
+        // (macOS 26+: NSTitlebarBackgroundView holds a "scroll pocket", the blur and shade)
+        const bool ours = [sub.identifier isEqualToString:@"tolga.titlebar"];
+        const bool backdrop = !ours && ([cls isEqualToString:@"NSTitlebarBackgroundView"] ||
+                                        [cls rangeOfString:@"ScrollPocket"].location != NSNotFound ||
+                                        [sub isKindOfClass:[NSVisualEffectView class]]);
+        if (ours) continue;
+        if (list) fprintf(stderr, "[mac] title bar: %*s%s%s\n", depth * 2, "", cls.UTF8String, backdrop ? " (hidden)" : "");
+        if (backdrop) {
+            sub.hidden = YES;
+            sub.alphaValue = 0;
+            continue;
+        }
+        hideTitlebarBackdrop(sub, depth + 1, list);
+    }
+}
+static void hideTitlebarBackdrop(NSWindow* win) {
+    NSView* bar = titlebarViewOf(win);
+    NSView* container = bar.superview ? bar.superview : bar;
+    static bool listed = false;
+    const bool list = !listed && getenv("TOLGA_TRACE");
+    listed = true;
+    if (container) hideTitlebarBackdrop(container, 0, list);
+}
+
+// Like IINA: the title bar gets a bar of its own (the title bar material, blurring the video under
+// it, with a clean lower edge) that fades in and out with the controls, as it lies in the title bar
+// view. macOS' own backdrop (a soft blurred fade, hidden above) is not used.
+static void addTitlebarMaterial(NSWindow* win) {
+    NSView* bar = titlebarViewOf(win);
+    if (!bar) return;
+    for (NSView* sub in bar.subviews)
+        if ([sub.identifier isEqualToString:@"tolga.titlebar"]) return;  // there already
+    NSVisualEffectView* fx = [[NSVisualEffectView alloc] initWithFrame:bar.bounds];
+    fx.identifier = @"tolga.titlebar";
+    fx.material = NSVisualEffectMaterialTitlebar;
+    fx.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+    fx.state = NSVisualEffectStateActive;
+    fx.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [bar addSubview:fx positioned:NSWindowBelow relativeTo:nil];
+    [fx release];
+}
+
 void macSetupWindow(SDL_Window* window) {
     NSWindow* win = nsWindowOf(window);
     if (!win) return;
     win.styleMask |= NSWindowStyleMaskFullSizeContentView;  // content (the video) under the title bar
     win.titlebarAppearsTransparent = YES;
+    if (@available(macOS 11.0, *)) win.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;  // (no line or shade under it)
     win.titleVisibility = NSWindowTitleVisible;
     win.backgroundColor = [NSColor blackColor];
+    hideTitlebarBackdrop(win);
+    addTitlebarMaterial(win);
 }
 
 void macSetAppearance(SDL_Window* window, bool light) {
@@ -38,6 +89,7 @@ void macSetAppearance(SDL_Window* window, bool light) {
     NSAppearanceName name = light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
     if (win.appearance && [win.appearance.name isEqualToString:name]) return;
     win.appearance = [NSAppearance appearanceNamed:name];  // the title and its shade agree with Tolga's
+    hideTitlebarBackdrop(win);  // (made again for the new appearance)
 }
 
 void macSetTitlebarAlpha(SDL_Window* window, float alpha) {
@@ -50,7 +102,10 @@ void macSetTitlebarAlpha(SDL_Window* window, float alpha) {
     if (bar.alphaValue != a) bar.alphaValue = a;
     // invisible buttons must not catch clicks either
     const BOOL hide = a <= 0.0;
-    if (bar.hidden != hide) bar.hidden = hide;
+    if (bar.hidden != hide) {
+        bar.hidden = hide;
+        if (!hide) hideTitlebarBackdrop(win);  // (AppKit may have put it back meanwhile)
+    }
 }
 
 // The window's OpenGL context, drawn with on the render thread (RenderThread). macOS lets the
@@ -476,11 +531,6 @@ bool macMetalAttach(SDL_Window* window, void* sdlGlContext) {
     CGColorRef black = CGColorCreateGenericRGB(0, 0, 0, 1);
     layer.backgroundColor = black;
     CGColorRelease(black);
-    // SDL's view without a layer of its own: a layer under it was shown only when AppKit
-    // redrew the window (a drawable came back only every ~50 ms); with one, the layer goes
-    // to the WindowServer on its own
-    const bool hadLayer = content.wantsLayer;
-    content.wantsLayer = YES;
     TolgaPassView* view = [[TolgaPassView alloc] initWithFrame:content.bounds];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     view.layer = layer;  // (layer-hosting: the layer first, then wantsLayer)
@@ -494,7 +544,7 @@ bool macMetalAttach(SDL_Window* window, void* sdlGlContext) {
     g_mtlQueue = [device newCommandQueue];
     g_mtlPipe = pipe;
     g_mtlLayer = layer;  // (all kept for the app's life)
-    fprintf(stderr, "[mac] the picture is shown through Metal (SDL's view had a layer: %s)\n", hadLayer ? "yes" : "no");
+    fprintf(stderr, "[mac] the picture is shown through Metal\n");
     return true;
 }
 

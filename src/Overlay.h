@@ -157,6 +157,7 @@ public:
     void setThumbnailSink(std::function<void(int, int, const std::vector<uint8_t>&)> sink) { m_thumbSink = std::move(sink); }
 
     bool wantsMouse() const;
+    bool overPanel(float x, float y) const;  // a window point on a panel or dialog (see Overlay.cpp)
     bool wantsKeyboard() const;
     bool isAnimating() const;
     // Short message shown at the top of the window for a few seconds.
