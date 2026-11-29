@@ -186,14 +186,17 @@ public:
 
     // For work nobody waits for (seek bar previews): the child gets the CPU, and where the
     // system allows it the disk, only when nothing else wants them.
-    void setBackground() {
+    // `lowest`: macOS's background class too (efficiency cores at their slowest, disk reads held
+    // back: ~2.5x slower); without it only after everything else (nice).
+    void setBackground(bool lowest = true) {
 #ifdef _WIN32
+        (void)lowest;
         if (m_proc) SetPriorityClass(m_proc, IDLE_PRIORITY_CLASS);
 #else
         if (m_pid <= 0) return;
         setpriority(PRIO_PROCESS, m_pid, 15);
 #ifdef __APPLE__
-        setpriority(PRIO_DARWIN_PROCESS, m_pid, PRIO_DARWIN_BG);  // lower CPU and disk priority
+        if (lowest) setpriority(PRIO_DARWIN_PROCESS, m_pid, PRIO_DARWIN_BG);  // lower CPU and disk priority
 #elif defined(__linux__)
         syscall(SYS_ioprio_set, 1 /* IOPRIO_WHO_PROCESS */, int(m_pid), 3 << 13 /* IOPRIO_CLASS_IDLE */);
 #endif

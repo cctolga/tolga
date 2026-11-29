@@ -212,6 +212,14 @@ public:
     // back from the online search to the subtitle list (e.g. after a download)
     // new file: aspect / crop choices back to their defaults
     void resetVideoSettings() { m_aspectIdx = 0; m_cropIdx = 0; }
+    // what the panel shows, for remembering it per video (VideoSettings), and back
+    int aspectIndex() const { return m_aspectIdx; }
+    int cropIndex() const { return m_cropIdx; }
+    const float* eqGains() const { return m_eqGains; }
+    int eqPreset() const { return m_eqPreset; }
+    void restoreVideoSettings(int aspect, int crop, const float eq[10], int eqPreset);
+    static std::string aspectValue(int index);  // for MpvPlayer::setAspect ("" = the file's own)
+    static std::string cropValue(int index);    // for MpvPlayer::setCrop ("" = none)
     void showSubtitleList() { m_resultsOpen = false; m_accountOpen = false; }
     bool resultsOpen() const { return m_resultsOpen; }
     void openLicenseDialog() { m_licenseOpen = true; m_licenseFirstFrame = true; poke(); }

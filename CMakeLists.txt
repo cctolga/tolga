@@ -173,6 +173,8 @@ add_executable(tolga
   src/OpenSubtitles.cpp
   src/DurationCache.cpp
   src/Thumbnailer.cpp
+  src/ImageCodec.cpp
+  src/VideoSettings.cpp
   src/RecentFiles.cpp
   src/ResumePositions.cpp
   src/SubtitleOcr.cpp

@@ -2246,6 +2246,16 @@ const char* const kRotations[] = {"0\xC2\xB0", "90\xC2\xB0", "180\xC2\xB0", "270
 
 }  // namespace
 
+std::string Overlay::aspectValue(int index) { return index > 0 && index < 6 ? kAspects[index] : ""; }
+std::string Overlay::cropValue(int index) { return index > 0 && index < 6 ? kCrops[index] : ""; }
+
+void Overlay::restoreVideoSettings(int aspect, int crop, const float eq[10], int eqPreset) {
+    m_aspectIdx = std::clamp(aspect, 0, 5);
+    m_cropIdx = std::clamp(crop, 0, 5);
+    std::copy(eq, eq + 10, m_eqGains);
+    m_eqPreset = std::clamp(eqPreset, 0, int(std::size(kEqPresets)) - 1);
+}
+
 void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out) {
     const ImU32 white = TC(255, 255, 255, 240), grey = TC(255, 255, 255, 140);
 

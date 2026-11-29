@@ -18,8 +18,10 @@ public:
     ~Thumbnailer();
 
     // Starts making previews for `path` (a local file of `duration` seconds whose picture
-    // is displayW x displayH). Cancels the previous file's work.
-    void start(const std::string& path, double duration, int displayW, int displayH);
+    // is displayW x displayH), `width` pixels wide. Cancels the previous file's work.
+    void start(const std::string& path, double duration, int displayW, int displayH, int width = 240);
+    // Where finished previews are kept (as JPEG), so a video opened again has them at once.
+    void setCacheDir(const std::string& dir) { m_cacheDir = dir; }
     void clear();
     // Holds the work while something more urgent needs the computer (sending a video to an
     // Apple TV); it continues where it was once paused again with false.
@@ -33,6 +35,8 @@ public:
 
 private:
     void run(std::string path, double duration, uint64_t gen);
+    bool loadCache(const std::string& file, const std::string& key, uint64_t gen);
+    void saveCache(const std::string& file, const std::string& key);
 
     std::function<void()> m_wake;
     mutable std::mutex m_mutex;
@@ -41,6 +45,7 @@ private:
     int m_width = 0, m_height = 0;
     uint64_t m_gen = 0;
     std::string m_path;
+    std::string m_cacheDir;
     std::thread m_thread;
     std::atomic<bool> m_paused{false};
 };

@@ -289,6 +289,7 @@ cat <<EOF
   Dear ImGui           MIT            https://github.com/ocornut/imgui
   Material Symbols     Apache-2.0     https://github.com/google/material-design-icons (the cast icon)
   nlohmann/json        MIT            https://github.com/nlohmann/json
+  stb_image            Public domain  https://github.com/nothings/stb (the seek bar previews kept on disk)
 EOF
 if [ -n "$HAS_AIRPLAY" ]; then
 cat <<EOF

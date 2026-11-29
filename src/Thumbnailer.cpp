@@ -8,6 +8,7 @@
 #include <thread>
 #include <cstdio>
 
+#include "ImageCodec.h"
 #include "Paths.h"
 #include "Subprocess.h"
 
@@ -16,8 +17,9 @@
 #include <filesystem>
 
 namespace {
-constexpr int kThumbWidth = 240;
-constexpr int kMaxThumbs = 100;  // (each one a short ffmpeg run: 240 kept a core busy for minutes)
+constexpr int kMaxThumbs = 100;
+constexpr uint64_t kCacheLimit = 200ull << 20;  // bytes of previews kept on disk (the oldest go first)
+constexpr uint64_t kCacheKeep = 150ull << 20;   // ... down to this  // (each one a short ffmpeg run: 240 kept a core busy for minutes)
 constexpr int kSearchSteps = 8;  // how far frameAt looks for a ready preview
 }
 
@@ -35,7 +37,7 @@ void Thumbnailer::clear() {
     if (m_thread.joinable()) m_thread.join();
 }
 
-void Thumbnailer::start(const std::string& path, double duration, int displayW, int displayH) {
+void Thumbnailer::start(const std::string& path, double duration, int displayW, int displayH, int width) {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (path == m_path) return;
@@ -47,8 +49,8 @@ void Thumbnailer::start(const std::string& path, double duration, int displayW, 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_path = path;
-        m_width = kThumbWidth;
-        m_height = std::max(2, int(std::lround(double(kThumbWidth) * displayH / displayW)) & ~1);
+        m_width = std::max(16, width) & ~1;
+        m_height = std::max(2, int(std::lround(double(m_width) * displayH / displayW)) & ~1);
         // one preview every few seconds, at most kMaxThumbs for the whole file
         m_interval = std::max(2.0, duration / kMaxThumbs);
         // one slot per preview, empty until it is made (they come in out of order)
@@ -111,6 +113,31 @@ void Thumbnailer::run(std::string path, double duration, uint64_t gen) {
         count = int(m_frames.size());
     }
     (void)duration;
+    // Made before (this file, unchanged since, at this size): from the disk
+    std::string key, cacheFile;
+    if (!m_cacheDir.empty()) {
+        std::error_code ec;
+        const auto p = utf8Path(path);
+        const uintmax_t size = std::filesystem::file_size(p, ec);
+        const auto mtime = std::filesystem::last_write_time(p, ec);
+        if (!ec) {
+            key = path + "|" + std::to_string(size) + "|" +
+                  std::to_string((long long)mtime.time_since_epoch().count()) + "|" + std::to_string(w) + "x" +
+                  std::to_string(h) + "|" + std::to_string(count);
+            uint64_t hash = 1469598103934665603ull;  // FNV-1a
+            for (const unsigned char c : key) hash = (hash ^ c) * 1099511628211ull;
+            char name[32];
+            std::snprintf(name, sizeof name, "%016llx.thumbs", (unsigned long long)hash);
+            cacheFile = utf8String(utf8Path(m_cacheDir) / name);
+            const auto t0 = std::chrono::steady_clock::now();
+            if (loadCache(cacheFile, key, gen)) {
+                std::fprintf(stderr, "[thumbs] %d previews from the cache in %.2f s\n", count,
+                             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+                if (m_wake) m_wake();
+                return;
+            }
+        }
+    }
     char vf[96];
     std::snprintf(vf, sizeof vf, "scale=%d:%d:flags=fast_bilinear", w, h);
     const size_t frameBytes = size_t(w) * size_t(h) * 4;
@@ -147,7 +174,9 @@ void Thumbnailer::run(std::string path, double duration, uint64_t gen) {
             std::fprintf(stderr, "[thumbs] could not start %s\n", ffmpeg.c_str());
             return;
         }
-        proc.setBackground();  // previews wait for everything else: playback, AirPlay, other apps
+        // previews wait for everything else (playback, AirPlay, other apps), but not in macOS's
+        // background class: there 100 previews took 84 s instead of ~20
+        proc.setBackground(false);
         size_t have = 0;
         suspended = false;
         for (;;) {
@@ -189,6 +218,106 @@ void Thumbnailer::run(std::string path, double duration, uint64_t gen) {
     if (!cancelled() && made > 0) {
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::fprintf(stderr, "[thumbs] %d previews ready in %.1f s\n", made, secs);
+        if (tried == count && !cacheFile.empty()) saveCache(cacheFile, key);  // (all of them tried)
     }
     if (m_wake) m_wake();
+}
+
+// The cache file: a line naming the file it is for (path, size, time, picture size, count),
+// then each preview as a 4-byte length and the JPEG (length 0: none).
+namespace {
+constexpr char kMagic[] = "TOLGATHUMBS1\n";
+}
+
+bool Thumbnailer::loadCache(const std::string& file, const std::string& key, uint64_t gen) {
+    std::ifstream in(utf8Path(file), std::ios::binary);
+    if (!in) return false;
+    std::string magic(sizeof kMagic - 1, '\0'), line;
+    in.read(magic.data(), std::streamsize(magic.size()));
+    if (magic != kMagic || !std::getline(in, line) || line != key) return false;
+    int w, h, count;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (gen != m_gen) return false;
+        w = m_width;
+        h = m_height;
+        count = int(m_frames.size());
+    }
+    std::vector<std::vector<uint8_t>> frames;
+    frames.resize(size_t(count));
+    std::vector<uint8_t> jpeg;
+    for (int i = 0; i < count; ++i) {
+        unsigned char len[4];
+        if (!in.read(reinterpret_cast<char*>(len), 4)) return false;
+        const uint32_t n = uint32_t(len[0]) | uint32_t(len[1]) << 8 | uint32_t(len[2]) << 16 | uint32_t(len[3]) << 24;
+        if (n == 0) continue;
+        if (n > 16u << 20) return false;
+        jpeg.resize(n);
+        if (!in.read(reinterpret_cast<char*>(jpeg.data()), std::streamsize(n))) return false;
+        if (!decodeJpeg(jpeg.data(), jpeg.size(), w, h, frames[size_t(i)])) return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (gen != m_gen) return false;
+        m_frames = std::move(frames);
+    }
+    in.close();
+    std::error_code ec;
+    std::filesystem::last_write_time(utf8Path(file), std::filesystem::file_time_type::clock::now(), ec);  // (used: kept longer)
+    return true;
+}
+
+void Thumbnailer::saveCache(const std::string& file, const std::string& key) {
+    std::vector<std::vector<uint8_t>> frames;
+    int w, h;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        frames = m_frames;
+        w = m_width;
+        h = m_height;
+    }
+    std::error_code ec;
+    const auto dir = utf8Path(m_cacheDir);
+    std::filesystem::create_directories(dir, ec);
+    const std::string tmp = file + ".tmp";
+    {
+        std::ofstream out(utf8Path(tmp), std::ios::binary | std::ios::trunc);
+        if (!out) return;
+        out.write(kMagic, std::streamsize(sizeof kMagic - 1));
+        out << key << '\n';
+        std::vector<uint8_t> jpeg;
+        for (const auto& f : frames) {
+            uint32_t n = 0;
+            if (!f.empty() && encodeJpeg(f.data(), w, h, 80, jpeg)) n = uint32_t(jpeg.size());
+            const unsigned char len[4] = {uint8_t(n), uint8_t(n >> 8), uint8_t(n >> 16), uint8_t(n >> 24)};
+            out.write(reinterpret_cast<const char*>(len), 4);
+            if (n) out.write(reinterpret_cast<const char*>(jpeg.data()), std::streamsize(n));
+        }
+        if (!out) {
+            out.close();
+            std::filesystem::remove(utf8Path(tmp), ec);
+            return;
+        }
+    }
+    std::filesystem::rename(utf8Path(tmp), utf8Path(file), ec);
+    if (ec) {
+        std::filesystem::remove(utf8Path(tmp), ec);
+        return;
+    }
+    // Over the limit: the previews of the videos not opened for the longest time go
+    struct Entry { std::filesystem::path p; uintmax_t size; std::filesystem::file_time_type t; };
+    std::vector<Entry> all;
+    uintmax_t total = 0;
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file(ec) || e.path().extension() != ".thumbs") continue;
+        const uintmax_t size = e.file_size(ec);
+        all.push_back({e.path(), size, e.last_write_time(ec)});
+        total += size;
+    }
+    if (total <= kCacheLimit) return;
+    std::sort(all.begin(), all.end(), [](const Entry& a, const Entry& b) { return a.t < b.t; });
+    for (const Entry& e : all) {
+        if (total <= kCacheKeep) break;
+        if (std::filesystem::remove(e.p, ec)) total -= e.size;
+    }
 }

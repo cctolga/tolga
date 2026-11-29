@@ -187,6 +187,7 @@ cat <<EOF
   PP-OCRv5 models      Apache-2.0     https://github.com/PaddlePaddle/PaddleOCR (downloaded when picture
                                       subtitles are first converted to text)
   nlohmann/json        MIT            https://github.com/nlohmann/json
+  stb_image            Public domain  https://github.com/nothings/stb (the seek bar previews kept on disk)
   MinGW-w64 runtime    ZPL / MIT      https://www.mingw-w64.org
 EOF
 if [ -n "$HAS_AIRPLAY" ]; then

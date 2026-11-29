@@ -10,6 +10,7 @@
 #include "Thumbnailer.h"
 #include "RecentFiles.h"
 #include "ResumePositions.h"
+#include "VideoSettings.h"
 #include "MacWindow.h"
 #include "WindowChrome.h"
 
@@ -470,6 +471,20 @@ int main(int argc, char** argv) {
     OpenSubtitles online(configDir, pushWake);
     RecentFiles recent(configDir);
     ResumePositions positions(configDir);  // where each video was left
+    VideoSettings videoSettings(configDir); // tracks, delays, equalizer, picture: per video
+    // Putting a video's settings back once it is loaded (its tracks known). Its settings are
+    // noted again only after that (else the defaults of the first moments would overwrite them).
+    struct {
+        std::string path;   // being restored ("" = done)
+        VideoSetup setup;
+        bool remembered = false, basicsDone = false, subAdded = false, secondaryAdded = false;
+        Uint64 until = 0, lastTry = 0;
+    } restore;
+    Uint64 noteSettingsFrom = 0, lastNoted = 0;
+    // the video whose settings were put back: only its settings are noted (mpv reports a new
+    // file's tracks before it says the file is loaded; noted then, the defaults of that moment
+    // overwrote what was remembered for it)
+    std::string settingsOf;
     SubtitleOcr subtitleOcr(pushWake);     // picture subtitles read as text, for the Apple TV
     int ocrPartialSeen = 0;                // the first part of a conversion already added
     std::string ocrPartialShown;           // ... its file (a later part replaces it)
@@ -517,6 +532,7 @@ int main(int argc, char** argv) {
     OpenSubtitlesSettings onlineSettings = online.settings();
     DurationCache durations(pushWake);
     Thumbnailer thumbnails(pushWake);
+    if (!configDir.empty()) thumbnails.setCacheDir(configDir + "thumbs");
     overlay.setThumbnails(&thumbnails);
     std::map<std::string, float> watched;  // how far each file was watched this session (0..1)
     CastStatus castStatus;
@@ -737,7 +753,9 @@ int main(int argc, char** argv) {
         // would hold up the packaging, and the seek bar previews aren't needed right then.
         thumbnails.pause(castStatus.active() || !castTarget.empty());
         // seek-bar previews: start once the file's length and picture size are known
-        if (!st.idle && st.duration > 0 && st.videoW > 0) thumbnails.start(st.path, st.duration, st.videoW, st.videoH);
+        // (shown 200 points wide: on a Retina / HiDPI screen 400 pixels, else 240)
+        if (!st.idle && st.duration > 0 && st.videoW > 0)
+            thumbnails.start(st.path, st.duration, st.videoW, st.videoH, pixelScale > 1.5f ? 400 : 240);
         else if (st.idle) thumbnails.clear();
 
         PlaylistView playlistView;
@@ -864,6 +882,13 @@ int main(int argc, char** argv) {
                     recent.add(st.path);
                     player.resetVideoSettings();  // aspect, crop, rotation... start fresh per file
                     overlay.resetVideoSettings();
+                    // ... then this video's own, once its tracks are known (see below)
+                    restore = {};
+                    restore.path = st.path;
+                    settingsOf.clear();
+                    restore.remembered = videoSettings.get(st.path, restore.setup);
+                    restore.until = SDL_GetTicks() + 4000;
+                    noteSettingsFrom = restore.until;
                     fittedW = fittedH = 0;  // new file: fit again once its size is known
                     SDL_SetWindowTitle(window, st.title.empty() ? "Tolga Player" : st.title.c_str());
                 }
@@ -1030,6 +1055,114 @@ int main(int argc, char** argv) {
                 overlay.showToast(online.status().message);
                 overlay.showSubtitleList();
                 redrawFrames = std::max(redrawFrames, 2);
+            }
+        }
+
+        // ---- this video's settings: put back after opening, noted while it plays
+        {
+            const PlayerState& pst = player.state();
+            if (!restore.path.empty() && (pst.idle || pst.path != restore.path || SDL_GetTicks() > restore.until)) {
+                if (!pst.idle && pst.path == restore.path) {
+                    trace("settings: not all of this video's could be put back");
+                    settingsOf = restore.path;
+                }
+                restore.path.clear();
+                noteSettingsFrom = SDL_GetTicks() + 500;
+            } else if (!restore.path.empty() && !pst.tracks.empty() && SDL_GetTicks() - restore.lastTry > 250) {
+                restore.lastTry = SDL_GetTicks();
+                const VideoSetup& s = restore.setup;
+                if (!restore.basicsDone) {
+                    // remembered, or the defaults (a video opened for the first time)
+                    restore.basicsDone = true;
+                    overlay.restoreVideoSettings(s.aspect, s.crop, s.eq, s.eqPreset);
+                    player.setEqualizer(s.eq);
+                    player.setAspect(Overlay::aspectValue(s.aspect));
+                    player.setCrop(Overlay::cropValue(s.crop));
+                    player.setRotate(s.rotate);
+                    player.setPicture("brightness", s.brightness);
+                    player.setPicture("contrast", s.contrast);
+                    player.setPicture("saturation", s.saturation);
+                    player.setPicture("gamma", s.gamma);
+                    player.setPicture("hue", s.hue);
+                    player.setAudioDelay(s.audioDelay);
+                    player.setSubDelay(s.subDelay);
+                    if (restore.remembered) {
+                        player.setSubVisibility(s.subVisible);
+                        player.setSecondarySubVisibility(s.secondaryVisible);
+                    }
+                    trace("settings: %s", restore.remembered ? "this video's put back" : "the defaults (a new video)");
+                }
+                bool done = true;
+                if (restore.remembered) {
+                    auto selected = [&](const char* type, int64_t id) {
+                        for (const Track& t : pst.tracks)
+                            if (t.type == type && t.id == id) return t.selected;
+                        return false;
+                    };
+                    // an external subtitle (downloaded, converted from pictures) that isn't loaded: load it
+                    auto load = [&](const TrackRef& r, bool& added) {
+                        std::error_code ec;
+                        if (r.external && !added && !r.file.empty() && std::filesystem::exists(utf8Path(r.file), ec)) {
+                            added = true;
+                            player.addSubtitle(r.file, r.title, r.lang);
+                        }
+                    };
+                    // sound
+                    if (!s.audio.off) {
+                        const int64_t id = s.audio.find(pst, "audio");
+                        if (id >= 0 && !selected("audio", id)) { player.selectAudio(id); done = false; }
+                    }
+                    // the second subtitle first: loading a file selects it as the first one
+                    if (s.secondary.off) {
+                        if (pst.secondarySid >= 0) { player.selectSecondarySubtitle(-1); done = false; }
+                    } else {
+                        const int64_t id = s.secondary.find(pst, "sub");
+                        if (id < 0) { load(s.secondary, restore.secondaryAdded); done = !restore.secondaryAdded ? done : false; }
+                        else if (pst.secondarySid != id) { player.selectSecondarySubtitle(id); done = false; }
+                    }
+                    if (s.sub.off) {
+                        bool any = false;
+                        for (const Track& t : pst.tracks)
+                            if (t.type == "sub" && t.selected && t.id != pst.secondarySid) any = true;
+                        if (any) { player.selectSubtitle(-1); done = false; }
+                    } else {
+                        const int64_t id = s.sub.find(pst, "sub");
+                        if (id < 0) { load(s.sub, restore.subAdded); done = !restore.subAdded ? done : false; }
+                        else if (!selected("sub", id)) { player.selectSubtitle(id); done = false; }
+                    }
+                }
+                if (done) {
+                    settingsOf = restore.path;
+                    restore.path.clear();
+                    noteSettingsFrom = SDL_GetTicks() + 500;
+                }
+            }
+            // noted once a second while it plays (written to disk now and then)
+            if (restore.path.empty() && !pst.idle && pst.path == settingsOf && SDL_GetTicks() > noteSettingsFrom &&
+                SDL_GetTicks() - lastNoted > 1000 && !pst.tracks.empty()) {
+                lastNoted = SDL_GetTicks();
+                VideoSetup s;
+                for (const Track& t : pst.tracks) {
+                    if (!t.selected) continue;
+                    if (t.type == "audio") s.audio = TrackRef::of(t);
+                    else if (t.type == "sub" && t.id != pst.secondarySid) s.sub = TrackRef::of(t);
+                    else if (t.type == "sub") s.secondary = TrackRef::of(t);
+                }
+                s.subVisible = pst.subVisible;
+                s.secondaryVisible = pst.secondarySubVisible;
+                s.subDelay = pst.subDelay;
+                s.audioDelay = pst.audioDelay;
+                s.brightness = pst.brightness;
+                s.contrast = pst.contrast;
+                s.saturation = pst.saturation;
+                s.gamma = pst.gamma;
+                s.hue = pst.hue;
+                s.rotate = pst.rotate;
+                s.aspect = overlay.aspectIndex();
+                s.crop = overlay.cropIndex();
+                std::copy(overlay.eqGains(), overlay.eqGains() + 10, s.eq);
+                s.eqPreset = overlay.eqPreset();
+                videoSettings.put(pst.path, s);
             }
         }
 
