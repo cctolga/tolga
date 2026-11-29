@@ -11,6 +11,7 @@
 #include <SDL3/SDL_opengl.h>
 
 #include <imgui.h>
+#include <imgui_internal.h>  // BringWindowToDisplayFront
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
@@ -493,9 +494,9 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
         m_menuOpen = false;
     }
 
-    if (m_customChrome && !fullscreen) drawWindowChrome(st, out);
     if (m_playlistAnim > 0.0f) drawPlaylist(st, playlist, out);
     if (m_panelAnim > 0.0f && !st.idle) drawSidePanel(st, airplay, online, out);
+    if (m_customChrome && !fullscreen) drawWindowChrome(st, out);  // (over the panels)
     if (m_resultsOpen && !st.idle) drawResultsDialog(online, out);
 
     const bool wantPin = cast && (cast->phase == CastStatus::Phase::NeedPin ||
@@ -1230,6 +1231,9 @@ void Overlay::drawWindowChrome(const PlayerState& st, OverlayActions& out) {
     ImGui::SetNextWindowSize({3 * bw, h});
     ImGui::Begin("##chrome", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    // above the side panels (they reach the top of the window): else they take the clicks and the
+    // buttons can't be pressed while Settings or the playlist is open (keyboard focus stays where it is)
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     // Like GNOME / Ubuntu (Yaru): grey round buttons with thin symbolic icons; close is no
     // different from the others, hovering and pressing only brighten the circle.
     for (int i = 0; i < 3; ++i) {
