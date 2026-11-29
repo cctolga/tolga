@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -150,7 +151,10 @@ public:
     // Builds the UI for this frame. Call between video render and swap.
     OverlayActions draw(const PlayerState& st, bool fullscreen, const AirPlayView& airplay,
                         const OnlineView& online = {}, const PlaylistView& playlist = {});
-    void render();
+    // ImGui's draw data for this frame (for the render thread)
+    struct ImDrawData* finish();
+    // where the seek bar's preview pictures go (RenderThread::setThumbnail)
+    void setThumbnailSink(std::function<void(int, int, const std::vector<uint8_t>&)> sink) { m_thumbSink = std::move(sink); }
 
     bool wantsMouse() const;
     bool wantsKeyboard() const;
@@ -310,8 +314,8 @@ private:
     bool m_defaultAvailable = false;
     bool m_offerDefault = false;
     std::string m_defaultNote;
-    unsigned    m_thumbTex = 0;       // GL texture with the preview being shown
-    int         m_thumbIndex = -1;    // which preview is in the texture
+    std::function<void(int, int, const std::vector<uint8_t>&)> m_thumbSink;
+    int         m_thumbIndex = -1;    // which preview was sent to the texture
     std::vector<uint8_t> m_thumbPixels;
 
     std::string m_toast;

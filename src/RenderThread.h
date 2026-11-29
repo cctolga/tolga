@@ -1,0 +1,94 @@
+#pragma once
+
+// Draws the window on its own thread: the video (mpv) and the controls (a copy of what ImGui
+// built on the main thread), then shows it. The main thread only handles the user and the
+// system and builds the controls; when the system holds it up (macOS: while its brightness /
+// volume indicator fades, the main thread waited ~120 ms at a time) the video keeps going.
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+class MpvPlayer;
+
+class RenderThread {
+public:
+    // Stands for the seek bar's preview picture in the controls (see setThumbnail).
+    static constexpr ImTextureID kThumbnail = ImTextureID(0x7f000001);
+
+    using TraceFn = void (*)(const char* fmt, ...);
+
+    // Takes the OpenGL context over (the main thread must not have it current any more) and
+    // sets up mpv's and ImGui's drawing there. Waits until that is done; false (with `error`)
+    // if it failed.
+    bool start(SDL_Window* window, SDL_GLContext gl, MpvPlayer& player, const char* glslVersion,
+               int swapInterval, TraceFn trace, std::string& error);
+    // Frees everything on the render thread and ends it (before ImGui and mpv are shut down).
+    void stop();
+
+    // Main thread, after ImGui::Render(): the controls as they are now, drawn over the video
+    // (`video`: there is a video to draw) on the next frame.
+    void submit(ImDrawData* dd, int fbw, int fbh, bool video, bool roundCorners, float pixelsPerPoint);
+    // The seek bar's preview picture (RGBA), shown where the controls use kThumbnail.
+    void setThumbnail(int w, int h, const std::vector<uint8_t>& rgba);
+
+    // mpv has a frame to draw (any thread).
+    void wakeVideo();
+
+private:
+    struct List {
+        std::vector<ImDrawCmd> cmds;
+        std::vector<ImDrawVert> vtx;
+        std::vector<ImDrawIdx> idx;
+        ImDrawListFlags flags = 0;
+    };
+    struct Frame {
+        int fbw = 0, fbh = 0;
+        bool video = false, roundCorners = false;
+        float pixelsPerPoint = 1;
+        ImVec2 displayPos, displaySize, fbScale;
+        int totalVtx = 0, totalIdx = 0;
+        uint64_t serial = 0;
+        std::vector<List> lists;
+        bool sameAs(const Frame& o) const;
+    };
+
+    void run();
+    void draw(const Frame& f, bool newVideoFrame);
+    // runs `job` on the render thread and waits for it
+    void runThere(const std::function<void()>& job);
+
+    SDL_Window* m_window = nullptr;
+    SDL_GLContext m_gl = nullptr;
+    MpvPlayer* m_player = nullptr;
+    TraceFn m_trace = nullptr;
+    std::thread m_thread;
+
+    std::mutex m_mutex;
+    std::condition_variable m_cv, m_done;
+    bool m_quit = false;
+    bool m_videoWake = false;
+    std::unique_ptr<Frame> m_next;     // the newest controls, not drawn yet
+    std::unique_ptr<Frame> m_lastSent; // (main thread) to skip sending the same controls again
+    std::function<void()> m_job;       // runThere()
+    uint64_t m_jobSerial = 0, m_jobDone = 0;
+    uint64_t m_frameSerial = 0, m_frameDrawn = 0;  // controls sent / drawn (submit waits on a new size)
+    // the preview picture waiting to be uploaded
+    bool m_thumbNew = false;
+    int m_thumbW = 0, m_thumbH = 0;
+    std::vector<uint8_t> m_thumbPixels;
+
+    // render thread only
+    std::unique_ptr<Frame> m_current;
+    unsigned m_thumbTex = 0;
+    uint64_t m_lastVideoAt = 0;  // ms, when the last video frame came
+    bool m_closing = false;      // stop() freed what draws: the loop ends
+};

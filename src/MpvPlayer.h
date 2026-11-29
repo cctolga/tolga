@@ -85,7 +85,7 @@ public:
 
     // `wakeup` is called from mpv's internal threads whenever there are new
     // events or a new frame. It must be thread-safe (we push an SDL event).
-    bool init(GetProcAddressFn getProcAddress, std::function<void()> wakeup);
+    bool init(std::function<void()> wakeup);
     // why init() failed, for the message to the user and the trace (empty when it worked)
     const std::string& initError() const { return m_initError; }
     void shutdown();
@@ -148,18 +148,30 @@ public:
     // `fileLoaded` is set to true when a new file finished loading.
     bool processEvents(bool& fileLoaded);
 
-    // True if mpv has a new video frame to show.
+    // The video's drawing, on the thread that has the OpenGL context (RenderThread): set up
+    // after init(); `newFrame` is called (from mpv's threads) when there is a frame to draw.
+    bool initRender(GetProcAddressFn getProcAddress, std::function<void()> newFrame);
+    void freeRender();
+
+    // True if mpv has a new video frame to show (on the render thread).
     bool hasNewFrame();
 
     // Renders the current video frame into the given framebuffer.
-    void render(int fbo, int width, int height);
+    // `waitForTime`: hold the frame until it is due (a new frame); a redraw (new size, the
+    // controls changed) goes at once.
+    void render(int fbo, int width, int height, bool waitForTime = true);
     void reportSwap();
+    // mpv's own counts of dropped / late frames and the audio-video offset (for the trace)
+    std::string frameCounters();
+    // In how many microseconds the frame mpv has for us is due (0: now / unknown)
+    int64_t frameDueInUs();
 
     const PlayerState& state() const { return m_state; }
 
 private:
     std::string m_initError;
     static void onWakeup(void* self);
+    static void onNewFrame(void* self);
     void command(const char* const* args);
     void readTrackList(const mpv_node& list);
     void readPlaylist(const mpv_node& list);
@@ -169,6 +181,7 @@ private:
     mpv_handle*         m_mpv = nullptr;
     mpv_render_context* m_render = nullptr;
     std::function<void()> m_wakeup;
+    std::function<void()> m_newFrame;
     PlayerState m_state;
     float m_eqGains[kEqBands] = {};    // what the user set
     float m_eqApplied[kEqBands] = {};  // what the filter chain has now

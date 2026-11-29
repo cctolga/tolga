@@ -3,6 +3,7 @@
 
 #include "tolga/AirPlayApi.h"
 #include "MpvPlayer.h"
+#include "RenderThread.h"
 #include "OpenSubtitles.h"
 #include "SubtitleOcr.h"
 #include "DurationCache.h"
@@ -121,10 +122,6 @@ Uint32 g_wakeEvent = 0;  // pushed by mpv threads (new frame / new events)
 Uint32 g_aboutEvent = 0;  // "About Tolga Player" in the macOS app menu
 Uint32 g_openEvent = 0;  // pushed by the file dialog callback (data1 = strdup'ed path,
                          // code 0 = open video, 1 = subtitle, 2 = add to the playlist)
-
-void* getProcAddress(void*, const char* name) {
-    return reinterpret_cast<void*>(SDL_GL_GetProcAddress(name));
-}
 
 // Wakes the main loop. Called from other threads (mpv's video thread, AirPlay, downloads).
 // They must not push the SDL event themselves: SDL_PushEvent takes SDL's event-watch lock,
@@ -387,7 +384,6 @@ int main(int argc, char** argv) {
         else if (got > 0 && got < 32 && std::strcmp(glslVersion, "#version 150") == 0) glslVersion = "#version 130";
     }
     chrome::setup(window, Overlay::kChromeH, 3 * Overlay::kChromeButtonW + 4);  // + the gap at the right edge
-    SDL_GL_SetSwapInterval(1);  // vsync
     trace("window + OpenGL context ready (%s)", glslVersion);
     SDL_SetWindowMinimumSize(window, 480, 270);
     macSetupWindow(window);  // transparent title bar over the video (macOS only)
@@ -402,7 +398,7 @@ int main(int argc, char** argv) {
     trace("SDL_ShowWindow");
 
     MpvPlayer player;
-    if (!player.init(getProcAddress, pushWake)) {
+    if (!player.init(pushWake)) {
         // say so instead of vanishing (a windowed app on Windows has no terminal for stderr)
         trace("mpv failed: %s", player.initError().c_str());
         const std::string msg = oldGraphicsMessage() +
@@ -433,6 +429,20 @@ int main(int argc, char** argv) {
         return 1;
     }
     trace("overlay ready");
+
+    // The window is drawn on its own thread from here on (the OpenGL context goes there):
+    // this one handles the user and the system and builds the controls.
+    RenderThread renderer;
+    {
+        std::string why;
+        if (!renderer.start(window, gl, player, glslVersion, 1, trace, why)) {
+            trace("render thread failed: %s", why.c_str());
+            const std::string msg = oldGraphicsMessage() + "\n\n" + why;
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tolga Player", msg.c_str(), window);
+            return 1;
+        }
+    }
+    overlay.setThumbnailSink([&renderer](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setThumbnail(w, h, rgba); });
 
     // Settings live in the per-user app data folder (~/Library/Application Support/Tolga on
     // macOS, ~/.local/share/Tolga on Linux, %APPDATA%\Tolga on Windows).
@@ -673,7 +683,7 @@ int main(int argc, char** argv) {
     // resized, when macOS holds the main loop and only an event watch gets to run.
     auto drawFrame = [&]() -> OverlayActions {
         const Uint64 tf0 = SDL_GetTicksNS();
-        Uint64 tfRender = 0, tfDraw = 0, tfImgui = 0;
+        Uint64 tfDraw = 0, tfImgui = 0;
         int fbw = 0, fbh = 0;
         float pixelScale = 1.0f;
         if (!macDrawableSize(window, &fbw, &fbh, &pixelScale)) {
@@ -681,13 +691,8 @@ int main(int argc, char** argv) {
             pixelScale = SDL_GetWindowPixelDensity(window);
         }
         overlay.setFramebuffer(fbw, fbh, pixelScale, uiScale(window));
-        glViewport(0, 0, fbw, fbh);
-        glClearColor(0, 0, 0, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
-
+        // (the video is drawn by the render thread, with the controls built here on top)
         const PlayerState& st = player.state();
-        if (!st.idle) player.render(0, fbw, fbh);
-        tfRender = SDL_GetTicksNS();
 
         airplayDevices = airplay->devices();
         licenseInfo = airplay->license();
@@ -764,19 +769,16 @@ int main(int argc, char** argv) {
         macSetTitlebarAlpha(window, overlay.controlsAlpha());
         macSetAppearance(window, overlay.lightTheme());
         const Uint64 tfBeforeImgui = SDL_GetTicksNS();
-        overlay.render();
-        chrome::roundCorners(window, fbw, fbh, winW > 0 ? float(fbw) / float(winW) : 1.0f, fullscreen);
+        renderer.submit(overlay.finish(), fbw, fbh, !st.idle, chrome::wantsRoundCorners(window, fullscreen),
+                        winW > 0 ? float(fbw) / float(winW) : 1.0f);
         tfImgui = SDL_GetTicksNS() - tfBeforeImgui;
-        SDL_GL_SwapWindow(window);
-        player.reportSwap();
         {
             static int frames = 0;
             const double total = (SDL_GetTicksNS() - tf0) / 1e6;
-            if (g_trace && (frames < 15 || total > 100)) {
+            if (g_trace && (frames < 15 || total > 30)) {
                 ++frames;
-                trace("frame %d: %.0f ms (mpv %.0f, controls %.0f, gl %.0f, swap+rest %.0f) %dx%d px, video %s", frames, total,
-                      (tfRender - tf0) / 1e6, tfDraw / 1e6, tfImgui / 1e6,
-                      total - (tfRender - tf0) / 1e6 - tfDraw / 1e6 - tfImgui / 1e6, fbw, fbh, st.idle ? "idle" : "loaded");
+                trace("controls %d: %.0f ms (built %.0f, handed over %.0f) %dx%d px, video %s", frames, total,
+                      tfDraw / 1e6, tfImgui / 1e6, fbw, fbh, st.idle ? "idle" : "loaded");
             }
         }
         return act;
@@ -786,10 +788,23 @@ int main(int argc, char** argv) {
     trace("main loop starts");
     Uint64 lastIter = SDL_GetTicksNS();
 
+    Uint64 tAfterDraw = 0;
     while (running) {
         if (g_trace) {
             const Uint64 now = SDL_GetTicksNS();
+            if (tAfterDraw && now - tAfterDraw > 30000000ull)
+                trace("after drawing (what the user did): %.0f ms", (now - tAfterDraw) / 1e6);
+            tAfterDraw = 0;
             if (now - lastIter > 150000000ull) trace("main loop was busy %.0f ms", (now - lastIter) / 1e6);
+            // mpv's counts once a second, while a video plays
+            static Uint64 lastCounters = 0;
+            static std::string lastCountersText;
+            if (now - lastCounters > 1000000000ull && !player.state().idle && !player.state().paused) {
+                lastCounters = now;
+                const std::string c = player.frameCounters();
+                if (c != lastCountersText) trace("mpv: %s", c.c_str());
+                lastCountersText = c;
+            }
             lastIter = now;
         }
         // Sleep until something happens. While the controls are fading, or ImGui
@@ -803,9 +818,13 @@ int main(int argc, char** argv) {
         const bool windowHidden =
             (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN)) != 0;
         const bool castScreen = castStatus.active() && !player.state().idle && !windowHidden;
+        const Uint64 tWait = SDL_GetTicksNS();
         bool gotEvent = busy ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, castScreen ? 33 : 100);
+        if (g_trace && SDL_GetTicksNS() - tWait > 120000000ull)
+            trace("waiting for an event took %.0f ms", (SDL_GetTicksNS() - tWait) / 1e6);
 
         bool newFrame = false;
+        Uint64 tEvent = SDL_GetTicksNS();
         while (gotEvent) {
             if (g_trace) {
                 static std::map<Uint32, int> seen;
@@ -815,7 +834,7 @@ int main(int argc, char** argv) {
             if (e.type == g_wakeEvent) {
                 bool fileLoaded = false;
                 if (!player.processEvents(fileLoaded)) running = false;
-                if (player.hasNewFrame()) newFrame = true;
+                newFrame = true;  // (the state the controls show may have changed)
                 const PlayerState& st = player.state();
                 // opened before: continue where it was left
                 double resumeAt = -1;
@@ -988,8 +1007,15 @@ int main(int argc, char** argv) {
                     break;
                 }
             }
+            if (g_trace && SDL_GetTicksNS() - tEvent > 30000000ull)
+                trace("event 0x%x took %.0f ms", unsigned(e.type), (SDL_GetTicksNS() - tEvent) / 1e6);
+            tEvent = SDL_GetTicksNS();
             gotEvent = SDL_PollEvent(&e);
+            if (g_trace && SDL_GetTicksNS() - tEvent > 30000000ull)
+                trace("getting the next event took %.0f ms", (SDL_GetTicksNS() - tEvent) / 1e6);
+            tEvent = SDL_GetTicksNS();
         }
+        const Uint64 tAfterEvents = SDL_GetTicksNS();
 
         if (!running) break;
 
@@ -1235,7 +1261,13 @@ int main(int argc, char** argv) {
         if (redrawFrames > 0) --redrawFrames;
 
         // ---- render
+        if (g_trace && SDL_GetTicksNS() - tAfterEvents > 30000000ull)
+            trace("between the events and drawing: %.0f ms", (SDL_GetTicksNS() - tAfterEvents) / 1e6);
+        const Uint64 tDrawCall = SDL_GetTicksNS();
         OverlayActions act = drawFrame();
+        if (g_trace && SDL_GetTicksNS() - tDrawCall > 30000000ull)
+            trace("drawing took %.0f ms", (SDL_GetTicksNS() - tDrawCall) / 1e6);
+        tAfterDraw = SDL_GetTicksNS();
         const PlayerState& st = player.state();
         if (act.openLicense) { licenseError.clear(); overlay.openLicenseDialog(); }
         if (act.closeLicense) overlay.closeLicenseDialog();
@@ -1384,8 +1416,9 @@ int main(int argc, char** argv) {
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);
     positions.flush();
     airplay->shutdown();
+    renderer.stop();    // first: mpv's drawing and the textures go with the OpenGL context's thread
     overlay.shutdown();
-    player.shutdown();  // needs the GL context still alive
+    player.shutdown();
     g_waker.stop();
     SDL_GL_DestroyContext(gl);
     SDL_DestroyWindow(window);

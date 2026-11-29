@@ -23,8 +23,10 @@ uint64_t windowFlags(bool transparent);
 void setup(SDL_Window* window, float barH, float buttonsW);
 void update(SDL_Window* window, float unitToWindow, bool fullscreen);
 
-// Cuts the corners round (clears them to transparent) after the frame is drawn.
-void roundCorners(SDL_Window* window, int fbw, int fbh, float pixelsPerPoint, bool fullscreen);
+// Whether the corners are cut round (main thread), and the cutting itself: clears them to
+// transparent after the frame is drawn (on the thread that draws).
+bool wantsRoundCorners(SDL_Window* window, bool fullscreen);
+void clearCorners(int fbw, int fbh, float pixelsPerPoint);
 
 // The window keeps the video's shape (`ratio` = width / height). With the custom frame
 // Tolga does it itself: `resized` on every resize event, `tick` every turn of the loop.

@@ -38,7 +38,7 @@ const char* const kHwdecMode = "auto-safe";   // VideoToolbox
 #endif
 }  // namespace
 
-bool MpvPlayer::init(GetProcAddressFn getProcAddress, std::function<void()> wakeup) {
+bool MpvPlayer::init(std::function<void()> wakeup) {
     m_wakeup = std::move(wakeup);
 
     m_mpv = mpv_create();
@@ -82,25 +82,23 @@ bool MpvPlayer::init(GetProcAddressFn getProcAddress, std::function<void()> wake
     mpv_set_option_string(m_mpv, "sub-shadow-color", "#80000000");
     mpv_set_option_string(m_mpv, "sub-margin-y", "36");
 
-    if (const int err = mpv_initialize(m_mpv); err < 0) {
-        m_initError = std::string("mpv_initialize failed: ") + mpv_error_string(err);
-        std::fprintf(stderr, "%s\n", m_initError.c_str());
-        return false;
+    // TOLGA_MPV_OPTIONS="name=value,name=value": mpv options for trying things out
+    if (const char* opts = std::getenv("TOLGA_MPV_OPTIONS"); opts && *opts) {
+        std::string all = opts;
+        size_t start = 0;
+        while (start <= all.size()) {
+            const size_t end = std::min(all.find(',', start), all.size());
+            const std::string kv = all.substr(start, end - start);
+            if (const size_t eq = kv.find('='); eq != std::string::npos) {
+                const int err = mpv_set_option_string(m_mpv, kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str());
+                std::fprintf(stderr, "[mpv] %s: %s\n", kv.c_str(), err < 0 ? mpv_error_string(err) : "set");
+            }
+            start = end + 1;
+        }
     }
 
-    mpv_opengl_init_params glInit{getProcAddress, nullptr};
-    // No MPV_RENDER_PARAM_ADVANCED_CONTROL: we render on the main thread, which also makes
-    // ordinary (blocking) mpv calls. With advanced control the core may wait for the render
-    // thread while that thread waits for the core, and both freeze for good (seen while
-    // resizing the window: sound kept playing, picture and app hung). Without it mpv falls
-    // back to short timeouts instead, at the cost of one extra copy per frame.
-    mpv_render_param params[] = {
-        {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
-        {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glInit},
-        {MPV_RENDER_PARAM_INVALID, nullptr},
-    };
-    if (const int err = mpv_render_context_create(&m_render, m_mpv, params); err < 0) {
-        m_initError = std::string("mpv could not draw with this OpenGL (") + mpv_error_string(err) + ")";
+    if (const int err = mpv_initialize(m_mpv); err < 0) {
+        m_initError = std::string("mpv_initialize failed: ") + mpv_error_string(err);
         std::fprintf(stderr, "%s\n", m_initError.c_str());
         return false;
     }
@@ -139,8 +137,41 @@ bool MpvPlayer::init(GetProcAddressFn getProcAddress, std::function<void()> wake
     mpv_observe_property(m_mpv, kSampleRate, "audio-params/samplerate", MPV_FORMAT_INT64);
 
     mpv_set_wakeup_callback(m_mpv, &MpvPlayer::onWakeup, this);
-    mpv_render_context_set_update_callback(m_render, &MpvPlayer::onWakeup, this);
     return true;
+}
+
+bool MpvPlayer::initRender(GetProcAddressFn getProcAddress, std::function<void()> newFrame) {
+    m_newFrame = std::move(newFrame);
+    mpv_opengl_init_params glInit{getProcAddress, nullptr};
+    // No MPV_RENDER_PARAM_ADVANCED_CONTROL: with it the core may wait for the render thread
+    // while that thread waits for the core, and both freeze for good (seen while resizing the
+    // window: sound kept playing, picture and app hung). Without it mpv falls back to short
+    // timeouts instead, at the cost of one extra copy per frame.
+    mpv_render_param params[] = {
+        {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
+        {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glInit},
+        {MPV_RENDER_PARAM_INVALID, nullptr},
+    };
+    if (const int err = mpv_render_context_create(&m_render, m_mpv, params); err < 0) {
+        m_initError = std::string("mpv could not draw with this OpenGL (") + mpv_error_string(err) + ")";
+        std::fprintf(stderr, "%s\n", m_initError.c_str());
+        m_render = nullptr;
+        return false;
+    }
+    mpv_render_context_set_update_callback(m_render, &MpvPlayer::onNewFrame, this);
+    return true;
+}
+
+void MpvPlayer::onNewFrame(void* self) {
+    auto* p = static_cast<MpvPlayer*>(self);
+    if (p->m_newFrame) p->m_newFrame();
+}
+
+void MpvPlayer::freeRender() {
+    if (m_render) {
+        mpv_render_context_free(m_render);
+        m_render = nullptr;
+    }
 }
 
 void MpvPlayer::useLightRendering() {
@@ -149,11 +180,7 @@ void MpvPlayer::useLightRendering() {
 }
 
 void MpvPlayer::shutdown() {
-    // The render context must be freed before the mpv handle, with the GL context current.
-    if (m_render) {
-        mpv_render_context_free(m_render);
-        m_render = nullptr;
-    }
+    // (the render context is freed before, on the render thread: freeRender())
     if (m_mpv) {
         mpv_terminate_destroy(m_mpv);
         m_mpv = nullptr;
@@ -624,22 +651,48 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
 }
 
 bool MpvPlayer::hasNewFrame() {
-    return (mpv_render_context_update(m_render) & MPV_RENDER_UPDATE_FRAME) != 0;
+    return m_render && (mpv_render_context_update(m_render) & MPV_RENDER_UPDATE_FRAME) != 0;
 }
 
-void MpvPlayer::render(int fbo, int width, int height) {
+void MpvPlayer::render(int fbo, int width, int height, bool waitForTime) {
+    if (!m_render) return;
     mpv_opengl_fbo target{fbo, width, height, 0};
     int flipY = 1;  // render to the default framebuffer, which is bottom-up
+    int block = waitForTime ? 1 : 0;
     mpv_render_param params[] = {
         {MPV_RENDER_PARAM_OPENGL_FBO, &target},
         {MPV_RENDER_PARAM_FLIP_Y, &flipY},
+        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
         {MPV_RENDER_PARAM_INVALID, nullptr},
     };
     mpv_render_context_render(m_render, params);
 }
 
+int64_t MpvPlayer::frameDueInUs() {
+    if (!m_render) return 0;
+    mpv_render_frame_info info{};
+    if (mpv_render_context_get_info(m_render, {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info}) < 0) return 0;
+    if (!(info.flags & MPV_RENDER_FRAME_INFO_PRESENT) || info.target_time <= 0) return 0;
+    return info.target_time - mpv_get_time_us(m_mpv);
+}
+
+std::string MpvPlayer::frameCounters() {
+    auto i = [&](const char* name) {
+        int64_t v = -1;
+        mpv_get_property(m_mpv, name, MPV_FORMAT_INT64, &v);
+        return (long long)v;
+    };
+    double avsync = 0;
+    mpv_get_property(m_mpv, "avsync", MPV_FORMAT_DOUBLE, &avsync);
+    char buf[200];
+    std::snprintf(buf, sizeof buf, "dropped %lld (decoder %lld), late %lld, delayed %lld, a/v %.0f ms",
+                  i("frame-drop-count"), i("decoder-frame-drop-count"), i("mistimed-frame-count"),
+                  i("vo-delayed-frame-count"), avsync * 1000.0);
+    return buf;
+}
+
 void MpvPlayer::reportSwap() {
-    mpv_render_context_report_swap(m_render);
+    if (m_render) mpv_render_context_report_swap(m_render);
 }
 
 std::string MpvPlayer::propertyString(const char* name) const {

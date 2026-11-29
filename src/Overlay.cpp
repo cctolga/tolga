@@ -7,12 +7,11 @@
 #include "MpvPlayer.h"
 #include "OpenSubtitles.h"
 #include "Thumbnailer.h"
+#include "RenderThread.h"
 
-#include <SDL3/SDL_opengl.h>
 
 #include <imgui.h>
 #include <imgui_internal.h>  // BringWindowToDisplayFront
-#include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
 #include <algorithm>
@@ -373,7 +372,7 @@ bool Overlay::init(SDL_Window* window, SDL_GLContext gl, const char* glslVersion
     style.ItemSpacing = {8, 4};
 
     if (!ImGui_ImplSDL3_InitForOpenGL(window, gl)) return false;
-    if (!ImGui_ImplOpenGL3_Init(glslVersion)) return false;
+    // (the OpenGL side of ImGui is set up on the render thread: RenderThread)
 #ifdef _WIN32
     m_mergeDrawLists = std::strcmp(glslVersion, "#version 120") == 0;
 #endif
@@ -383,16 +382,11 @@ bool Overlay::init(SDL_Window* window, SDL_GLContext gl, const char* glslVersion
 }
 
 void Overlay::shutdown() {
-    if (m_thumbTex) {
-        GLuint tex = m_thumbTex;
-        glDeleteTextures(1, &tex);
-        m_thumbTex = 0;
-    }
+    // (the textures and ImGui's OpenGL side went with the render thread: RenderThread::stop)
     if (m_merged) {
         IM_DELETE(m_merged);
         m_merged = nullptr;
     }
-    ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
 }
@@ -435,7 +429,6 @@ bool Overlay::wantsKeyboard() const { return ImGui::GetIO().WantCaptureKeyboard;
 
 OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPlayView& airplay,
                              const OnlineView& online, const PlaylistView& playlist) {
-    ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     if (m_fbW > 0 && m_fbH > 0) {  // same size as the video below, even mid-resize
         ImGuiIO& io = ImGui::GetIO();
@@ -1026,11 +1019,11 @@ void Overlay::drawToast() {
     fg->AddText(font, 15.0f, {p0.x + 18, p0.y + 10}, col(1, 1, 1, 0.95f, a), m_toast.c_str(), nullptr, maxW);
 }
 
-void Overlay::render() {
+ImDrawData* Overlay::finish() {
     ImGui::Render();
     ImDrawData* dd = ImGui::GetDrawData();
     if (m_mergeDrawLists) mergeDrawLists(dd);
-    ImGui_ImplOpenGL3_RenderDrawData(dd);
+    return dd;  // drawn by the render thread (RenderThread::submit)
 }
 
 // All of this frame's draw lists as one, so the renderer fills one vertex and one index
@@ -1421,28 +1414,15 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
         int tw = 0, th = 0;
         const int idx = m_thumbs ? m_thumbs->frameAt(hoverTime, m_thumbPixels, tw, th) : -1;
         if (idx >= 0 && tw > 0 && th > 0) {
-            if (!m_thumbTex) {
-                GLuint tex = 0;
-                glGenTextures(1, &tex);
-                glBindTexture(GL_TEXTURE_2D, tex);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                m_thumbTex = tex;
-                m_thumbIndex = -1;
-            }
-            if (idx != m_thumbIndex) {
-                glBindTexture(GL_TEXTURE_2D, m_thumbTex);
-                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, m_thumbPixels.data());
+            if (idx != m_thumbIndex) {  // the render thread puts it in its texture
+                if (m_thumbSink) m_thumbSink(tw, th, m_thumbPixels);
                 m_thumbIndex = idx;
             }
             const float iw = 200.0f, ih = iw * th / tw;
             const float cx = std::clamp(barX + barW * hoverFrac, p0.x + iw * 0.5f + 6, p1.x - iw * 0.5f - 6);
             const ImVec2 i1{cx - iw * 0.5f, rowY - 30.0f - ih}, i2{cx + iw * 0.5f, rowY - 30.0f};
             fg->AddRectFilled({i1.x - 2, i1.y - 2}, {i2.x + 2, i2.y + 2}, col(0.05f, 0.05f, 0.06f, 0.95f, a), 8.0f);
-            fg->AddImageRounded(ImTextureRef(ImTextureID(intptr_t(m_thumbTex))), i1, i2, {0, 0}, {1, 1},
+            fg->AddImageRounded(ImTextureRef(RenderThread::kThumbnail), i1, i2, {0, 0}, {1, 1},
                                 IM_COL32(255, 255, 255, int(255 * a)), 6.0f);  // the picture itself, untinted
             fg->AddRect({i1.x - 2, i1.y - 2}, {i2.x + 2, i2.y + 2}, col(1, 1, 1, 0.18f, a), 8.0f);
             bubbleY = i2.y - 2.0f;

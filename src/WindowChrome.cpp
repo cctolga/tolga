@@ -86,9 +86,12 @@ void update(SDL_Window*, float unitToWindow, bool fullscreen) {
     g_hit.fullscreen = fullscreen;
 }
 
-void roundCorners(SDL_Window* window, int fbw, int fbh, float pixelsPerPoint, bool fullscreen) {
-    if (!customFrame() || fullscreen || maximized(window)) return;
-    if (!(SDL_GetWindowFlags(window) & SDL_WINDOW_TRANSPARENT)) return;
+bool wantsRoundCorners(SDL_Window* window, bool fullscreen) {
+    if (!customFrame() || fullscreen || maximized(window)) return false;
+    return (SDL_GetWindowFlags(window) & SDL_WINDOW_TRANSPARENT) != 0;
+}
+
+void clearCorners(int fbw, int fbh, float pixelsPerPoint) {
     // Row by row, clear what lies outside a quarter circle in each corner to transparent:
     // a few dozen tiny clears, no shader needed (works with OpenGL 2.1 too).
     const int r = int(std::lround(kRadius * (pixelsPerPoint > 0 ? pixelsPerPoint : 1.0f)));

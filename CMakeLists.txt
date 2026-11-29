@@ -176,6 +176,7 @@ add_executable(tolga
   src/RecentFiles.cpp
   src/ResumePositions.cpp
   src/SubtitleOcr.cpp
+  src/RenderThread.cpp
   src/MpvPlayer.cpp
   src/Overlay.cpp
   src/Ffmpeg.cpp

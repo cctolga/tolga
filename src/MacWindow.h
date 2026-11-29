@@ -16,6 +16,16 @@ void macSetAppearance(SDL_Window* window, bool light);     // the title bar in T
 // from different moments of the animation; this one always matches what is drawn.
 // Also lets the GL context catch up with a new view size.
 bool macDrawableSize(SDL_Window* window, int* w, int* h, float* scale);
+// The OpenGL context used from the render thread (see MacWindow.mm): set on the main thread
+// before it starts; the rest is called on the render thread.
+void macSetGLContext(void* sdlGlContext);
+bool macGLMakeCurrent(int swapInterval);
+void macGLLock();
+void macGLUnlock();
+void macGLFlush();
+void macGLDone();
+// the size (pixels) the context's surface was last made to follow (render thread, under macGLLock)
+bool macSurfaceSize(int* w, int* h);
 // "About Tolga Player" in the app menu calls `onAbout` instead of the standard panel.
 void macHookAboutMenu(void (*onAbout)());
 // Brings the app and the window to the front. Since macOS 14 SDL leaves activation to the
@@ -34,4 +44,11 @@ inline void macSetupWindow(SDL_Window*) {}
 inline void macSetTitlebarAlpha(SDL_Window*, float) {}
 inline void macSetAppearance(SDL_Window*, bool) {}
 inline bool macDrawableSize(SDL_Window*, int*, int*, float*) { return false; }
+inline void macSetGLContext(void*) {}
+inline bool macGLMakeCurrent(int) { return false; }
+inline void macGLLock() {}
+inline void macGLUnlock() {}
+inline void macGLFlush() {}
+inline void macGLDone() {}
+inline bool macSurfaceSize(int*, int*) { return false; }
 #endif
