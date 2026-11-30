@@ -290,13 +290,15 @@ std::vector<ImVec4> coverPalette(const std::vector<uint8_t>& rgba, int w, int h)
     return out;
 }
 
-// A sound file's own cover, as a PNG from ffmpeg ("" if none); on the caller's thread.
+// A sound file's own cover, as a JPEG from ffmpeg ("" if none); on the caller's thread. (JPEG:
+// the Windows ffmpeg we ship has no zlib, so no PNG.)
 std::string embeddedCover(const std::string& path) {
     const std::string ffmpeg = findFfmpeg();
     if (ffmpeg.empty()) return {};
     tolga_sub::Process proc;
     if (!proc.start({ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-map", "0:v:0",
-                     "-frames:v", "1", "-vf", "scale='min(800,iw)':-2", "-c:v", "png", "-f", "image2pipe", "-"}))
+                     "-frames:v", "1", "-vf", "scale='min(800,iw)':-2", "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe",
+                     "-"}))
         return {};
     std::string png;
     char buf[65536];
