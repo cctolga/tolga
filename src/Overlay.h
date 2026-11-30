@@ -263,7 +263,6 @@ private:
     void drawControls(const PlayerState& st, bool fullscreen, const AirPlayView& airplay, OverlayActions& out);
     void drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out);
     void drawTitleBar(const PlayerState& st);
-    void drawTitleShade();
     float topInset() const {
         if (m_fullscreen) return 0.0f;
         return m_customChrome ? kChromeH : m_titlebarOverlay ? 28.0f : 0.0f;

@@ -525,7 +525,6 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     } else if (m_alpha > 0.0f) {
         m_menuOpen = false;  // set again below by whichever popup is open
         if (fullscreen) drawTitleBar(st);
-        else if (m_customChrome) drawTitleShade();  // (Linux; on the Mac the video stays clear up to the top)
         drawControls(st, fullscreen, airplay, out);
     } else {
         m_hoveringPanel = false;
@@ -1305,19 +1304,11 @@ void Overlay::drawTitleBar(const PlayerState& st) {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float a = m_alpha;
-    dl->AddRectFilledMultiColor({0, 0}, {size.x, 90},
-        col(0, 0, 0, 0.55f, a), col(0, 0, 0, 0.55f, a), col(0, 0, 0, 0, a), col(0, 0, 0, 0, a));
-    dl->AddText(ImGui::GetFont(), 17.0f, {24, 20}, col(1, 1, 1, 0.92f, a), st.title.c_str());
-}
-
-// Linux: a soft shade keeps the window's title and buttons (drawn by Tolga) readable over
-// the video while they are shown.
-void Overlay::drawTitleShade() {
-    const ImVec2 size = ImGui::GetIO().DisplaySize;
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    const float a = m_alpha;
-    dl->AddRectFilledMultiColor({0, 0}, {size.x, 56},
-        col(0, 0, 0, 0.50f, a), col(0, 0, 0, 0.50f, a), col(0, 0, 0, 0, a), col(0, 0, 0, 0, a));
+    // (over the video: real black and white, not the theme's colors: in the light theme col()
+    // turns black into paper, a whitish haze over the picture)
+    const auto raw = [](float v, float alpha) { return ImGui::GetColorU32(ImVec4(v, v, v, alpha)); };
+    dl->AddRectFilledMultiColor({0, 0}, {size.x, 90}, raw(0, 0.55f * a), raw(0, 0.55f * a), raw(0, 0), raw(0, 0));
+    dl->AddText(ImGui::GetFont(), 17.0f, {24, 20}, raw(1, 0.92f * a), st.title.c_str());
 }
 
 // Linux: the window's title and buttons, drawn by Tolga over the top of the video like the
@@ -1329,6 +1320,15 @@ void Overlay::drawWindowChrome(const PlayerState& st, OverlayActions& out) {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     const float h = kChromeH, bw = kChromeButtonW;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
+    if (!st.idle) {
+        // Like the Mac's (and IINA's): a title bar of its own over the top of the video, in the
+        // theme's grey with a clean lower edge, fading with the controls. (No blur: ImGui has
+        // none, so it is a little more opaque instead.) Drawn behind everything else.
+        ImDrawList* bg = ImGui::GetBackgroundDrawList();
+        const ImVec4 bar = g_light ? ImVec4(0.92f, 0.92f, 0.93f, 0.90f * a) : ImVec4(0.16f, 0.16f, 0.18f, 0.88f * a);
+        bg->AddRectFilled({0, 0}, {size.x, h}, ImGui::GetColorU32(bar));
+        bg->AddLine({0, h - 0.5f}, {size.x, h - 0.5f}, ImGui::GetColorU32(ImVec4(0, 0, 0, (g_light ? 0.10f : 0.35f) * a)));
+    }
     if (!st.idle && !st.title.empty()) {
         const float maxW = size.x - 3 * bw - 32.0f;
         dl->PushClipRect({14, 0}, {14 + std::max(0.0f, maxW), h}, true);
