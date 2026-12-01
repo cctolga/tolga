@@ -834,6 +834,9 @@ int main(int argc, char** argv) {
     std::string castTarget;  // selected AirPlay device ID, empty = this computer
     std::string castBlocked;   // why the open video can't be sent to an Apple TV ("" = it can)
     std::string castCheckKey;  // file + track count castBlocked was worked out for
+    // (worked out on a thread: for a file on a media server it asks the server, which takes a while)
+    struct CastCheck { std::mutex m; std::string key, reason; bool done = false; };
+    auto castCheck = std::make_shared<CastCheck>();
     LicenseInfo licenseInfo;
     std::string licenseError;
 
@@ -1115,7 +1118,10 @@ int main(int argc, char** argv) {
         chrome::keepAspect(window, aspect);
         const int margin = int(20 * ui);
         SDL_SetWindowPosition(window, area.x + area.w - w - margin, area.y + area.h - h - margin);
-        SDL_SetWindowAlwaysOnTop(window, true);
+        // (Wayland lets no app put itself over the others: the compositor's window menu can)
+        if (!SDL_SetWindowAlwaysOnTop(window, true) ||
+            SDL_strcmp(SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "", "wayland") == 0)
+            overlay.showToast(T("To keep it over the other windows, press Alt+Space and choose Always on Top."));
         overlay.setPip(true);
     };
 
@@ -1146,9 +1152,27 @@ int main(int argc, char** argv) {
             const std::string key = st.path + "#" + std::to_string(st.tracks.size());
             if (key != castCheckKey) {
                 castCheckKey = key;
-                const std::vector<CastTrack> tracks = castTracksOf(st);
                 castBlocked.clear();
-                if (airplay->canCast(st.path, tracks, castBlocked)) castBlocked.clear();
+                {
+                    std::lock_guard<std::mutex> lock(castCheck->m);
+                    castCheck->key = key;
+                    castCheck->done = false;
+                }
+                std::thread([check = castCheck, ap = airplay.get(), path = st.path, tracks = castTracksOf(st), key] {
+                    std::string reason;
+                    if (ap->canCast(path, tracks, reason)) reason.clear();
+                    {
+                        std::lock_guard<std::mutex> lock(check->m);
+                        if (check->key != key) return;  // (another file meanwhile)
+                        check->reason = reason;
+                        check->done = true;
+                    }
+                    pushWake();
+                }).detach();
+            }
+            {
+                std::lock_guard<std::mutex> lock(castCheck->m);
+                if (castCheck->done && castCheck->key == castCheckKey) castBlocked = castCheck->reason;
             }
             apView.castBlocked = castBlocked;
         } else if (st.idle) {
