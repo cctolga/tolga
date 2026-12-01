@@ -1868,6 +1868,15 @@ bool toggleSwitch(const char* id, ImVec2 pos, bool on) {
     return clicked;
 }
 
+// "Cmd+O" on a Mac, "Ctrl+O" elsewhere
+std::string shortcutKeys(const char* rest) {
+#ifdef __APPLE__
+    return std::string("Cmd+") + rest;
+#else
+    return std::string("Ctrl+") + rest;
+#endif
+}
+
 // Pill button with text; returns true when clicked.
 bool pillButton(const char* label, ImVec2 pos, float height = 34.0f) {
     const ImVec2 ts = ImGui::CalcTextSize(label);
@@ -3170,6 +3179,48 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
     }
     ImGui::Dummy({0, 18});
 
+    // ---- the keyboard: every shortcut, so they can be found
+    sectionHeader(nullptr, T("Keyboard Shortcuts"), inner, nullptr);
+    {
+        struct Key { std::string keys; const char* what; };
+        const Key keys[] = {
+            {T("Space"), "Play / Pause"},
+            {"\xE2\x86\x90  \xE2\x86\x92", "5 seconds back / forward"},
+            {"\xE2\x86\x91  \xE2\x86\x93", "Volume"},
+            {"M", "Mute"},
+            {"F", "Full Screen"},
+            {"N", "Next in the playlist"},
+            {"P", "Playlist"},
+            {"A", "Audio panel"},
+            {"S", "Subtitles panel"},
+            {"V", "Show / hide subtitles"},
+            {"J", "Next subtitle track"},
+            {shortcutKeys("O"), "Open File..."},
+            {shortcutKeys("Shift+S"), "Take Screenshot"},
+            {"Esc", "Close the panel, leave full screen"},
+            {shortcutKeys("Q"), "Quit"},
+        };
+        const float rowH = 30.0f;
+        const int n = int(std::size(keys));
+        const ImVec2 p = card(inner, 12.0f + rowH * n);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImFont* font = ImGui::GetFont();
+        const float fs = ImGui::GetFontSize();
+        for (int i = 0; i < n; ++i) {
+            const float y = p.y + 6 + rowH * i;
+            dl->AddText(font, fs, {p.x + 18, y + (rowH - fs) * 0.5f}, TC(255, 255, 255, 210), T(keys[i].what));
+            // the keys in a small key cap on the right
+            const ImVec2 ks = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, keys[i].keys.c_str());
+            const ImVec2 k1{p.x + inner - 18, y + rowH * 0.5f + 11};
+            const ImVec2 k0{k1.x - ks.x - 16, y + rowH * 0.5f - 11};
+            dl->AddRectFilled(k0, k1, TC(255, 255, 255, 18), 5.0f);
+            dl->AddText(font, fs, {k0.x + 8, y + (rowH - fs) * 0.5f}, TC(255, 255, 255, 200), keys[i].keys.c_str());
+        }
+        ImGui::SetCursorScreenPos({p.x, p.y + 12.0f + rowH * n});
+        ImGui::Dummy({inner, 0});
+    }
+    ImGui::Dummy({0, 18});
+
     // ---- the next episode: the ones after it in its folder, and the card at the end
     sectionHeader(nullptr, T("Next Episode"), inner, nullptr);
     {
@@ -3586,6 +3637,18 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         });
         ImGui::Dummy({0, 14});
         section(casting, notOnTv.c_str(), [&] { equalizerCard(inner, out); });
+        ImGui::Dummy({0, 18});
+        section(casting, notOnTv.c_str(), [&] {
+            const bool on = m_nightMode;
+            if (sectionHeader(nullptr, T("Night Mode"), inner, &on)) {
+                m_nightMode = !m_nightMode;
+                out.setNightMode = true;
+                out.nightMode = m_nightMode;
+            }
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s", T("Loud scenes get softer and quiet voices louder, for watching late at night."));
+            ImGui::PopTextWrapPos();
+        });
         ImGui::Dummy({0, 24});
     } else {
         section(casting, notOnTv.c_str(), [&] {
@@ -3594,6 +3657,17 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         });
         ImGui::Dummy({0, 18});
         section(casting, notOnTv.c_str(), [&] { videoCards(st, inner, out); });
+        ImGui::Dummy({0, 18});
+        if (!casting) {
+            const ImVec2 bp = ImGui::GetCursorScreenPos();
+            if (pillButton(T("Take Screenshot"), bp)) out.screenshot = true;
+            // its keys, next to it
+            const float bw = ImGui::CalcTextSize(T("Take Screenshot")).x + 40.0f;
+            const std::string keys = shortcutKeys("Shift+S");
+            ImGui::GetWindowDrawList()->AddText({bp.x + bw + 12, bp.y + (34 - ImGui::GetFontSize()) * 0.5f},
+                                                TC(255, 255, 255, 120), keys.c_str());
+            ImGui::Dummy({0, 40});
+        }
         ImGui::Dummy({0, 24});
     }
 

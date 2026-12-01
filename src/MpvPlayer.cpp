@@ -326,6 +326,41 @@ void MpvPlayer::setLevelMeter(bool on) {
     }
 }
 
+// Night mode: only what is louder than speech is pressed down: 8:1 above -26 dB, judged by the
+// loudest channel (a 5.1 film's average of all six is low: the rear ones are mostly quiet).
+// Nothing is lifted, so it is never louder than without it: speech stays, explosions come down
+// a lot, and a limiter keeps the peaks under -1 dB. (No look-ahead in the compressor; the
+// limiter's is 5 ms: the picture stays in sync.)
+static const char* const kNightMode =
+    "@tolganight:lavfi=[acompressor=threshold=0.05:ratio=8:attack=5:release=300:knee=4:link=maximum:makeup=1,"
+    "alimiter=limit=0.89:level=disabled]";
+
+void MpvPlayer::setNightMode(bool on) {
+    if (!m_mpv || on == m_nightMode) return;
+    m_nightMode = on;
+    // (at once, not async: an audio filter doesn't touch the video output, and a refused one
+    // is reported here)
+    const char* add[] = {"af", "add", kNightMode, nullptr};
+    const char* remove[] = {"af", "remove", "@tolganight", nullptr};
+    const int r = mpv_command(m_mpv, on ? add : remove);
+    if (r < 0) std::fprintf(stderr, "[audio] night mode %s: %s\n", on ? "on" : "off", mpv_error_string(r));
+}
+
+std::string MpvPlayer::extraFilters() const {
+    std::string list;
+    if (m_nightMode) list += kNightMode;
+    if (m_levelMeter) list += std::string(list.empty() ? "" : ",") + kLevelMeter;
+    return list;
+}
+
+void MpvPlayer::screenshot(const std::string& path) {
+    if (!m_mpv) return;
+    setString(m_mpv, "screenshot-format", "jpg");
+    setString(m_mpv, "screenshot-jpeg-quality", "95");
+    const char* args[] = {"screenshot-to-file", path.c_str(), "subtitles", nullptr};
+    command(args);
+}
+
 double MpvPlayer::loudnessDb() const {
     if (!m_mpv || !m_levelMeter) return -100.0;
     mpv_node node{};
@@ -459,7 +494,7 @@ void MpvPlayer::applyEqualizer() {
     bool any = false;
     for (float g : m_eqGains) any = any || std::abs(g) >= 0.05f;
     if (!any) {
-        if (m_eqBuilt) setString(m_mpv, "af", "");
+        if (m_eqBuilt) setString(m_mpv, "af", extraFilters());
         m_eqBuilt = false;
         return;
     }
@@ -478,7 +513,8 @@ void MpvPlayer::applyEqualizer() {
         }
         // (the whole list is set: the glow's meter stays after the equalizer)
         std::string list = graph.empty() ? std::string() : "@tolgaeq:lavfi=[" + graph + "]";
-        if (m_levelMeter) list += std::string(list.empty() ? "" : ",") + kLevelMeter;
+        const std::string extra = extraFilters();
+        if (!extra.empty()) list += std::string(list.empty() ? "" : ",") + extra;
         setString(m_mpv, "af", list);
         m_eqBuilt = !graph.empty();
         m_eqStale = false;

@@ -1229,6 +1229,38 @@ int main(int argc, char** argv) {
     Uint64 lastIter = SDL_GetTicksNS();
 
     Uint64 tAfterDraw = 0;
+    // The picture now (with its subtitles) as a JPEG in Pictures/Tolga Player:
+    // "<name> 00.12.34.jpg". Not while casting (the picture here is not the TV's).
+    auto takeScreenshot = [&] {
+        const PlayerState& pst = player.state();
+        if (pst.idle || castStatus.active()) return;
+        const char* pictures = SDL_GetUserFolder(SDL_FOLDER_PICTURES);
+        if (!pictures) {
+            overlay.showToast(T("Couldn't find the Pictures folder."));
+            return;
+        }
+        const std::filesystem::path dir = utf8Path(pictures) / "Tolga Player";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        std::string name;
+        if (pst.path.find("://") == std::string::npos) name = utf8String(utf8Path(pst.path).stem());
+        if (name.empty()) name = pst.title.empty() ? "Tolga Player" : pst.title;
+        for (char& c : name)
+            if (std::strchr("\\/:*?\"<>|", c) || static_cast<unsigned char>(c) < 32) c = '_';
+        if (name.size() > 120) name.resize(120);  // (may cut a UTF-8 character: fixed below)
+        while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80) name.pop_back();
+        if (!name.empty() && (static_cast<unsigned char>(name.back()) & 0x80)) name.pop_back();
+        const int t = int(std::max(0.0, pst.timePos));
+        char at[32];
+        std::snprintf(at, sizeof at, " %02d.%02d.%02d", t / 3600, t / 60 % 60, t % 60);
+        std::filesystem::path file = dir / utf8Path(name + at + ".jpg");
+        for (int n = 2; std::filesystem::exists(file, ec) && n < 100; ++n)
+            file = dir / utf8Path(name + at + " (" + std::to_string(n) + ").jpg");
+        player.screenshot(utf8String(file));
+        overlay.showToast(T("Screenshot saved to Pictures > Tolga Player."));
+        redrawFrames = std::max(redrawFrames, 1);
+    };
+
     while (running) {
         if (g_trace) {
             const Uint64 now = SDL_GetTicksNS();
@@ -1499,7 +1531,10 @@ int main(int argc, char** argv) {
                         else if (overlay.playlistOpen()) overlay.closePlaylist();
                         else if (fullscreen)     toggleFullscreen();
                         break;
-                    case SDLK_S: if (!cmd) overlay.togglePanel(Overlay::PanelTab::Subtitles); break;
+                    case SDLK_S:
+                        if (cmd && (e.key.mod & SDL_KMOD_SHIFT)) takeScreenshot();  // Cmd/Ctrl+Shift+S
+                        else if (!cmd) overlay.togglePanel(Overlay::PanelTab::Subtitles);
+                        break;
                     case SDLK_A: if (!cmd) overlay.togglePanel(Overlay::PanelTab::Audio); break;
                     case SDLK_P: if (!cmd) overlay.togglePlaylist(); break;
                     case SDLK_N: if (!cmd) { player.playNext(); holdWhileCasting(); } break;
@@ -2266,6 +2301,8 @@ int main(int argc, char** argv) {
         if (act.pictureProperty)     player.setPicture(act.pictureProperty, act.pictureValue);
         if (act.setSubDelay)         player.setSubDelay(act.subDelay);
         if (act.setSubStyle)         applySubStyle();
+        if (act.setNightMode)        player.setNightMode(act.nightMode);
+        if (act.screenshot)          takeScreenshot();
         if (act.setEqualizer)        player.setEqualizer(act.eqGains);
         if (act.playlistPlay >= 0)   { player.playIndex(act.playlistPlay); holdWhileCasting(); }
         if (act.playlistRemove >= 0) player.removeIndex(act.playlistRemove);

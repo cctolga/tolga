@@ -99,6 +99,10 @@ public:
     // A meter on the sound (an audio filter that only measures, astats): loudnessDb() then
     // gives the latest RMS level in dB (-100 when silent or unknown).
     void setLevelMeter(bool on);
+    // Night mode: a compressor on the sound (loud scenes softer, quiet voices louder)
+    void setNightMode(bool on);
+    // The picture now, with its subtitles, as a JPEG at `path`
+    void screenshot(const std::string& path);
     double loudnessDb() const;
     // A property as text ("mpv-version", "ffmpeg-version"...), "" if unknown.
     std::string propertyString(const char* name) const;
@@ -205,6 +209,8 @@ private:
     std::vector<std::pair<std::string, std::string>> m_qualityDefaults;  // option, its value
     int m_batterySaver = -1;  // -1: never set
     bool m_levelMeter = false;
+    bool m_nightMode = false;
+    std::string extraFilters() const;  // the night mode's and the meter's filters, after the equalizer
     PlayerState m_state;
     float m_eqGains[kEqBands] = {};    // what the user set
     float m_eqApplied[kEqBands] = {};  // what the filter chain has now

@@ -52,6 +52,9 @@ struct OverlayActions {
     bool    setAudioDelay = false;
     double  audioDelay = 0.0;
     bool    setSubStyle = false;  // the subtitle style changed (Overlay::subStyle)
+    bool    setNightMode = false;  // Audio panel > Night Mode switched
+    bool    nightMode = false;
+    bool    screenshot = false;    // Video panel > Take Screenshot
     bool    setSubDelay = false;
     double  subDelay = 0.0;
     bool    setSpeed = false;
@@ -375,6 +378,7 @@ private:
     MusicView m_musicView = MusicView::Cover;
     bool m_nextEpisodes = true;
     SubStyle m_subStyle;
+    bool m_nightMode = false;  // (for this run only)
     void saveSubStyle();
     std::string m_nextName;
     int m_nextSecs = -1;
