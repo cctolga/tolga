@@ -10,7 +10,7 @@ namespace keys {
 enum Action {
     PlayPause, SeekBack, SeekForward, VolumeUp, VolumeDown, Mute, FullScreen, Next, Playlist,
     AudioPanel, SubtitlesPanel, SubtitlesToggle, SubtitleCycle, AbLoop, FrameForward, FrameBack,
-    OpenFile, OpenUrl, Screenshot, PictureInPicture, Quit,
+    OpenFile, OpenUrl, Network, Screenshot, PictureInPicture, Quit,
     Count,
     None = -1
 };

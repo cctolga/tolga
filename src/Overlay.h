@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "Updater.h"  // (UpdateStatus)
+#include "Dlna.h"     // (the Network dialog)
 
 struct AirPlayTarget;
 struct CastStatus;
@@ -26,6 +27,11 @@ struct OverlayActions {
     std::string openPath;             // a file from the recent list on the idle screen
     bool   continuePlaylist = false;  // the last playlist, from where it was left (idle screen)
     std::string openUrl;              // Open URL: the address typed or pasted
+    bool   openNetwork = false;       // Network... on the idle screen
+    bool   netSearch = false;         // Network: look for media servers (again)
+    std::string netServer, netObject; // Network: browse this folder of this server (its id)
+    std::vector<std::string> netOpen; // Network: play these (the one clicked, then the rest of its folder)
+    std::string smbConnect;           // Network: connect to this shared folder (smb://host/share)
     bool   openUrlDialog = false;     // Open URL... on the idle screen
     bool   nextPlayNow      = false;  // the next-episode card: start the next one now
     bool   nextCancel       = false;  //  ... or stay on this one at its end
@@ -290,6 +296,16 @@ public:
     // Open URL (Cmd/Ctrl+U): a field for a web address, `prefill` from the clipboard when it is one
     void openUrlDialog(const std::string& prefill);
     bool urlDialogOpen() const { return m_urlOpen; }
+    // Network (Cmd/Ctrl+K): the media servers found, a folder of one, and a shared folder to connect to
+    struct NetworkView {
+        std::vector<DlnaServer> servers;
+        bool searching = false;
+        DlnaListing listing;
+    };
+    void openNetworkDialog() { m_netOpen = true; m_netPath.clear(); m_netServer.clear(); poke(); }
+    bool networkOpen() const { return m_netOpen; }
+    void closeNetwork() { m_netOpen = false; }
+    void setNetwork(NetworkView v) { m_net = std::move(v); }
     // Settings > Keyboard Shortcuts waiting for new keys: the action (keys::Action), or -1
     int capturingKey() const { return m_captureKey; }
     void stopCapture() { m_captureKey = -1; }
@@ -331,6 +347,12 @@ private:
     void drawToast();
     void drawNextUp(OverlayActions& out);
     void drawUrlDialog(OverlayActions& out);
+    void drawNetworkDialog(OverlayActions& out);
+    bool m_netOpen = false;
+    NetworkView m_net;
+    std::string m_netServer;                                   // the server being browsed ("" = the list)
+    std::vector<std::pair<std::string, std::string>> m_netPath;  // folders: id, title
+    char m_smbBuf[512] = {};
     bool m_urlOpen = false, m_urlFirst = false;
     int m_captureKey = -1;
     char m_urlBuf[4096] = {};

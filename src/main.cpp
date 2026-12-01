@@ -24,6 +24,7 @@
 #include "Overlay.h"
 #include "Paths.h"
 #include "Keymap.h"
+#include "Dlna.h"
 #include <nlohmann/json.hpp>
 
 #include <SDL3/SDL.h>
@@ -53,6 +54,9 @@
 #include <mutex>
 #include <thread>
 #include <memory>
+#ifdef __linux__
+#include <unistd.h>  // (getuid: where GVfs puts a shared folder)
+#endif
 
 #ifndef _WIN32
 #include <csignal>
@@ -531,7 +535,7 @@ void showSubtitleDialog(SDL_Window* window) {
     SDL_ShowOpenFileDialog(onFileDialog, reinterpret_cast<void*>(intptr_t(1)), window, filters, 2, nullptr, false);
 }
 
-void showOpenDialog(SDL_Window* window, bool add = false) {
+void showOpenDialog(SDL_Window* window, bool add = false, const char* folder = nullptr) {
     static const SDL_DialogFileFilter filters[] = {
         {T("Videos, music and playlists"),
          "mkv;mp4;m4v;mov;avi;webm;wmv;flv;ts;m2ts;mts;mpg;mpeg;vob;ogv;3gp;"
@@ -540,7 +544,7 @@ void showOpenDialog(SDL_Window* window, bool add = false) {
         {T("All files"), "*"},
     };
     SDL_ShowOpenFileDialog(onFileDialog, reinterpret_cast<void*>(intptr_t(add ? 2 : 0)), window, filters, 2,
-                           nullptr, true);
+                           folder, true);
 }
 
 // Resize the window to the video's aspect ratio, fitting within 75% of the screen.
@@ -834,7 +838,8 @@ int main(int argc, char** argv) {
     std::string licenseError;
 
     OpenSubtitles online(configDir, pushWake);
-    Updater updater(configDir, pushWake);  // a newer Tolga Player (see Updater.h)
+    Updater updater(configDir, pushWake);
+    Dlna dlna(pushWake);  // media servers on the home network (the Network dialog)  // a newer Tolga Player (see Updater.h)
     RecentFiles recent(configDir);
     ResumePositions positions(configDir);  // where each video was left
     VideoSettings videoSettings(configDir); // tracks, delays, equalizer, picture: per video
@@ -1222,6 +1227,7 @@ int main(int argc, char** argv) {
         }
         overlay.setDefaultPlayer(defaultAvailable, offerDefault, defaultNote);
         overlay.setUpdate(updater.status(), updater.automatic(), Updater::storeBuild());
+        if (overlay.networkOpen()) overlay.setNetwork({dlna.servers(), dlna.searching(), dlna.listing()});
         overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
         OverlayActions act = overlay.draw(st, fullscreen, apView, onlineView, playlistView);
         int winW = 0, winH = 0;
@@ -1445,6 +1451,43 @@ int main(int argc, char** argv) {
             job->done = true;
             wake();
         }).detach();
+    };
+
+    // ---- a shared folder (SMB): the system connects to it (and asks for the name and password),
+    // then the open dialog shows it. (mpv can't read smb:// itself without a GPL library.)
+    std::string pendingShare;  // the folder it will appear as, once connected
+    Uint64 pendingShareSince = 0;
+    auto connectShare = [&](std::string u) {
+        u.erase(0, u.find_first_not_of(" \t\r\n"));
+        u.erase(u.find_last_not_of(" \t\r\n") + 1);
+        for (char& c : u) if (c == '\\') c = '/';
+        if (u.size() > 6 && SDL_strncasecmp(u.c_str(), "smb://", 6) == 0) u.erase(0, 6);
+        u.erase(0, u.find_first_not_of('/'));
+        const size_t slash = u.find('/');
+        const std::string host = u.substr(0, slash);
+        std::string share = slash == std::string::npos ? std::string() : u.substr(slash + 1);
+        share = share.substr(0, share.find('/'));
+        if (host.empty()) {
+            overlay.showToast(T("Type the shared folder as smb://computer/folder."));
+            return;
+        }
+#ifdef _WIN32
+        // Windows opens \\computer\folder itself (and asks for the password when it must)
+        const std::string unc = "\\\\" + host + (share.empty() ? std::string() : "\\" + share);
+        showOpenDialog(window, false, unc.c_str());
+#else
+        // macOS: Finder connects (it asks for the name and password, and keeps them in the
+        // Keychain); Linux: the file manager does, through GVfs
+        SDL_OpenURL(("smb://" + host + (share.empty() ? std::string() : "/" + share)).c_str());
+        if (share.empty()) return;  // (the list of its shared folders is in the Finder window)
+#ifdef __APPLE__
+        pendingShare = "/Volumes/" + share;
+#else
+        pendingShare = "/run/user/" + std::to_string(getuid()) + "/gvfs/smb-share:server=" + host + ",share=" + share;
+#endif
+        pendingShareSince = SDL_GetTicks();
+        overlay.showToast(TF("Connecting to {}...", {share}));
+#endif
     };
 
     auto takeScreenshot = [&] {
@@ -1733,7 +1776,8 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (e.key.key == SDLK_ESCAPE) {
-                        if (overlay.licenseOpen())       overlay.closeLicenseDialog();
+                        if (overlay.networkOpen())       overlay.closeNetwork();
+                        else if (overlay.licenseOpen())  overlay.closeLicenseDialog();
                         else if (overlay.resultsOpen())  overlay.closeResults();
                         else if (overlay.panelOpen())    overlay.closePanel();
                         else if (overlay.playlistOpen()) overlay.closePlaylist();
@@ -1778,6 +1822,7 @@ int main(int argc, char** argv) {
                     case keys::SubtitleCycle:   player.cycleSubtitle(); break;
                     case keys::OpenFile:        showOpenDialog(window); break;
                     case keys::OpenUrl:         openUrlDialog(); break;
+                    case keys::Network:         overlay.openNetworkDialog(); dlna.discover(); break;
                     case keys::Quit:            running = false; break;
                     case keys::Screenshot:      takeScreenshot(); break;
                     case keys::SubtitlesPanel:  overlay.togglePanel(Overlay::PanelTab::Subtitles); break;
@@ -1815,6 +1860,18 @@ int main(int argc, char** argv) {
         const Uint64 tAfterEvents = SDL_GetTicksNS();
 
         if (!running) break;
+
+        // ---- a shared folder being connected: the open dialog in it, once it is there
+        if (!pendingShare.empty()) {
+            std::error_code ec;
+            if (std::filesystem::is_directory(utf8Path(pendingShare), ec)) {
+                macBringToFront(window);
+                showOpenDialog(window, false, pendingShare.c_str());
+                pendingShare.clear();
+            } else if (SDL_GetTicks() - pendingShareSince > 120000) {
+                pendingShare.clear();  // (not connected: cancelled, or a wrong name)
+            }
+        }
 
         // ---- a web page's video found by yt-dlp: play it
         if (pageJob) {
@@ -2551,6 +2608,18 @@ int main(int argc, char** argv) {
         }
         if (act.openFile)          showOpenDialog(window);
         if (act.openUrlDialog)     openUrlDialog();
+        if (act.openNetwork)       { overlay.openNetworkDialog(); dlna.discover(); }
+        if (act.netSearch)         dlna.discover();
+        if (!act.netServer.empty()) {
+            for (const DlnaServer& s : dlna.servers())
+                if (s.id == act.netServer) dlna.browse(s, act.netObject);
+        }
+        if (!act.netOpen.empty()) {
+            player.load(act.netOpen[0]);
+            for (size_t i = 1; i < act.netOpen.size(); ++i) player.append(act.netOpen[i]);
+            holdWhileCasting();
+        }
+        if (!act.smbConnect.empty()) connectShare(act.smbConnect);
         if (!act.openUrl.empty())  openUrl(act.openUrl);
         if (!act.openPath.empty()) { player.load(act.openPath.c_str()); holdWhileCasting(); folderNext = true; }
         if (act.nextPlayNow) {

@@ -33,6 +33,7 @@ const std::array<Entry, Count> kEntries = {{
     {"frame-back",       "One frame back",              {SDLK_COMMA}},
     {"open-file",        "Open File...",                {SDLK_O, true}},
     {"open-url",         "Open URL...",                 {SDLK_U, true}},
+    {"network",          "Network...",                  {SDLK_K, true}},
     {"screenshot",       "Take Screenshot",             {SDLK_S, true, true}},
     {"pip",              "Picture in Picture",          {SDLK_P, true, true}},
     {"quit",             "Quit",                        {SDLK_Q, true}},

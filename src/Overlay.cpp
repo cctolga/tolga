@@ -623,6 +623,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     if (m_aboutOpen && !wantPin && !m_licenseOpen) drawAbout(airplay, out);
     if (m_nextSecs >= 0 && !st.idle && !wantPin) drawNextUp(out);
     if (m_urlOpen && !wantPin) drawUrlDialog(out);
+    if (m_netOpen && !wantPin) drawNetworkDialog(out);
     drawToast();
     return out;
 }
@@ -1224,11 +1225,14 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     // "Open File…" and "Open URL…", side by side
     const char* label = T("Open File...");
     const char* urlLabel = T("Open URL...");
+    const char* netLabel = T("Network...");
     ImVec2 ls = ImGui::CalcTextSize(label);
     const ImVec2 us = ImGui::CalcTextSize(urlLabel);
+    const ImVec2 ns = ImGui::CalcTextSize(netLabel);
     ImVec2 bsize{ls.x + 40, 36};
     const ImVec2 usize{us.x + 40, 36};
-    const float pair = bsize.x + 10 + usize.x;
+    const ImVec2 nsize{ns.x + 40, 36};
+    const float pair = bsize.x + 10 + usize.x + 10 + nsize.x;
     ImVec2 bpos{c.x - pair * 0.5f, c.y + 22};
     ImDrawList* dl = ImGui::GetWindowDrawList();
     auto pill = [&](const char* id, const char* text, ImVec2 pos, ImVec2 sz, ImVec2 tsz) {
@@ -1242,6 +1246,7 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     };
     if (pill("##open", label, bpos, bsize, ls)) out.openFile = true;
     if (pill("##openurl", urlLabel, {bpos.x + bsize.x + 10, bpos.y}, usize, us)) out.openUrlDialog = true;
+    if (pill("##network", netLabel, {bpos.x + bsize.x + 10 + usize.x + 10, bpos.y}, nsize, ns)) out.openNetwork = true;
 
     // the last playlist: "Continue: <the video it was at>   3 / 10"
     float listTop = bpos.y + bsize.y;
@@ -3483,6 +3488,199 @@ void Overlay::drawUrlDialog(OverlayActions& out) {
     ImGui::EndDisabled();
     ImGui::PopStyleColor(4);
     ImGui::PopStyleVar();
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
+}
+
+// Network: the media servers on the home network (DLNA) and their folders, and a shared folder
+// (SMB) to connect to through the system
+void Overlay::drawNetworkDialog(OverlayActions& out) {
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0, 0, 0, 0.45f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::Begin("##net_dim", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    const bool clickedOutside = ImGui::IsWindowHovered() && ImGui::IsMouseClicked(0);
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    const ImVec2 dlg{std::min(600.0f, size.x - 40.0f), std::min(500.0f, size.y - 60.0f)};
+    const ImVec2 d0{(size.x - dlg.x) * 0.5f, (size.y - dlg.y) * 0.5f};
+    ImGui::SetNextWindowPos(d0);
+    ImGui::SetNextWindowSize(dlg);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.10f, 0.10f, 0.12f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, TV(1, 1, 1, 0.10f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {22, 20});
+    ImGui::Begin("##net", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    m_hoveringPanel = true;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float inner = dlg.x - 44;
+    const ImU32 white = TC(255, 255, 255, 235), dim = TC(255, 255, 255, 120);
+    const float rowH = 36.0f;
+
+    // a list row: an icon (folder, play, or a server), the name, something dim on the right
+    auto row = [&](const char* id, int icon, const std::string& name, const std::string& right) {
+        const ImVec2 a = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x;
+        const bool clicked = ImGui::InvisibleButton(id, {w, rowH});
+        const bool hov = ImGui::IsItemHovered();
+        ImDrawList* d = ImGui::GetWindowDrawList();
+        if (hov) {
+            d->AddRectFilled(a, {a.x + w, a.y + rowH}, TC(255, 255, 255, 16), 8.0f);
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+        const ImVec2 c{a.x + 18, a.y + rowH * 0.5f};
+        if (icon == 0) {  // folder
+            d->AddRectFilled({c.x - 8, c.y - 5}, {c.x + 8, c.y + 6}, TC(92, 225, 214, 200), 2.0f);
+            d->AddRectFilled({c.x - 8, c.y - 7}, {c.x - 1, c.y - 4}, TC(92, 225, 214, 200), 1.5f);
+        } else if (icon == 1) {  // something to play
+            d->AddTriangleFilled({c.x - 4, c.y - 6}, {c.x - 4, c.y + 6}, {c.x + 6, c.y}, white);
+        } else {  // a server
+            d->AddRect({c.x - 8, c.y - 7}, {c.x + 8, c.y + 7}, white, 2.5f, 0, 1.5f);
+            d->AddLine({c.x - 5, c.y - 2}, {c.x + 5, c.y - 2}, white, 1.4f);
+            d->AddLine({c.x - 5, c.y + 3}, {c.x + 5, c.y + 3}, white, 1.4f);
+        }
+        const float ty = a.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
+        const ImVec2 rs = ImGui::CalcTextSize(right.c_str());
+        d->PushClipRect({a.x + 36, a.y}, {a.x + w - rs.x - 20, a.y + rowH}, true);
+        d->AddText({a.x + 36, ty}, white, name.c_str());
+        d->PopClipRect();
+        if (!right.empty()) d->AddText({a.x + w - rs.x - 10, ty}, dim, right.c_str());
+        return clicked;
+    };
+
+    // ---- header: title (or back + the folder's name), close on the right
+    const ImVec2 h0 = ImGui::GetCursorScreenPos();
+    float titleX = h0.x;
+    if (!m_netServer.empty()) {
+        ImGui::SetCursorScreenPos(h0);
+        if (ImGui::InvisibleButton("##netback", {28, 28})) {
+            if (!m_netPath.empty()) m_netPath.pop_back();
+            if (m_netPath.empty()) m_netServer.clear();
+            else { out.netServer = m_netServer; out.netObject = m_netPath.back().first; }
+        }
+        const bool hov = ImGui::IsItemHovered();
+        dl->AddRectFilled(h0, {h0.x + 28, h0.y + 28}, TC(255, 255, 255, hov ? 34 : 18), 14.0f);
+        dl->AddLine({h0.x + 16, h0.y + 8}, {h0.x + 10, h0.y + 14}, white, 1.8f);
+        dl->AddLine({h0.x + 10, h0.y + 14}, {h0.x + 16, h0.y + 20}, white, 1.8f);
+        titleX += 40;
+    }
+    const std::string title = m_netServer.empty() || m_netPath.empty() ? std::string(T("Network")) : m_netPath.back().second;
+    dl->PushClipRect({titleX, h0.y}, {h0.x + inner - 40, h0.y + 30}, true);
+    dl->AddText(ImGui::GetFont(), 19.0f, {titleX, h0.y + 3}, TC(255, 255, 255, 245), title.c_str());
+    dl->PopClipRect();
+    ImGui::SetCursorScreenPos({h0.x + inner - 28, h0.y});
+    if (ImGui::InvisibleButton("##netclose", {28, 28}) || ImGui::IsKeyPressed(ImGuiKey_Escape) || clickedOutside) m_netOpen = false;
+    {
+        const bool hov = ImGui::IsItemHovered();
+        const ImVec2 c{h0.x + inner - 14, h0.y + 14};
+        dl->AddRectFilled({c.x - 14, c.y - 14}, {c.x + 14, c.y + 14}, TC(255, 255, 255, hov ? 34 : 18), 14.0f);
+        dl->AddLine({c.x - 5, c.y - 5}, {c.x + 5, c.y + 5}, white, 1.6f);
+        dl->AddLine({c.x + 5, c.y - 5}, {c.x - 5, c.y + 5}, white, 1.6f);
+    }
+    ImGui::SetCursorScreenPos({h0.x, h0.y + 44});
+
+    if (m_netServer.empty()) {
+        // ---- the media servers found
+        label(T("Media Servers (DLNA)"));
+        ImGui::Dummy({0, 4});
+        // (as tall as the servers need, at most what the dialog has room for)
+        const float listH = m_net.servers.empty() ? 76.0f
+                                                  : std::min(std::max(80.0f, dlg.y - 44 - 40 - 170), 12.0f + rowH * float(m_net.servers.size()));
+        ImGui::BeginChild("##servers", {inner, listH}, ImGuiChildFlags_None);
+        if (m_net.servers.empty()) {
+            ImGui::Dummy({0, 8});
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner - 10);
+            ImGui::TextDisabled("%s", m_net.searching ? T("Looking for media servers on this network...")
+                                                      : T("No media servers found. Plex, Jellyfin, Emby, Kodi and most NAS boxes can share videos this way; turn on DLNA in their settings."));
+            ImGui::PopTextWrapPos();
+        }
+        for (size_t i = 0; i < m_net.servers.size(); ++i) {
+            ImGui::PushID(int(i));
+            if (row("##srv", 2, m_net.servers[i].name, "")) {
+                m_netServer = m_net.servers[i].id;
+                m_netPath = {{"0", m_net.servers[i].name}};
+                out.netServer = m_netServer;
+                out.netObject = "0";
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        ImGui::Dummy({0, 4});
+        ImGui::BeginDisabled(m_net.searching);
+        if (pillButton(m_net.searching ? T("Searching...") : T("Search Again"), ImGui::GetCursorScreenPos(), 30.0f)) out.netSearch = true;
+        ImGui::EndDisabled();
+        ImGui::Dummy({0, 40});
+
+        // ---- a shared folder, connected by the system (it asks for the name and password)
+        label(T("Shared Folder (SMB)"));
+        ImGui::Dummy({0, 4});
+        const float btnW = 100.0f;
+        const bool enter = textField("##smb", m_smbBuf, sizeof m_smbBuf, inner - btnW - 10, 0, "smb://nas/Movies");
+        ImGui::SameLine(0, 10);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 8});
+        ImGui::PushStyleColor(ImGuiCol_Button, TV(0.07f, 0.62f, 0.60f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, TV(0.11f, 0.70f, 0.67f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, TV(0.05f, 0.52f, 0.51f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+        const bool connect = ImGui::Button(T("Connect"), {btnW, 0});
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(2);
+        if ((connect || enter) && m_smbBuf[0]) {
+            out.smbConnect = m_smbBuf;
+            m_netOpen = false;
+        }
+        ImGui::Dummy({0, 4});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+        ImGui::TextDisabled("%s", T("The system connects to it and asks for the name and password; then pick a video in it."));
+        ImGui::PopTextWrapPos();
+    } else {
+        // ---- a folder of the server
+        const DlnaListing& l = m_net.listing;
+        const bool here = l.serverId == m_netServer && !m_netPath.empty() && l.objectId == m_netPath.back().first;
+        ImGui::BeginChild("##entries", {inner, ImGui::GetContentRegionAvail().y}, ImGuiChildFlags_None);
+        if (!here || l.busy) {
+            ImGui::Dummy({0, 8});
+            ImGui::TextDisabled("%s", T("Loading..."));
+        } else if (!l.error.empty()) {
+            ImGui::Dummy({0, 8});
+            ImGui::TextDisabled("%s", T(l.error.c_str()));
+        } else if (l.entries.empty()) {
+            ImGui::Dummy({0, 8});
+            ImGui::TextDisabled("%s", T("This folder is empty."));
+        } else {
+            for (size_t i = 0; i < l.entries.size(); ++i) {
+                const DlnaEntry& e = l.entries[i];
+                if (!e.folder && e.kind != "video" && e.kind != "audio") continue;  // (pictures, other files)
+                std::string right;
+                if (!e.folder && !e.duration.empty()) {
+                    right = e.duration.substr(0, e.duration.find('.'));
+                    if (right.rfind("0:", 0) == 0) right.erase(0, 2);  // "0:03:45" -> "03:45"
+                }
+                ImGui::PushID(int(i));
+                if (row("##ent", e.folder ? 0 : 1, e.title, right)) {
+                    if (e.folder) {
+                        m_netPath.push_back({e.id, e.title});
+                        out.netServer = m_netServer;
+                        out.netObject = e.id;
+                    } else {
+                        // this one, then the others of its kind after it (the next episodes, an album)
+                        for (size_t j = i; j < l.entries.size(); ++j)
+                            if (!l.entries[j].folder && l.entries[j].kind == e.kind) out.netOpen.push_back(l.entries[j].url);
+                        m_netOpen = false;
+                    }
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::EndChild();
+    }
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);

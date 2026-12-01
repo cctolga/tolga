@@ -176,6 +176,7 @@ add_executable(tolga
   src/ImageCodec.cpp
   src/Updater.cpp
   src/Keymap.cpp
+  src/Dlna.cpp
   src/VideoSettings.cpp
   src/RecentFiles.cpp
   src/ResumePositions.cpp
@@ -241,7 +242,7 @@ if(WIN32)
   set_source_files_properties(${CMAKE_BINARY_DIR}/tolga.rc PROPERTIES
     OBJECT_DEPENDS "${TOLGA_RC_DIR}/tolga.ico;${TOLGA_RC_DIR}/tolga.manifest")
   target_link_options(tolga PRIVATE -static-libgcc -static-libstdc++)
-  target_link_libraries(tolga PRIVATE shlwapi dwmapi)   # AssocQueryString: who opens .mkv; dark title bar
+  target_link_libraries(tolga PRIVATE shlwapi dwmapi ws2_32)   # AssocQueryString: who opens .mkv; dark title bar
 endif()
 
 if(NOT APPLE)
