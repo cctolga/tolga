@@ -2933,6 +2933,13 @@ void Overlay::drawPlaylist(const PlayerState& st, const PlaylistView& pl, Overla
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Clear playlist (keeps the playing video)"));
 
     ImGui::End();
+
+    // A click on the video (right of the playlist, not on the control bar or the side panel)
+    // closes it, as it does the side panel.
+    const ImVec2 mp = ImGui::GetIO().MousePos;
+    if (m_playlistOpen && ImGui::IsMouseClicked(0) && !hovered && !m_hoveringPanel && mp.x > x + w &&
+        mp.x < size.x - m_panelVisibleW && mp.y > topInset())
+        m_playlistOpen = false;
 }
 
 void Overlay::openAccountForm(const OnlineView& online) {

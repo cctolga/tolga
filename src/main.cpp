@@ -1443,7 +1443,6 @@ int main(int argc, char** argv) {
                     restore.until = SDL_GetTicks() + 4000;
                     noteSettingsFrom = restore.until;
                     fittedW = fittedH = 0;  // new file: fit again once its size is known
-                    SDL_SetWindowTitle(window, st.title.empty() ? "Tolga Player" : st.title.c_str());
                 }
                 // dwidth/dheight can arrive a little after FILE_LOADED. Fit once per file only:
                 // aspect / crop / rotation changes keep the window and letterbox instead.
@@ -1453,6 +1452,16 @@ int main(int argc, char** argv) {
                     else chrome::keepAspect(window, float(st.videoW) / st.videoH);
                     fittedW = st.videoW;
                     fittedH = st.videoH;
+                }
+                // the window's title: the video's (it can come a moment after the file has loaded,
+                // when it was opened from Finder), "Tolga Player" when nothing plays
+                {
+                    static std::string shownTitle = "\x01";
+                    const std::string want = st.idle || st.title.empty() ? std::string("Tolga Player") : st.title;
+                    if (want != shownTitle) {
+                        shownTitle = want;
+                        SDL_SetWindowTitle(window, want.c_str());
+                    }
                 }
                 redrawFrames = std::max(redrawFrames, 1);  // time label etc.
             } else if (e.type == g_mediaEvent) {
