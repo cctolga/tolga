@@ -949,7 +949,21 @@ int main(int argc, char** argv) {
             // (the two separate streams played here would reach it without the sound)
             const auto page = g_castUrlFor.find(st.path);
             const std::string media = page != g_castUrlFor.end() ? page->second : st.path;
-            if (!airplay->canCast(media, tracks, reason)) {
+            // (the answer worked out on a thread when the file opened, when it is there; asking
+            // again here would hold the window while a file on a network share is read)
+            bool castable = true;
+            bool known = false;
+            if (media == st.path) {
+                std::lock_guard<std::mutex> lock(castCheck->m);
+                if (castCheck->done && castCheck->key == castCheckKey) {
+                    known = true;
+                    castable = castCheck->reason.empty();
+                    reason = castCheck->reason;
+                }
+            }
+            const bool local = media.find("://") == std::string::npos;
+            if (!known && !local) castable = airplay->canCast(media, tracks, reason);  // (a link: answered at once)
+            if (!castable) {
                 reason = T(reason.c_str());  // the module's English, translated when known
                 if (castStatus.active() || castStatus.phase == CastStatus::Phase::Ended) {
                     // another video was picked while casting and the TV can't play it: end the
@@ -1063,6 +1077,8 @@ int main(int argc, char** argv) {
     std::string nextCancelledFor;
     int nextShown = -1;  // the seconds the card shows (-1: no card)
     int idleDrops = 0;   // files dropped (or opened from Finder) while nothing was playing
+    struct FolderJob { std::mutex m; std::string path; std::vector<std::string> files; bool done = false; };
+    std::shared_ptr<FolderJob> folderJob;  // the folder's next files being listed
 
     // tolga a.mp4 b.mp4 ...: the first plays, the others go into the playlist
     // the last playlist: offered on the idle screen (not when a file was opened with Tolga)
@@ -1683,8 +1699,19 @@ int main(int argc, char** argv) {
                 }
                 if (fileLoaded) {
                     // the next episodes from its folder (a video opened on its own)
-                    if (folderNext && overlay.nextEpisodes() && st.playlist.size() <= 1)
-                        for (const std::string& f : laterInFolder(st.path)) player.append(f);
+                    // (listed on a thread: a folder shared over the network takes seconds to list)
+                    if (folderNext && overlay.nextEpisodes() && st.playlist.size() <= 1) {
+                        auto job = std::make_shared<FolderJob>();
+                        job->path = st.path;
+                        folderJob = job;
+                        std::thread([job] {
+                            std::vector<std::string> found = laterInFolder(job->path);
+                            std::lock_guard<std::mutex> lock(job->m);
+                            job->files = std::move(found);
+                            job->done = true;
+                            pushWake();
+                        }).detach();
+                    }
                     folderNext = false;
                     idleDrops = 0;
                     if (!nextCancelledFor.empty()) player.setStopAtEnd(false);
@@ -1928,6 +1955,23 @@ int main(int argc, char** argv) {
         const Uint64 tAfterEvents = SDL_GetTicksNS();
 
         if (!running) break;
+
+        // ---- the folder's next files, once listed: into the playlist (if that video still plays)
+        if (folderJob) {
+            std::vector<std::string> files;
+            bool done = false;
+            {
+                std::lock_guard<std::mutex> lock(folderJob->m);
+                done = folderJob->done;
+                if (done) files = std::move(folderJob->files);
+            }
+            if (done) {
+                const PlayerState& pst = player.state();
+                if (!pst.idle && pst.path == folderJob->path && pst.playlist.size() <= 1)
+                    for (const std::string& f : files) player.append(f);
+                folderJob.reset();
+            }
+        }
 
         // ---- a shared folder being connected: the open dialog in it, once it is there
         if (!pendingShare.empty()) {
