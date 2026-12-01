@@ -1415,7 +1415,17 @@ int main(int argc, char** argv) {
         }
         const std::string ytdlp = findYtDlp();
         if (ytdlp.empty()) {
-            overlay.showToast(T("Videos on web pages like YouTube need yt-dlp. Install it (for example: brew install yt-dlp) and try again."));
+            // how to install it on this system (the Linux distributions' own packages are often
+            // too old for YouTube: the latest one, from yt-dlp itself)
+#if defined(__APPLE__)
+            const char* command = "brew install yt-dlp";
+#elif defined(_WIN32)
+            const char* command = "winget install yt-dlp";
+#else
+            const char* command = "sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod a+rx /usr/local/bin/yt-dlp";
+#endif
+            overlay.showYtDlpNeeded(url, command);
+            redrawFrames = std::max(redrawFrames, 2);
             return;
         }
         overlay.showToast(T("Looking up the video..."));

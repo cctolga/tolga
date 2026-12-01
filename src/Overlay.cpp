@@ -3427,6 +3427,7 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
 
 void Overlay::openUrlDialog(const std::string& prefill) {
     std::snprintf(m_urlBuf, sizeof m_urlBuf, "%s", prefill.c_str());
+    m_ytdlpCommand.clear();
     m_urlOpen = true;
     m_urlFirst = true;
     poke();
@@ -3445,7 +3446,8 @@ void Overlay::drawUrlDialog(OverlayActions& out) {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    const ImVec2 dlg{std::min(520.0f, size.x - 40.0f), 196};
+    const bool install = !m_ytdlpCommand.empty();
+    const ImVec2 dlg{std::min(560.0f, size.x - 40.0f), install ? 330.0f : 196.0f};
     ImGui::SetNextWindowPos({(size.x - dlg.x) * 0.5f, (size.y - dlg.y) * 0.5f});
     ImGui::SetNextWindowSize(dlg);
     ImGui::SetNextWindowFocus();
@@ -3466,6 +3468,29 @@ void Overlay::drawUrlDialog(OverlayActions& out) {
     m_urlFirst = false;
     const bool enter = textField("##urlfield", m_urlBuf, sizeof m_urlBuf, dlg.x - 44, ImGuiInputTextFlags_AutoSelectAll,
                                  "https://");
+    if (install) {
+        // yt-dlp is missing: how to install it here, with a button that copies the command
+        ImGui::Dummy({0, 10});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + dlg.x - 44);
+        ImGui::TextColored({1.0f, 0.78f, 0.45f, 1.0f}, "%s",
+                           T("Videos on web pages like YouTube need yt-dlp. Install it with this command in a terminal, then press Open again:"));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy({0, 4});
+        const float copyW = 90.0f;
+        const ImVec2 c0 = ImGui::GetCursorScreenPos();
+        const ImVec2 c1{c0.x + dlg.x - 44 - copyW - 8, c0.y + 34};
+        dl->AddRectFilled(c0, c1, TC(255, 255, 255, 14), 7.0f);
+        dl->PushClipRect({c0.x + 8, c0.y}, {c1.x - 8, c1.y}, true);
+        dl->AddText({c0.x + 10, c0.y + (34 - ImGui::GetFontSize()) * 0.5f}, TC(255, 255, 255, 230), m_ytdlpCommand.c_str());
+        dl->PopClipRect();
+        const bool copied = SDL_GetTicks() - m_copiedAt < 2000 && m_copiedAt != 0;
+        if (pillButton(copied ? T("Copied") : T("Copy"), {c1.x + 8, c0.y}, 34.0f)) {
+            SDL_SetClipboardText(m_ytdlpCommand.c_str());
+            m_copiedAt = SDL_GetTicks();
+        }
+        ImGui::SetCursorScreenPos({c0.x, c1.y});
+        ImGui::Dummy({0, 0});
+    }
     ImGui::Dummy({0, 10});
     const ImVec2 bsz{100, 30};
     ImGui::SetCursorPosX(dlg.x - 22 - bsz.x * 2 - 10);

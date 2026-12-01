@@ -296,6 +296,13 @@ public:
     // Open URL (Cmd/Ctrl+U): a field for a web address, `prefill` from the clipboard when it is one
     void openUrlDialog(const std::string& prefill);
     bool urlDialogOpen() const { return m_urlOpen; }
+    // The link needs yt-dlp, which isn't installed: the Open URL dialog stays open with how to
+    // install it (`command`, for this system) and a button that copies it
+    void showYtDlpNeeded(const std::string& url, const std::string& command) {
+        openUrlDialog(url);
+        m_urlFirst = false;
+        m_ytdlpCommand = command;
+    }
     // Network (Cmd/Ctrl+K): the media servers found, a folder of one, and a shared folder to connect to
     struct NetworkView {
         std::vector<DlnaServer> servers;
@@ -356,6 +363,8 @@ private:
     bool m_urlOpen = false, m_urlFirst = false;
     int m_captureKey = -1;
     char m_urlBuf[4096] = {};
+    std::string m_ytdlpCommand;  // shown in the Open URL dialog ("" = nothing to install)
+    uint64_t m_copiedAt = 0;
 
     SDL_Window* m_window = nullptr;
     bool  m_barsShown = false;  // the playing bars were drawn moving (barsTick)
