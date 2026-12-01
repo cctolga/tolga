@@ -70,6 +70,19 @@ bool MpvPlayer::init(std::function<void()> wakeup) {
 
     // Subtitles: pick up "Movie.tr.srt", "Movie.srt" etc. from the video's folder,
     // prefer Turkish then English, and give them a clean, readable look.
+#ifdef __linux__
+    // https (links, YouTube): our ffmpeg's OpenSSL looks for the certificates where it was
+    // built; each distribution keeps them somewhere else ("certificate verify failed" otherwise)
+    {
+        const char* bundle = std::getenv("SSL_CERT_FILE");
+        if (!bundle)
+            for (const char* p : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+                                  "/etc/ssl/ca-bundle.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+                                  "/etc/ssl/cert.pem"})
+                if (FILE* f = std::fopen(p, "rb")) { std::fclose(f); bundle = p; break; }
+        if (bundle) mpv_set_option_string(m_mpv, "tls-ca-file", bundle);
+    }
+#endif
     mpv_set_option_string(m_mpv, "sub-auto", "fuzzy");
     mpv_set_option_string(m_mpv, "slang", "tr,tur,en,eng");
     // UTF-8 files are always read as UTF-8; anything else is assumed to be Turkish

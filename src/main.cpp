@@ -1403,9 +1403,13 @@ int main(int argc, char** argv) {
             // H.264 up to 1080p first (decoded by the graphics chip everywhere, and the Apple TV
             // takes it as it is), then whatever is best
             // -j: everything about it as JSON (the chosen streams, and the page's HLS manifest)
-            const bool ok = proc.start({ytdlp, "--no-playlist", "--no-warnings", "-f",
+            // --encoding utf-8: on Windows its output would otherwise be in the system's code page,
+            // which isn't valid JSON text for anything outside it (Turkish titles...)
+            const std::string errFile = utf8String(std::filesystem::temp_directory_path() / "tolga-yt-dlp.log");
+            const bool ok = proc.start({ytdlp, "--no-playlist", "--no-warnings", "--encoding", "utf-8", "-f",
                                         "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
-                                        "-j", url});
+                                        "-j", url},
+                                       errFile);
             std::string out;
             if (ok) {
                 char buf[16384];
@@ -1446,7 +1450,14 @@ int main(int argc, char** argv) {
                 job->audio = audio;
                 job->manifest = manifest;
             } else {
-                job->error = "failed";
+                // yt-dlp's own reason, its last line ("ERROR: ... Sign in to confirm ...")
+                std::ifstream ef(utf8Path(errFile));
+                std::string line, last;
+                while (std::getline(ef, line))
+                    if (!line.empty() && line != "\r") last = line;
+                if (!last.empty() && last.back() == '\r') last.pop_back();
+                job->error = !ok ? "yt-dlp couldn't be started" : last.empty() ? "no answer" : last;
+                std::fprintf(stderr, "[yt-dlp] failed (exit %d): %s\n", code, job->error.c_str());
             }
             job->done = true;
             wake();
@@ -1886,7 +1897,7 @@ int main(int argc, char** argv) {
                     player.loadStreams(pageJob->video, pageJob->audio, pageJob->title);
                     holdWhileCasting();
                 } else {
-                    overlay.showToast(T("Couldn't find a video on that page."));
+                    overlay.showToast(std::string(T("Couldn't find a video on that page.")) + "\n" + pageJob->error);
                 }
                 redrawFrames = std::max(redrawFrames, 1);
             }
