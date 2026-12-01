@@ -329,6 +329,8 @@ std::string settingFile(const char* name) {
 std::string themeFile() { return settingFile("theme.txt"); }
 std::string qualityFile() { return settingFile("video-quality.txt"); }
 std::string musicViewFile() { return settingFile("music-view.txt"); }
+std::string nextEpisodeFile() { return settingFile("next-episode.txt"); }
+std::string subStyleFile() { return settingFile("subtitle-style.txt"); }
 
 }  // namespace
 
@@ -343,6 +345,34 @@ void Overlay::loadTheme() {
     std::ifstream mv(utf8Path(musicViewFile()));
     if (mv >> word)
         m_musicView = word == "glow" || word == "visualizer" ? MusicView::Glow : MusicView::Cover;
+    std::ifstream ne(utf8Path(nextEpisodeFile()));
+    if (ne >> word) m_nextEpisodes = word != "off";
+    std::ifstream ss(utf8Path(subStyleFile()));  // "size color box pos"
+    SubStyle s;
+    if (ss >> s.size >> s.color >> s.box >> s.pos) {
+        m_subStyle.size = std::clamp(s.size, 0, 3);
+        m_subStyle.color = std::clamp(s.color, 0, 1);
+        m_subStyle.box = std::clamp(s.box, 0, 1);
+        m_subStyle.pos = std::clamp(s.pos, 0, 1);
+    }
+}
+
+void Overlay::saveSubStyle() {
+    std::ofstream out(utf8Path(subStyleFile()), std::ios::trunc);
+    out << m_subStyle.size << ' ' << m_subStyle.color << ' ' << m_subStyle.box << ' ' << m_subStyle.pos << '\n';
+}
+
+double Overlay::subScale(int size) {
+    static const double k[] = {0.8, 1.0, 1.25, 1.5};
+    return k[std::clamp(size, 0, 3)];
+}
+const char* Overlay::subColor(int color) { return color == 1 ? "#FFE45C" : "#FFFFFF"; }
+int Overlay::subMarginY(int pos) { return pos == 1 ? 110 : 36; }
+
+void Overlay::setNextEpisodes(bool on) {
+    m_nextEpisodes = on;
+    std::ofstream out(utf8Path(nextEpisodeFile()), std::ios::trunc);
+    out << (on ? "on" : "off") << '\n';
 }
 
 void Overlay::setMusicView(MusicView v) {
@@ -542,6 +572,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     else         m_pinOpen = false;
     if (m_licenseOpen && !wantPin) drawLicenseDialog(airplay, out);
     if (m_aboutOpen && !wantPin && !m_licenseOpen) drawAbout(airplay, out);
+    if (m_nextSecs >= 0 && !st.idle && !wantPin) drawNextUp(out);
     drawToast();
     return out;
 }
@@ -3139,6 +3170,22 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
     }
     ImGui::Dummy({0, 18});
 
+    // ---- the next episode: the ones after it in its folder, and the card at the end
+    sectionHeader(nullptr, T("Next Episode"), inner, nullptr);
+    {
+        const std::vector<std::string> labels{T("Play the next ones from the folder"), T("Only what I open")};
+        const int selected = m_nextEpisodes ? 0 : 1;
+        int picked = -1;
+        if (choiceList("##nextepisode", labels, selected, inner, picked) && picked != selected) setNextEpisodes(picked == 0);
+        ImGui::Dummy({0, 6});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+        ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                           T("A video opened on its own brings the ones after it in its folder into the playlist. "
+                             "In its last 10 seconds you can start the next one or stay."));
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::Dummy({0, 18});
+
     // ---- default player: where double-clicking a video goes
     if (m_defaultAvailable) {
         sectionHeader(nullptr, T("Default Player"), inner, nullptr);
@@ -3232,6 +3279,53 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
         ImGui::Dummy({inner, 0});
         ImGui::Dummy({0, 24});
     }
+}
+
+// The next episode, in the last seconds of a video: a card at the bottom right, above the controls
+void Overlay::drawNextUp(OverlayActions& out) {
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    const float w = std::min(330.0f, size.x - m_panelVisibleW - m_leftVisibleW - 44.0f);
+    if (w < 210.0f) return;
+    const float h = 116.0f;
+    const ImVec2 p0{size.x - m_panelVisibleW - w - 22.0f, size.y - kPanelH - kPanelBottom - h - 14.0f};
+    const ImVec2 p1{p0.x + w, p0.y + h};
+    ImGui::SetNextWindowPos(p0);
+    ImGui::SetNextWindowSize({w, h});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.07f, 0.07f, 0.09f, g_light ? 0.92f : 0.86f));
+    ImGui::Begin("##nextup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                 ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRect(p0, p1, TC(255, 255, 255, 26), 14.0f);
+    ImFont* font = ImGui::GetFont();
+    const std::string head = TF("Next episode in {} s", {std::to_string(m_nextSecs)});
+    dl->AddText(font, 13.0f, {p0.x + 16, p0.y + 13}, TC(255, 255, 255, 150), head.c_str());
+    // its name, cut to the card's width
+    const float maxW = w - 32.0f;
+    std::string name = m_nextName;
+    auto width = [&](const std::string& s) { return font->CalcTextSizeA(16.0f, FLT_MAX, 0.0f, s.c_str()).x; };
+    if (width(name) > maxW) {
+        while (!name.empty() && width(name + "...") > maxW) {
+            size_t n = name.size();  // one whole UTF-8 character off the end
+            do { --n; } while (n > 0 && (static_cast<unsigned char>(name[n]) & 0xC0) == 0x80);
+            name.resize(n);
+        }
+        name += "...";
+    }
+    dl->AddText(font, 16.0f, {p0.x + 16, p0.y + 33}, TC(255, 255, 255, 240), name.c_str());
+    // the seconds left as a thin line that runs out
+    const float frac = std::clamp(float(m_nextSecs) / 10.0f, 0.0f, 1.0f);
+    dl->AddRectFilled({p0.x + 16, p0.y + 60}, {p1.x - 16, p0.y + 62}, TC(255, 255, 255, 30), 1.0f);
+    dl->AddRectFilled({p0.x + 16, p0.y + 60}, {p0.x + 16 + (w - 32) * frac, p0.y + 62}, TC(46, 204, 194, 230), 1.0f);
+    if (pillButton(T("Play Now"), {p0.x + 16, p1.y - 44}, 32.0f)) out.nextPlayNow = true;
+    const float playW = ImGui::CalcTextSize(T("Play Now")).x + 40.0f;
+    if (pillButton(T("Cancel"), {p0.x + 16 + playW + 10, p1.y - 44}, 32.0f)) out.nextCancel = true;
+    if (ImGui::IsWindowHovered()) m_hoveringPanel = true;
+    ImGui::End();
 }
 
 void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, const OnlineView& online,
@@ -3415,6 +3509,42 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
             double d = 0;
             if (delayCard("subs", st.subDelay, inner, d)) { out.setSubDelay = true; out.subDelay = d; }
         });
+        ImGui::Dummy({0, 14});
+        // ---- how they look: size, color, outline or a box, how high
+        {
+            static const char* const sizes[] = {"80%", "100%", "125%", "150%"};
+            static const char* const colors[] = {"White", "Yellow"};
+            static const char* const backs[] = {"Outline", "Box"};
+            static const char* const places[] = {"Bottom", "Higher"};
+            struct Row { const char* title; const char* const* labels; int count; int* value; };
+            Row rows[] = {{"Size", sizes, 4, &m_subStyle.size}, {"Color", colors, 2, &m_subStyle.color},
+                          {"Background", backs, 2, &m_subStyle.box}, {"Position", places, 2, &m_subStyle.pos}};
+            const float rowH = 70.0f;
+            const float h = 44.0f + rowH * 4;
+            const ImVec2 p = card(inner, h);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 18, p.y + 15}, TC(255, 255, 255, 240), T("Style"));
+            for (int i = 0; i < 4; ++i) {
+                const float y = p.y + 46 + rowH * i;
+                dl->AddText({p.x + 18, y}, TC(255, 255, 255, 150), T(rows[i].title));
+                const int c = segmented(rows[i].title, rows[i].labels, rows[i].count, *rows[i].value, {p.x + 18, y + 24},
+                                        inner - 36);
+                if (c >= 0 && c != *rows[i].value) {
+                    *rows[i].value = c;
+                    saveSubStyle();
+                    out.setSubStyle = true;
+                }
+            }
+            ImGui::SetCursorScreenPos({p.x, p.y + h});
+            ImGui::Dummy({inner, 0});
+            if (casting) {
+                ImGui::Dummy({0, 6});
+                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+                ImGui::TextDisabled("%s", TF("{} shows subtitles in the style set in its Settings > Accessibility > Subtitles and Captioning.",
+                                             {tvName}).c_str());
+                ImGui::PopTextWrapPos();
+            }
+        }
         if (castHls) {
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
             ImGui::TextDisabled("%s", TF("Changes reach {} after a short pause.", {tvName}).c_str());

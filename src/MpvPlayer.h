@@ -114,6 +114,8 @@ public:
     void sortPlaylistByName();
     void setShuffle(bool on);
     void setRepeat(bool file, bool playlist);
+    // stay on this video at its end instead of going on to the next one (until another loads)
+    void setStopAtEnd(bool stop);
     bool playNext();                            // false if this was the last one
     void seekChapter(int index);
     void setPause(bool paused);
@@ -158,6 +160,9 @@ public:
     void cycleSubtitle();
     // Vertical subtitle position, 0 = top, 100 = bottom (mpv's sub-pos).
     void setSubPos(int pos);
+    // How text subtitles look: size (1 = mpv's), text color ("#FFFFFF"), a dark box behind the
+    // lines instead of the outline, and the distance from the bottom (scaled pixels)
+    void setSubStyle(double scale, const std::string& color, bool box, int marginY);
 
     // Drains the mpv event queue. Returns false when mpv wants to quit.
     // `fileLoaded` is set to true when a new file finished loading.

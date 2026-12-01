@@ -218,6 +218,79 @@ bool musicCoverPending(const PlayerState& st) {
     return !(g_musicCover.askedFor == st.path && g_musicCover.answered);
 }
 
+// ---- the next episodes: the other videos (or songs) of a folder, in name order
+// "Show 2" before "Show 10": runs of digits are compared as numbers, letters without case
+static bool naturalLess(const std::string& a, const std::string& b) {
+    size_t i = 0, j = 0;
+    auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    while (i < a.size() && j < b.size()) {
+        if (digit(a[i]) && digit(b[j])) {
+            size_t ie = i, je = j;
+            while (ie < a.size() && digit(a[ie])) ++ie;
+            while (je < b.size() && digit(b[je])) ++je;
+            size_t is = i, js = j;  // (leading zeros don't count: 02 = 2)
+            while (is + 1 < ie && a[is] == '0') ++is;
+            while (js + 1 < je && b[js] == '0') ++js;
+            if (ie - is != je - js) return ie - is < je - js;
+            if (const int c = a.compare(is, ie - is, b, js, je - js)) return c < 0;
+            i = ie;
+            j = je;
+        } else {
+            const int ca = std::tolower(static_cast<unsigned char>(a[i]));
+            const int cb = std::tolower(static_cast<unsigned char>(b[j]));
+            if (ca != cb) return ca < cb;
+            ++i;
+            ++j;
+        }
+    }
+    return a.size() - i < b.size() - j;
+}
+
+// 1 = a video, 2 = a sound file, 0 = something else (by the name's extension)
+static int mediaKind(const std::string& path) {
+    const size_t dot = path.find_last_of('.');
+    const size_t slash = path.find_last_of("/\\");
+    if (dot == std::string::npos || (slash != std::string::npos && slash > dot)) return 0;
+    std::string ext = path.substr(dot + 1);
+    for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+    static const char* const videos[] = {"mkv", "mp4", "m4v", "avi", "mov", "wmv", "webm", "flv", "ts", "m2ts",
+                                         "mts", "mpg", "mpeg", "vob", "ogv", "3gp", "rmvb", "divx", "asf"};
+    static const char* const sounds[] = {"mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma", "aiff", "aif",
+                                         "ape", "wv", "mka", "alac"};
+    for (const char* v : videos) if (ext == v) return 1;
+    for (const char* v : sounds) if (ext == v) return 2;
+    return 0;
+}
+
+// The files of the same kind that come after this one in its folder (name order)
+static std::vector<std::string> laterInFolder(const std::string& path) {
+    std::vector<std::string> out;
+    const int kind = mediaKind(path);
+    if (kind == 0 || path.find("://") != std::string::npos) return out;
+    const std::filesystem::path me = utf8Path(path);
+    std::vector<std::pair<std::string, std::string>> files;  // name, path
+    std::error_code ec;
+    for (auto it = std::filesystem::directory_iterator(me.parent_path(), ec);
+         !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        std::error_code fe;
+        if (!it->is_regular_file(fe)) continue;
+        const std::string name = utf8String(it->path().filename());
+        if (name.empty() || name[0] == '.') continue;  // (hidden, and the Mac's "._" files on other disks)
+        if (mediaKind(name) != kind) continue;
+        files.emplace_back(name, utf8String(it->path()));
+        if (files.size() >= 3000) break;
+    }
+    std::sort(files.begin(), files.end(), [](const auto& x, const auto& y) { return naturalLess(x.first, y.first); });
+    const std::string myName = utf8String(me.filename());
+    bool after = false;
+    for (const auto& f : files) {
+        if (after) out.push_back(f.second);
+        else if (f.first == myName) after = true;
+        if (out.size() >= 300) break;
+    }
+    return out;
+}
+
 // no moving picture: only sound (perhaps with a cover picture)
 bool isSoundFile(const PlayerState& st) {
     for (const Track& t : st.tracks)
@@ -630,6 +703,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     trace("overlay ready");
+    auto applySubStyle = [&] {
+        const Overlay::SubStyle& s = overlay.subStyle();
+        player.setSubStyle(Overlay::subScale(s.size), Overlay::subColor(s.color), s.box != 0, Overlay::subMarginY(s.pos));
+    };
+    applySubStyle();
 
     // The window is drawn on its own thread from here on (the OpenGL context goes there):
     // this one handles the user and the system and builds the controls.
@@ -875,10 +953,19 @@ int main(int argc, char** argv) {
         if (castStatus.active() || !castTarget.empty()) player.setPause(true);
     };
 
+    // A video opened on its own: the ones after it in its folder join the playlist once it
+    // has loaded (Settings > Next Episode). Not for a playlist being opened.
+    bool folderNext = false;
+    // the next-episode card was closed for this video: it stays on its last picture at the end
+    std::string nextCancelledFor;
+    int nextShown = -1;  // the seconds the card shows (-1: no card)
+    int idleDrops = 0;   // files dropped (or opened from Finder) while nothing was playing
+
     // tolga a.mp4 b.mp4 ...: the first plays, the others go into the playlist
     // the last playlist: offered on the idle screen (not when a file was opened with Tolga)
     LastPlaylist lastPlaylist = configDir.empty() ? LastPlaylist{} : loadLastPlaylist(configDir);
     if (argc > 1) player.load(argv[1]);
+    folderNext = argc == 2;
     for (int i = 2; i < argc; ++i) player.append(argv[i]);
 
     bool running = true;
@@ -1236,6 +1323,15 @@ int main(int argc, char** argv) {
                     castAfterLoadSince = SDL_GetTicks();
                 }
                 if (fileLoaded) {
+                    // the next episodes from its folder (a video opened on its own)
+                    if (folderNext && overlay.nextEpisodes() && st.playlist.size() <= 1)
+                        for (const std::string& f : laterInFolder(st.path)) player.append(f);
+                    folderNext = false;
+                    idleDrops = 0;
+                    if (!nextCancelledFor.empty()) player.setStopAtEnd(false);
+                    nextCancelledFor.clear();
+                }
+                if (fileLoaded) {
                     trace("mpv: file loaded");
                     recent.add(st.path);
                     player.resetVideoSettings();  // aspect, crop, rotation... start fresh per file
@@ -1269,7 +1365,7 @@ int main(int argc, char** argv) {
                 char* path = static_cast<char*>(e.user.data1);
                 if (e.user.code == 1)      player.addSubtitle(path);
                 else if (e.user.code == 2) player.append(path);
-                else                       { player.load(path); holdWhileCasting(); }
+                else                       { player.load(path); holdWhileCasting(); folderNext = true; }
                 SDL_free(path);
             } else {
                 overlay.processEvent(e);
@@ -1310,8 +1406,12 @@ int main(int argc, char** argv) {
                     // dropping an .srt onto a playing video adds it as a subtitle
                     if (isSubtitleFile(e.drop.data) && !player.state().idle)
                         player.addSubtitle(e.drop.data);
-                    else
+                    else {
+                        // one video opened (from Finder, or dropped while nothing plays): its
+                        // folder's next ones follow; several dropped at once: just those
+                        if (player.state().idle && player.state().playlist.empty()) folderNext = ++idleDrops == 1;
                         player.append(e.drop.data);  // dropped videos join the playlist (and play if idle)
+                    }
                     break;
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 2 && !overlay.wantsMouse() &&
@@ -1830,6 +1930,36 @@ int main(int argc, char** argv) {
             }
         }
         castStatus = airplay->status();
+        // ---- the next episode: a card in the last 10 seconds of a video ("Play Now" / "Cancel")
+        {
+            const PlayerState& pst = player.state();
+            int secs = -1;
+            std::string nextName;
+            const bool hasNext = pst.playlistPos >= 0 &&
+                                 (pst.playlistPos + 1 < int(pst.playlist.size()) || (pst.loopPlaylist && pst.playlist.size() > 1));
+            if (!pst.idle && hasNext && !pst.loopFile && overlay.nextEpisodes() && nextCancelledFor != pst.path &&
+                !isSoundFile(pst)) {
+                const bool tv = castStatus.active() && pst.path == castPath;
+                const double pos = tv ? castStatus.position : pst.timePos;
+                const double dur = tv ? castStatus.duration : pst.duration;
+                const double left = dur - pos;
+                if (dur > 90 && left > 0.3 && left <= 10.0) {
+                    secs = int(std::ceil(left));
+                    const size_t ni = pst.playlistPos + 1 < int(pst.playlist.size()) ? size_t(pst.playlistPos + 1) : 0;
+                    const PlaylistEntry& ne = pst.playlist[ni];
+                    nextName = !ne.title.empty() ? ne.title : ne.path.substr(ne.path.find_last_of("/\\") + 1);
+                    if (ne.title.empty()) {
+                        const size_t dot = nextName.find_last_of('.');
+                        if (dot != std::string::npos && dot > 0) nextName.erase(dot);
+                    }
+                }
+            }
+            if (secs != nextShown) {
+                nextShown = secs;
+                overlay.setNextUp(nextName, secs);
+                redrawFrames = std::max(redrawFrames, 1);
+            }
+        }
         // where the video is now (on the TV while casting), to continue from there next time
         if (const PlayerState& pst = player.state(); !pst.idle && pst.duration > 0) {
             if (!castStatus.active()) positions.update(pst.path, pst.timePos, pst.duration);
@@ -1846,7 +1976,7 @@ int main(int argc, char** argv) {
                 stopCast(false);
             } else if (castStatus.phase == P::Ended) {
                 const std::string name = castStatus.deviceName;
-                if (player.playNext()) {
+                if (nextCancelledFor != castPath && player.playNext()) {
                     player.setPause(true);  // the file-loaded handler sends it to the TV
                     // next video of the playlist: keep casting (the file-loaded handler sends it)
                     overlay.showToast(TF("Playing the next video on {}.", {name}));
@@ -2041,7 +2171,21 @@ int main(int argc, char** argv) {
             SDL_PushEvent(&quit);
         }
         if (act.openFile)          showOpenDialog(window);
-        if (!act.openPath.empty()) { player.load(act.openPath.c_str()); holdWhileCasting(); }
+        if (!act.openPath.empty()) { player.load(act.openPath.c_str()); holdWhileCasting(); folderNext = true; }
+        if (act.nextPlayNow) {
+            const PlayerState& pst = player.state();
+            if (pst.playlistPos >= 0 && pst.playlistPos + 1 < int(pst.playlist.size())) {
+                player.playIndex(pst.playlistPos + 1);
+                holdWhileCasting();
+            } else if (pst.loopPlaylist && !pst.playlist.empty()) {
+                player.playIndex(0);
+                holdWhileCasting();
+            }
+        }
+        if (act.nextCancel) {
+            nextCancelledFor = player.state().path;
+            player.setStopAtEnd(true);
+        }
         if (act.continuePlaylist && lastPlaylist.pos >= 0) {
             // the video it was at first (it plays at once, from where it was left), the others
             // after it, then it is moved back to its place in the list
@@ -2121,6 +2265,7 @@ int main(int argc, char** argv) {
         if (act.setHwdec)            player.setHardwareDecoding(act.hwdec);
         if (act.pictureProperty)     player.setPicture(act.pictureProperty, act.pictureValue);
         if (act.setSubDelay)         player.setSubDelay(act.subDelay);
+        if (act.setSubStyle)         applySubStyle();
         if (act.setEqualizer)        player.setEqualizer(act.eqGains);
         if (act.playlistPlay >= 0)   { player.playIndex(act.playlistPlay); holdWhileCasting(); }
         if (act.playlistRemove >= 0) player.removeIndex(act.playlistRemove);

@@ -25,6 +25,8 @@ struct OverlayActions {
     bool   openFile         = false;
     std::string openPath;             // a file from the recent list on the idle screen
     bool   continuePlaylist = false;  // the last playlist, from where it was left (idle screen)
+    bool   nextPlayNow      = false;  // the next-episode card: start the next one now
+    bool   nextCancel       = false;  //  ... or stay on this one at its end
     bool   clearRecent      = false;
     double seekRelative     = 0.0;
     bool   seekAbsolute     = false;
@@ -49,6 +51,7 @@ struct OverlayActions {
 
     bool    setAudioDelay = false;
     double  audioDelay = 0.0;
+    bool    setSubStyle = false;  // the subtitle style changed (Overlay::subStyle)
     bool    setSubDelay = false;
     double  subDelay = 0.0;
     bool    setSpeed = false;
@@ -225,6 +228,18 @@ public:
     void setGlowCover(bool has, float aspect, const std::vector<ImVec4>& palette);
     bool glowTick() const { return m_glowOn; }  // drawn about 30 times a second while it shows
     MusicView musicView() const { return m_musicView; }
+    // Settings > Next Episode: a video opened on its own brings the ones after it in its folder,
+    // and a card offers the next one in the last seconds (on by default)
+    bool nextEpisodes() const { return m_nextEpisodes; }
+    // How subtitles look (Subtitles panel > Style), remembered between runs. Indexes into the
+    // choices: size 80/100/125/150 %, color white/yellow, outline/box, bottom/higher.
+    struct SubStyle { int size = 1, color = 0, box = 0, pos = 0; };
+    const SubStyle& subStyle() const { return m_subStyle; }
+    static double subScale(int size);
+    static const char* subColor(int color);
+    static int subMarginY(int pos);
+    // the card: the next one's name and the seconds left (-1: no card)
+    void setNextUp(const std::string& name, int seconds) { m_nextName = name; m_nextSecs = seconds; }
     void setOnBattery(bool on) { m_onBattery = on; }  // (shown next to Automatic)
     bool onBattery() const { return m_onBattery; }
     void togglePanel(PanelTab tab);
@@ -293,6 +308,7 @@ private:
     void drawAbout(const AirPlayView& airplay, OverlayActions& out);
     void drawGeneralTab(float inner, OverlayActions& out);
     void drawToast();
+    void drawNextUp(OverlayActions& out);
 
     SDL_Window* m_window = nullptr;
     bool  m_barsShown = false;  // the playing bars were drawn moving (barsTick)
@@ -357,6 +373,12 @@ private:
     void loadTheme();
     VideoQuality m_quality = VideoQuality::Automatic;
     MusicView m_musicView = MusicView::Cover;
+    bool m_nextEpisodes = true;
+    SubStyle m_subStyle;
+    void saveSubStyle();
+    std::string m_nextName;
+    int m_nextSecs = -1;
+    void setNextEpisodes(bool on);
     bool m_onBattery = false;
     void setVideoQuality(VideoQuality q);
     void setMusicView(MusicView v);

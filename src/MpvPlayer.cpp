@@ -206,6 +206,16 @@ static void setInt(mpv_handle* mpv, const char* name, int64_t value) {
     mpv_set_property_async(mpv, 0, name, MPV_FORMAT_INT64, &value);
 }
 
+void MpvPlayer::setSubStyle(double scale, const std::string& color, bool box, int marginY) {
+    if (!m_mpv) return;
+    setDouble(m_mpv, "sub-scale", scale);
+    setString(m_mpv, "sub-color", color);
+    // background-box: one box behind the whole text, in sub-back-color (mpv 0.38+)
+    if (box) setString(m_mpv, "sub-back-color", "#B4000000");
+    setString(m_mpv, "sub-border-style", box ? "background-box" : "outline-and-shadow");
+    setInt(m_mpv, "sub-margin-y", marginY);
+}
+
 void MpvPlayer::setBatterySaver(bool on) {
     if (!m_mpv || m_batterySaver == int(on)) return;
     // mpv's "fast" profile
@@ -596,6 +606,10 @@ void MpvPlayer::setShuffle(bool on) {
     const char* args[] = {on ? "playlist-shuffle" : "playlist-unshuffle", nullptr};
     command(args);
     setString(m_mpv, "shuffle", on ? "yes" : "no");
+}
+
+void MpvPlayer::setStopAtEnd(bool stop) {
+    setString(m_mpv, "keep-open", stop ? "always" : "yes");
 }
 
 void MpvPlayer::setRepeat(bool file, bool playlist) {
