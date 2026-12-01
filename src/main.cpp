@@ -25,6 +25,7 @@
 #include "Paths.h"
 #include "Keymap.h"
 #include "Dlna.h"
+#include "SingleInstance.h"
 #include <nlohmann/json.hpp>
 
 #include <SDL3/SDL.h>
@@ -641,6 +642,41 @@ int main(int argc, char** argv) {
     g_aboutEvent = g_wakeEvent + 2;
     g_mediaEvent = g_wakeEvent + 3;
     g_waker.start();
+#ifndef __APPLE__
+    // One Tolga Player at a time (a Mac's system does this itself): a video opened from the file
+    // manager while one runs goes to that one, which comes to the front
+    {
+        std::vector<std::string> files;
+        for (int i = 1; i < argc; ++i) {
+            std::string a = argv[i];
+            if (a.empty() || a[0] == '-') continue;
+            if (a.find("://") == std::string::npos) {
+                std::error_code ec;
+                const std::filesystem::path abs = std::filesystem::absolute(utf8Path(a), ec);
+                if (!ec) a = utf8String(abs);
+            }
+            files.push_back(a);
+        }
+        if (single::forwardToRunning(files)) {
+            trace("handed %zu file(s) to the Tolga Player that runs", files.size());
+            SDL_Quit();
+            return 0;
+        }
+        single::listen([](const std::vector<std::string>& got) {
+            for (size_t i = 0; i < got.size(); ++i) {
+                SDL_Event e{};
+                e.type = g_openEvent;
+                e.user.code = i == 0 ? 0 : 2;  // the first plays, the others join the playlist
+                e.user.data1 = SDL_strdup(got[i].c_str());
+                SDL_PushEvent(&e);
+            }
+            SDL_Event front{};
+            front.type = g_openEvent;
+            front.user.code = 3;  // then the window to the front
+            SDL_PushEvent(&front);
+        });
+    }
+#endif
 
     // OpenGL: the newest of these that the graphics driver gives us. macOS only gives a modern GL
     // with a 3.2+ core, forward-compatible profile; older PCs (e.g. Intel graphics before 2011)
@@ -1759,7 +1795,11 @@ int main(int argc, char** argv) {
                 redrawFrames = std::max(redrawFrames, 2);
             } else if (e.type == g_openEvent) {
                 char* path = static_cast<char*>(e.user.data1);
-                if (e.user.code == 1)      player.addSubtitle(path);
+                if (e.user.code == 3) {  // (another launch handed us files: to the front)
+                    if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(window);
+                    SDL_RaiseWindow(window);
+                }
+                else if (e.user.code == 1) player.addSubtitle(path);
                 else if (e.user.code == 2) player.append(path);
                 else                       { player.load(path); holdWhileCasting(); folderNext = true; }
                 SDL_free(path);
