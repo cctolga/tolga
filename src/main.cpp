@@ -807,14 +807,10 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(glslVersion, "#version 120") == 0) {
         player.useLightRendering();
-        // Graphics this old decode in hardware, but mpv must copy every picture back for
-        // OpenGL 2.1, and that copy is the slow part: a 1920x800 film stuttered with it and
-        // played smoothly decoded by the processor (Intel HD of 2010, Windows 10). The
-        // switch in the settings still turns it on. (Linux on the same laptop plays well
-        // with VA-API, so only Windows.)
-#ifdef _WIN32
-        player.setHardwareDecoding(false);
-#endif
+        // (Hardware decoding stays on, as everywhere: on an Intel HD of 2010 with Windows 10 a
+        // 1920x800 film stuttered decoded by the processor and played smoothly by the graphics
+        // chip, copied back. An earlier test had found the opposite; the switch in the Video
+        // panel turns it off.)
         trace("OpenGL 2.1: mpv's fast profile");
     }
     trace("mpv ready");
