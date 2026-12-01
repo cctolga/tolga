@@ -113,6 +113,24 @@ void iconVolume(ImDrawList* dl, ImVec2 c, float s, ImU32 color, double volume, b
     }
 }
 
+// "Cmd+O" on a Mac, "Ctrl+O" elsewhere
+std::string shortcutKeys(const char* rest) {
+#ifdef __APPLE__
+    return std::string("Cmd+") + rest;
+#else
+    return std::string("Ctrl+") + rest;
+#endif
+}
+
+// picture in picture: a screen with a small picture in its bottom right corner (filled when on)
+void iconPip(ImDrawList* dl, ImVec2 c, float s, ImU32 col, bool on) {
+    const float w = s * 0.56f, h = s * 0.42f;
+    dl->AddRect({c.x - w, c.y - h}, {c.x + w, c.y + h}, col, 2.5f, 0, 1.6f);
+    const ImVec2 q0{c.x + w * 0.05f, c.y + h * 0.05f}, q1{c.x + w - 3.0f, c.y + h - 3.0f};
+    if (on) dl->AddRectFilled(q0, q1, col, 1.5f);
+    else    dl->AddRect(q0, q1, col, 1.5f, 0, 1.4f);
+}
+
 void iconFullscreen(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool exit) {
     const float h = s * 0.42f, l = s * 0.26f, t = 1.8f;
     // four corner brackets; when `exit` they point inwards
@@ -526,9 +544,22 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     const CastStatus* cast = airplay.cast && airplay.cast->active() ? airplay.cast : nullptr;
 
     // Controls stay visible while idle, paused, casting, hovered, dragging or recently active.
-    const bool visible = st.idle || st.paused || cast || m_hoveringPanel || m_dragging || m_menuOpen || m_panelOpen ||
-                         m_playlistOpen ||
-                         (now - m_lastActivity) < kHideAfterMs;
+    bool visible = st.idle || st.paused || cast || m_hoveringPanel || m_dragging || m_menuOpen || m_panelOpen ||
+                   m_playlistOpen ||
+                   (now - m_lastActivity) < kHideAfterMs;
+    // picture in picture: the controls and the title bar only while the mouse is over the small
+    // window (paused too), so nothing covers the picture otherwise
+    // (where the pointer really is: the window has just moved away from under it to the corner,
+    // and the system says nothing of that until the pointer moves)
+    if (m_pip && !st.idle) {
+        float mx = 0, my = 0;
+        SDL_GetGlobalMouseState(&mx, &my);
+        int wx = 0, wy = 0, ww = 0, wh = 0;
+        SDL_GetWindowPosition(m_window, &wx, &wy);
+        SDL_GetWindowSize(m_window, &ww, &wh);
+        const bool inside = mx >= wx && mx < wx + ww && my >= wy && my < wy + wh;
+        visible = inside || m_dragging || m_menuOpen || m_panelOpen || m_playlistOpen;
+    }
     m_targetAlpha = visible ? 1.0f : 0.0f;
     const float step = dt / kFadeSeconds;
     if (m_alpha < m_targetAlpha) m_alpha = std::min(m_targetAlpha, m_alpha + step);
@@ -1539,7 +1570,13 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     if (iconButton("##fs", fsC, 15, a)) out.toggleFullscreen = true;
     iconFullscreen(dl, fsC, 18, white, fullscreen);
 
-    const ImVec2 apC{fsC.x - step, row1};
+    const ImVec2 pipC{fsC.x - step, row1};
+    if (iconButton("##pip", pipC, 15, a)) out.togglePip = true;
+    iconPip(dl, pipC, 18, white, m_pip);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("%s", (std::string(T("Picture in Picture")) + "  " + shortcutKeys("Shift+P")).c_str());
+
+    const ImVec2 apC{pipC.x - step, row1};
     if (iconButton("##airplay", apC, 15, a)) {
         ImGui::OpenPopup("##airplay_menu");
         out.airplayMenuOpened = true;
@@ -1866,15 +1903,6 @@ bool toggleSwitch(const char* id, ImVec2 pos, bool on) {
     dl->AddCircleFilled({kx, pos.y + size.y * 0.5f}, size.y * 0.5f - 3, TC(255, 255, 255, 250), 24);
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     return clicked;
-}
-
-// "Cmd+O" on a Mac, "Ctrl+O" elsewhere
-std::string shortcutKeys(const char* rest) {
-#ifdef __APPLE__
-    return std::string("Cmd+") + rest;
-#else
-    return std::string("Ctrl+") + rest;
-#endif
 }
 
 // Pill button with text; returns true when clicked.
@@ -3197,7 +3225,8 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             {"J", "Next subtitle track"},
             {shortcutKeys("O"), "Open File..."},
             {shortcutKeys("Shift+S"), "Take Screenshot"},
-            {"Esc", "Close the panel, leave full screen"},
+            {shortcutKeys("Shift+P"), "Picture in Picture"},
+            {"Esc", "Close the panel, leave full screen or picture in picture"},
             {shortcutKeys("Q"), "Quit"},
         };
         const float rowH = 30.0f;

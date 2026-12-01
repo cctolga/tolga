@@ -978,9 +978,48 @@ int main(int argc, char** argv) {
     // moving the window by dragging anywhere on the video (like IINA)
     struct { bool armed = false, moving = false; float mouseX = 0, mouseY = 0; int winX = 0, winY = 0; } winDrag;
 
+    // Picture in picture (the control bar, Cmd/Ctrl+Shift+P): a small window over the others in
+    // the screen's bottom right corner; leaving it puts the window back where it was.
+    struct { bool on = false; int x = 0, y = 0, w = 0, h = 0; } pip;
+    auto leavePip = [&] {
+        if (!pip.on) return;
+        pip.on = false;
+        SDL_SetWindowAlwaysOnTop(window, false);
+        SDL_SetWindowSize(window, pip.w, pip.h);
+        SDL_SetWindowPosition(window, pip.x, pip.y);
+        overlay.setPip(false);
+    };
     auto toggleFullscreen = [&] {
+        leavePip();
         fullscreen = !fullscreen;
         SDL_SetWindowFullscreen(window, fullscreen);
+    };
+    auto togglePip = [&] {
+        if (pip.on) { leavePip(); return; }
+        const PlayerState& pst = player.state();
+        if (pst.idle) return;
+        if (fullscreen) {
+            fullscreen = false;
+            SDL_SetWindowFullscreen(window, false);
+            SDL_SyncWindow(window);
+        }
+        SDL_GetWindowPosition(window, &pip.x, &pip.y);
+        SDL_GetWindowSize(window, &pip.w, &pip.h);
+        SDL_Rect area;
+        if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &area)) return;
+        const float ui = uiScale(window);
+        const float aspect = pst.videoW > 0 && pst.videoH > 0 ? float(pst.videoW) / pst.videoH : 16.0f / 9.0f;
+        // a quarter of the screen's width, at least the smallest window (480 x 270)
+        int w = std::clamp(area.w / 4, int(480 * ui), int(720 * ui));
+        int h = int(w / aspect);
+        if (h < int(270 * ui)) { h = int(270 * ui); w = int(h * aspect); }
+        pip.on = true;
+        SDL_SetWindowSize(window, w, h);
+        chrome::keepAspect(window, aspect);
+        const int margin = int(20 * ui);
+        SDL_SetWindowPosition(window, area.x + area.w - w - margin, area.y + area.h - h - margin);
+        SDL_SetWindowAlwaysOnTop(window, true);
+        overlay.setPip(true);
     };
 
     // Draws one frame: video first, controls on top. Also called while the window is being
@@ -1382,7 +1421,8 @@ int main(int argc, char** argv) {
                 // aspect / crop / rotation changes keep the window and letterbox instead.
                 if (st.videoW > 0 && st.videoH > 0 && fittedW == 0) {
                     trace("video size %dx%d known, fitting the window", st.videoW, st.videoH);
-                    fitWindowToVideo(window, st.videoW, st.videoH);
+                    if (!pip.on) fitWindowToVideo(window, st.videoW, st.videoH);  // (a small window stays small)
+                    else chrome::keepAspect(window, float(st.videoW) / st.videoH);
                     fittedW = st.videoW;
                     fittedH = st.videoH;
                 }
@@ -1425,6 +1465,10 @@ int main(int argc, char** argv) {
                             defaultNote.clear();  // another player took over: offer it again
                         offerDefault = !isDef;
                     }
+                    break;
+                case SDL_EVENT_WINDOW_MOUSE_ENTER:
+                case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                    redrawFrames = std::max(redrawFrames, 1);  // (picture in picture: the controls fade in / out)
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
                     chrome::resized(window);
@@ -1529,6 +1573,7 @@ int main(int argc, char** argv) {
                         else if (overlay.resultsOpen())  overlay.closeResults();
                         else if (overlay.panelOpen())    overlay.closePanel();
                         else if (overlay.playlistOpen()) overlay.closePlaylist();
+                        else if (pip.on)                 leavePip();
                         else if (fullscreen)     toggleFullscreen();
                         break;
                     case SDLK_S:
@@ -1536,7 +1581,10 @@ int main(int argc, char** argv) {
                         else if (!cmd) overlay.togglePanel(Overlay::PanelTab::Subtitles);
                         break;
                     case SDLK_A: if (!cmd) overlay.togglePanel(Overlay::PanelTab::Audio); break;
-                    case SDLK_P: if (!cmd) overlay.togglePlaylist(); break;
+                    case SDLK_P:
+                        if (cmd && (e.key.mod & SDL_KMOD_SHIFT)) togglePip();  // Cmd/Ctrl+Shift+P
+                        else if (!cmd) overlay.togglePlaylist();
+                        break;
                     case SDLK_N: if (!cmd) { player.playNext(); holdWhileCasting(); } break;
                     default: break;
                     }
@@ -2303,6 +2351,7 @@ int main(int argc, char** argv) {
         if (act.setSubStyle)         applySubStyle();
         if (act.setNightMode)        player.setNightMode(act.nightMode);
         if (act.screenshot)          takeScreenshot();
+        if (act.togglePip)           togglePip();
         if (act.setEqualizer)        player.setEqualizer(act.eqGains);
         if (act.playlistPlay >= 0)   { player.playIndex(act.playlistPlay); holdWhileCasting(); }
         if (act.playlistRemove >= 0) player.removeIndex(act.playlistRemove);

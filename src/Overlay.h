@@ -55,6 +55,7 @@ struct OverlayActions {
     bool    setNightMode = false;  // Audio panel > Night Mode switched
     bool    nightMode = false;
     bool    screenshot = false;    // Video panel > Take Screenshot
+    bool    togglePip = false;     // Video panel > Picture in Picture
     bool    setSubDelay = false;
     double  subDelay = 0.0;
     bool    setSpeed = false;
@@ -234,6 +235,8 @@ public:
     // Settings > Next Episode: a video opened on its own brings the ones after it in its folder,
     // and a card offers the next one in the last seconds (on by default)
     bool nextEpisodes() const { return m_nextEpisodes; }
+    // picture in picture is on (its button on the control bar shows it)
+    void setPip(bool on) { m_pip = on; }
     // How subtitles look (Subtitles panel > Style), remembered between runs. Indexes into the
     // choices: size 80/100/125/150 %, color white/yellow, outline/box, bottom/higher.
     struct SubStyle { int size = 1, color = 0, box = 0, pos = 0; };
@@ -379,6 +382,7 @@ private:
     bool m_nextEpisodes = true;
     SubStyle m_subStyle;
     bool m_nightMode = false;  // (for this run only)
+    bool m_pip = false;
     void saveSubStyle();
     std::string m_nextName;
     int m_nextSecs = -1;
