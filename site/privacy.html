@@ -69,6 +69,12 @@ use AirPlay, they go directly from your computer to your Apple TV over your loca
       newest, and downloads it when you choose to update. Nothing about you or your videos is sent; GitHub sees your
       IP address as part of the connection. You can turn the daily check off under Settings &gt; Updates. The Microsoft
       Store version doesn't do this: the Store updates it.</li>
+  <li><strong>Network:</strong> the Network window looks for media servers on your own network (DLNA) and reads their
+      folders; nothing leaves your network. A shared folder you connect to is opened by your computer's system, which
+      asks for its password; Tolga Player never sees it.</li>
+  <li><strong>Links:</strong> a link you open is played from where it points. For pages such as YouTube, Tolga Player
+      asks yt-dlp, a program you installed yourself, for the video's address; that site then sees the request as it would
+      from a browser.</li>
   <li><strong>License check:</strong> license keys are checked on your computer. In addition, a licensed copy asks our
       license server at most once a week, and once when you enter a key, whether the key was withdrawn after a refund
       or chargeback. It sends only a one-way fingerprint (SHA-256) of the key, never your email address. The server
