@@ -1258,7 +1258,18 @@ int main(int argc, char** argv) {
             return t.type == "video" && t.codec != "mjpeg" && t.codec != "png" && t.codec != "bmp" && t.codec != "gif" &&
                    t.codec != "webp";
         });
-        if (!st.idle && st.duration > 0 && st.videoW > 0 && moving)
+        // A video from the network (a media server, a shared folder): the previews wait ~12 s,
+        // so their reading doesn't hold up the start of the video on the same connection
+        static std::string thumbsFor;
+        static Uint64 openedAt = 0;
+        if (st.path != thumbsFor) {
+            thumbsFor = st.path;
+            openedAt = SDL_GetTicks();
+        }
+        const bool network = st.path.find("://") != std::string::npos || st.path.rfind("\\\\", 0) == 0 ||
+                             st.path.rfind("//", 0) == 0 || st.path.find("/gvfs/") != std::string::npos;
+        const bool previewsMayStart = !network || SDL_GetTicks() - openedAt > 12000;
+        if (!st.idle && st.duration > 0 && st.videoW > 0 && moving && previewsMayStart)
             thumbnails.start(st.path, st.duration, st.videoW, st.videoH, pixelScale > 1.5f ? 400 : 240);
         else if (st.idle) thumbnails.clear();
 
