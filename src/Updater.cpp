@@ -1,0 +1,390 @@
+#include "Updater.h"
+#include "DefaultApp.h"
+#include "Paths.h"
+
+#include <curl/curl.h>
+#include <nlohmann/json.hpp>
+#include <SDL3/SDL.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+namespace {
+constexpr const char* kLatest = "https://api.github.com/repos/cctolga/tolga/releases/latest";
+constexpr uint64_t kDay = 24 * 60 * 60;
+
+#if defined(__APPLE__)
+constexpr const char* kAsset = "Tolga-Player-Mac.dmg";
+#elif defined(_WIN32)
+constexpr const char* kAsset = "Tolga-Player-Win.exe";
+#else
+constexpr const char* kAsset = "Tolga-Player-Linux.AppImage";
+#endif
+
+uint64_t now() { return uint64_t(std::time(nullptr)); }
+
+size_t collect(char* data, size_t size, size_t n, void* user) {
+    static_cast<std::string*>(user)->append(data, size * n);
+    return size * n;
+}
+size_t toFile(char* data, size_t size, size_t n, void* user) {
+    return std::fwrite(data, size, n, static_cast<FILE*>(user)) * size;
+}
+
+// curl handle that trusts the system's certificates (the Linux build's curl doesn't know where
+// this distribution keeps them; as in OpenSubtitles.cpp)
+CURL* newCurl() {
+    CURL* c = curl_easy_init();
+#if defined(__linux__)
+    if (c) {
+        static const char* const bundle = []() -> const char* {
+            if (const char* env = std::getenv("SSL_CERT_FILE")) return env;
+            for (const char* p : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+                                  "/etc/ssl/ca-bundle.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+                                  "/etc/ssl/cert.pem"})
+                if (FILE* f = std::fopen(p, "rb")) { std::fclose(f); return p; }
+            return nullptr;
+        }();
+        if (bundle) curl_easy_setopt(c, CURLOPT_CAINFO, bundle);
+    }
+#endif
+    if (c) {
+        curl_easy_setopt(c, CURLOPT_USERAGENT, "Tolga-Player/" TOLGA_VERSION);
+        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
+    }
+    return c;
+}
+
+// "v0.1.20" -> {0, 1, 20}; newer(a, b): a after b
+std::vector<int> parts(const std::string& v) {
+    std::vector<int> out;
+    std::stringstream ss(v[0] == 'v' ? v.substr(1) : v);
+    std::string p;
+    while (std::getline(ss, p, '.')) out.push_back(std::atoi(p.c_str()));
+    return out;
+}
+bool newer(const std::string& a, const std::string& b) {
+    const std::vector<int> x = parts(a), y = parts(b);
+    for (size_t i = 0; i < std::max(x.size(), y.size()); ++i) {
+        const int p = i < x.size() ? x[i] : 0, q = i < y.size() ? y[i] : 0;
+        if (p != q) return p > q;
+    }
+    return false;
+}
+
+#ifdef __APPLE__
+// this app's bundle ("/Applications/Tolga Player.app"), "" when not run from one
+std::string appBundle() {
+    const char* base = SDL_GetBasePath();  // .../Tolga Player.app/Contents/Resources/
+    if (!base) return {};
+    const std::string b = base;
+    const size_t p = b.find(".app/");
+    return p == std::string::npos ? std::string() : b.substr(0, p + 4);
+}
+#endif
+
+#if defined(_WIN32)
+// installed with the installer (its uninstaller next to us), not the zip's copy
+bool installed() {
+    const char* base = SDL_GetBasePath();
+    std::error_code ec;
+    return base && fs::exists(utf8Path(std::string(base) + "Uninstall.exe"), ec);
+}
+#endif
+
+// Whether this copy can be replaced by the new one here.
+bool canInstallHere() {
+    if (Updater::storeBuild()) return false;
+#if defined(__APPLE__)
+    const std::string app = appBundle();
+    if (app.empty()) return false;
+    const std::string parent = app.substr(0, app.find_last_of('/'));
+    return access(parent.c_str(), W_OK) == 0 && access(app.c_str(), W_OK) == 0;  // (a non-admin user: no)
+#elif defined(_WIN32)
+    return installed();
+#else
+    const char* appimage = std::getenv("APPIMAGE");
+    if (!appimage || !*appimage) return false;  // built from source / a distribution's package
+    const std::string dir = fs::path(appimage).parent_path().string();
+    return access(dir.c_str(), W_OK) == 0;
+#endif
+}
+}  // namespace
+
+bool Updater::storeBuild() { return defaultapp::packaged(); }
+
+Updater::Updater(std::string configDir, std::function<void()> wake)
+    : m_configDir(std::move(configDir)), m_wake(std::move(wake)) {
+    std::ifstream in(utf8Path(m_configDir + "updates.txt"));
+    int automatic = 1;
+    unsigned long long last = 0;
+    if (in >> automatic >> last) {
+        m_automatic = automatic != 0;
+        m_lastCheck = last;
+    }
+    m_thread = std::thread([this] { worker(); });
+}
+
+Updater::~Updater() {
+    {
+        std::lock_guard<std::mutex> lock(m_jobMutex);
+        m_quit = true;
+    }
+    m_jobCv.notify_all();
+    if (m_thread.joinable()) m_thread.join();
+}
+
+void Updater::setAutomatic(bool on) {
+    m_automatic = on;
+    std::ofstream out(utf8Path(m_configDir + "updates.txt"), std::ios::trunc);
+    out << (on ? 1 : 0) << ' ' << m_lastCheck << '\n';
+}
+
+void Updater::worker() {
+    for (;;) {
+        std::function<void()> job;
+        {
+            std::unique_lock<std::mutex> lock(m_jobMutex);
+            m_jobCv.wait(lock, [&] { return m_quit || m_job; });
+            if (m_quit) return;
+            job = std::move(m_job);
+            m_job = nullptr;
+        }
+        job();
+    }
+}
+
+void Updater::post(std::function<void()> job) {
+    {
+        std::lock_guard<std::mutex> lock(m_jobMutex);
+        m_job = std::move(job);
+    }
+    m_jobCv.notify_all();
+}
+
+void Updater::set(const std::function<void(UpdateStatus&)>& f) {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        f(m_status);
+    }
+    if (m_wake) m_wake();
+}
+
+UpdateStatus Updater::status() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_status;
+}
+
+void Updater::poll() {
+    if (storeBuild() || !m_automatic || m_configDir.empty()) return;
+    static uint64_t started = now();
+    if (now() - started < 15) return;  // (not while Tolga is starting)
+    if (now() - m_lastCheck < kDay) return;
+    const UpdateStatus::State s = status().state;
+    if (s != UpdateStatus::State::None && s != UpdateStatus::State::Failed) return;
+    checkNow();
+}
+
+void Updater::checkNow() {
+    if (storeBuild()) return;
+    m_lastCheck = now();
+    setAutomatic(m_automatic);  // (the time of the check kept)
+    set([](UpdateStatus& s) { s.state = UpdateStatus::State::Checking; s.error.clear(); });
+    post([this] { check(); });
+}
+
+void Updater::check() {
+    std::string body;
+    long code = 0;
+    if (CURL* c = newCurl()) {
+        curl_slist* headers = curl_slist_append(nullptr, "Accept: application/vnd.github+json");
+        curl_easy_setopt(c, CURLOPT_URL, kLatest);
+        curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, 20L);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, &body);
+        if (curl_easy_perform(c) == CURLE_OK) curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(c);
+    }
+    std::string tag, page, asset;
+    try {
+        if (code == 200) {
+            const json j = json::parse(body);
+            tag = j.value("tag_name", "");
+            page = j.value("html_url", "");
+            for (const json& a : j.value("assets", json::array()))
+                if (a.value("name", "") == kAsset) asset = a.value("browser_download_url", "");
+        }
+    } catch (...) {
+        tag.clear();
+    }
+    if (tag.empty()) {
+        set([](UpdateStatus& s) { s.state = UpdateStatus::State::Failed; s.error = "no answer"; });
+        return;
+    }
+    // TOLGA_UPDATE_AS=0.1.0: this copy taken for an older one (to try the update out)
+    const char* as = std::getenv("TOLGA_UPDATE_AS");
+    const std::string mine = as && *as ? as : TOLGA_VERSION;
+    if (!newer(tag, mine)) {
+        set([](UpdateStatus& s) { s = UpdateStatus{}; });
+        return;
+    }
+    m_assetUrl = asset;
+    m_assetName = kAsset;
+    const bool install = !asset.empty() && canInstallHere();
+    std::fprintf(stderr, "[update] %s is out (this is %s)%s\n", tag.c_str(), mine.c_str(),
+                 install ? "" : "; only its page can be opened");
+    set([&](UpdateStatus& s) {
+        s.state = UpdateStatus::State::Available;
+        s.version = tag[0] == 'v' ? tag.substr(1) : tag;
+        s.pageUrl = page;
+        s.canInstall = install;
+        s.progress = 0;
+    });
+}
+
+void Updater::update() {
+    const UpdateStatus s = status();
+    if (s.state != UpdateStatus::State::Available && s.state != UpdateStatus::State::Failed) return;
+    if (!s.canInstall) {
+        if (!s.pageUrl.empty()) SDL_OpenURL(s.pageUrl.c_str());
+        return;
+    }
+    set([](UpdateStatus& st) { st.state = UpdateStatus::State::Downloading; st.progress = 0; st.error.clear(); });
+    post([this] { download(); });
+}
+
+void Updater::download() {
+    std::error_code ec;
+    std::string target;
+#if defined(__linux__)
+    target = std::string(std::getenv("APPIMAGE")) + ".download";  // (next to it: renamed over it after)
+#else
+    target = utf8String(fs::temp_directory_path(ec) / m_assetName);
+#endif
+    FILE* f =
+#ifdef _WIN32
+        _wfopen(utf8Path(target).wstring().c_str(), L"wb");
+#else
+        std::fopen(target.c_str(), "wb");
+#endif
+    bool ok = false;
+    if (f) {
+        if (CURL* c = newCurl()) {
+            curl_easy_setopt(c, CURLOPT_URL, m_assetUrl.c_str());
+            curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, toFile);
+            curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
+            curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION,
+                             +[](void* me, curl_off_t total, curl_off_t got, curl_off_t, curl_off_t) -> int {
+                                 auto* u = static_cast<Updater*>(me);
+                                 if (total > 0) {
+                                     std::lock_guard<std::mutex> lock(u->m_mutex);
+                                     u->m_status.progress = double(got) / double(total);
+                                 }
+                                 static auto last = std::chrono::steady_clock::now();
+                                 if (std::chrono::steady_clock::now() - last > std::chrono::milliseconds(250)) {
+                                     last = std::chrono::steady_clock::now();
+                                     if (u->m_wake) u->m_wake();
+                                 }
+                                 std::lock_guard<std::mutex> lock(u->m_jobMutex);
+                                 return u->m_quit ? 1 : 0;
+                             });
+            curl_easy_setopt(c, CURLOPT_XFERINFODATA, this);
+            long code = 0;
+            ok = curl_easy_perform(c) == CURLE_OK;
+            curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+            ok = ok && code == 200;
+            curl_easy_cleanup(c);
+        }
+        ok = std::fclose(f) == 0 && ok;
+    }
+#if defined(__linux__)
+    if (ok) {
+        // the new AppImage in place of this one (Linux lets a running file be replaced)
+        const std::string appimage = std::getenv("APPIMAGE");
+        ok = chmod(target.c_str(), 0755) == 0 && std::rename(target.c_str(), appimage.c_str()) == 0;
+    }
+#endif
+    if (!ok) {
+        fs::remove(utf8Path(target), ec);
+        set([](UpdateStatus& s) { s.state = UpdateStatus::State::Failed; s.error = "download"; });
+        return;
+    }
+    m_downloaded = target;
+    std::fprintf(stderr, "[update] downloaded %s\n", target.c_str());
+    set([](UpdateStatus& s) { s.state = UpdateStatus::State::Ready; s.progress = 1; });
+}
+
+bool Updater::finishOnQuit() {
+    if (status().state != UpdateStatus::State::Ready || m_downloaded.empty()) return false;
+#if defined(__APPLE__)
+    // after Tolga has quit: the .dmg mounted, its app copied over this one (the old one put back
+    // if that fails), the .dmg put away, the app started again
+    const std::string app = appBundle();
+    std::error_code ec;
+    const std::string script = utf8String(fs::temp_directory_path(ec) / "tolga-update.sh");
+    {
+        std::ofstream out(script, std::ios::trunc);
+        out << "#!/bin/sh\n"
+               "pid=\"$1\"; dmg=\"$2\"; app=\"$3\"\n"
+               "while kill -0 \"$pid\" 2>/dev/null; do sleep 0.3; done\n"
+               "mnt=$(mktemp -d /tmp/tolga-update.XXXXXX)\n"
+               "if hdiutil attach -nobrowse -noautoopen -quiet -mountpoint \"$mnt\" \"$dmg\"; then\n"
+               "  src=$(ls -d \"$mnt\"/*.app 2>/dev/null | head -n 1)\n"
+               "  if [ -d \"$src\" ]; then\n"
+               "    rm -rf \"$app.old\"\n"
+               "    if mv \"$app\" \"$app.old\"; then\n"
+               "      if ditto \"$src\" \"$app\"; then rm -rf \"$app.old\"; else rm -rf \"$app\"; mv \"$app.old\" \"$app\"; fi\n"
+               "    fi\n"
+               "  fi\n"
+               "  hdiutil detach \"$mnt\" -quiet\n"
+               "fi\n"
+               "rmdir \"$mnt\" 2>/dev/null\n"
+               "rm -f \"$dmg\" \"$0\"\n"
+               "open \"$app\"\n";
+    }
+    const pid_t me = getpid();
+    if (fork() == 0) {
+        setsid();
+        const std::string pid = std::to_string(me);
+        execl("/bin/sh", "sh", script.c_str(), pid.c_str(), m_downloaded.c_str(), app.c_str(), (char*)nullptr);
+        _exit(1);
+    }
+    return true;
+#elif defined(_WIN32)
+    // the installer: it closes Tolga (if still running) and offers to start it again
+    ShellExecuteW(nullptr, L"open", utf8Path(m_downloaded).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return true;
+#else
+    // the AppImage was replaced already: the new one started
+    const char* appimage = std::getenv("APPIMAGE");
+    if (!appimage) return false;
+    if (fork() == 0) {
+        setsid();
+        execl(appimage, appimage, (char*)nullptr);
+        _exit(1);
+    }
+    return true;
+#endif
+}

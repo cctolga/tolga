@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "Updater.h"  // (UpdateStatus)
 
 struct AirPlayTarget;
 struct CastStatus;
@@ -88,6 +89,10 @@ struct OverlayActions {
     std::string castTarget;                 // device ID, empty = play on this computer
 
     bool        makeDefaultPlayer = false;  // "Make Tolga Player your default video player"
+    bool        updateNow = false;          // a newer Tolga Player: download it (or open its page)
+    bool        updateRestart = false;      // downloaded: quit, so it is put in place and started
+    bool        updateCheck = false;        // "Check Now"
+    bool        updateAutomatic = false;    // the automatic check switched on / off
 
     // licensing (official builds)
     bool        openLicense = false;        // show the license dialog
@@ -187,6 +192,8 @@ public:
     void setContinue(const std::string& name, const std::string& count) { m_continueName = name; m_continueCount = count; }
     // The idle screen offers "Make Tolga Player your default video player" while `offer` is
     // true; `note` (the result of the last attempt) is shown instead when it isn't empty.
+    // a newer version (Settings > Updates, the start screen); `store`: the Store's copy (no section)
+    void setUpdate(const UpdateStatus& s, bool automatic, bool store) { m_update = s; m_updateAuto = automatic; m_updateStore = store; }
     void setDefaultPlayer(bool available, bool offer, const std::string& note) {
         m_defaultAvailable = available; m_offerDefault = offer; m_defaultNote = note;
     }
@@ -354,6 +361,8 @@ private:
     void setVideoQuality(VideoQuality q);
     void setMusicView(MusicView v);
     bool m_defaultAvailable = false;
+    UpdateStatus m_update;
+    bool m_updateAuto = true, m_updateStore = false;
     bool m_offerDefault = false;
     std::string m_defaultNote;
     std::function<void(int, int, const std::vector<uint8_t>&)> m_thumbSink;

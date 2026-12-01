@@ -5,6 +5,7 @@
 #include "MpvPlayer.h"
 #include "RenderThread.h"
 #include "OpenSubtitles.h"
+#include "Updater.h"
 #include "SubtitleOcr.h"
 #include "DurationCache.h"
 #include "Thumbnailer.h"
@@ -669,6 +670,7 @@ int main(int argc, char** argv) {
     std::string licenseError;
 
     OpenSubtitles online(configDir, pushWake);
+    Updater updater(configDir, pushWake);  // a newer Tolga Player (see Updater.h)
     RecentFiles recent(configDir);
     ResumePositions positions(configDir);  // where each video was left
     VideoSettings videoSettings(configDir); // tracks, delays, equalizer, picture: per video
@@ -1001,6 +1003,7 @@ int main(int argc, char** argv) {
             overlay.setContinue(name, count);
         }
         overlay.setDefaultPlayer(defaultAvailable, offerDefault, defaultNote);
+        overlay.setUpdate(updater.status(), updater.automatic(), Updater::storeBuild());
         overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
         OverlayActions act = overlay.draw(st, fullscreen, apView, onlineView, playlistView);
         int winW = 0, winH = 0;
@@ -1814,6 +1817,18 @@ int main(int argc, char** argv) {
                 startCast(target, castAfterLoadFrom);
             }
         }
+        // a newer Tolga Player: the daily check when due; drawn again when its state changes
+        // (the check and the download run on a thread of their own: nothing else redraws then)
+        {
+            updater.poll();
+            const UpdateStatus us = updater.status();
+            static std::string shown;
+            const std::string now = std::to_string(int(us.state)) + us.version + std::to_string(int(us.progress * 100));
+            if (now != shown) {
+                shown = now;
+                redrawFrames = std::max(redrawFrames, 1);
+            }
+        }
         castStatus = airplay->status();
         // where the video is now (on the TV while casting), to continue from there next time
         if (const PlayerState& pst = player.state(); !pst.idle && pst.duration > 0) {
@@ -2038,6 +2053,10 @@ int main(int argc, char** argv) {
             holdWhileCasting();
         }
         if (act.clearRecent)       recent.clear();
+        if (act.updateNow) updater.update();
+        if (act.updateCheck) updater.checkNow();
+        if (act.updateAutomatic) updater.setAutomatic(!updater.automatic());
+        if (act.updateRestart) running = false;  // (put in place as Tolga quits, then started again)
         if (act.makeDefaultPlayer) {
             defaultNote = defaultapp::makeDefault();
             offerDefault = !defaultapp::isDefault();
@@ -2156,6 +2175,7 @@ int main(int argc, char** argv) {
 
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);
     positions.flush();
+    if (updater.finishOnQuit()) std::fprintf(stderr, "[update] it is put in place now; Tolga Player starts again\n");
     airplay->shutdown();
     renderer.stop();    // first: mpv's drawing and the textures go with the OpenGL context's thread
     overlay.shutdown();

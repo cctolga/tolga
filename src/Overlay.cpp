@@ -1240,6 +1240,39 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
         dl->AddText(font, 14.0f, cpos, TC(255, 255, 255, ch ? 200 : 100), clearLabel);
     }
 
+    // above it: a newer Tolga Player
+    {
+        using S = UpdateStatus::State;
+        std::string text;
+        bool clickable = false;
+        if (m_update.state == S::Available) {
+            text = TF("Tolga Player {} is available. Update", {m_update.version});
+            clickable = true;
+        } else if (m_update.state == S::Downloading) {
+            text = TF("Downloading Tolga Player {}... {}%", {m_update.version, std::to_string(int(m_update.progress * 100))});
+        } else if (m_update.state == S::Ready) {
+            text = TF("Tolga Player {} is ready. Restart", {m_update.version});
+            clickable = true;
+        }
+        if (!text.empty()) {
+            const ImVec2 us = font->CalcTextSizeA(14.0f, FLT_MAX, 0, text.c_str());
+            const ImVec2 upos{c.x - us.x * 0.5f, size.y - 60 - us.y};
+            bool uh = false;
+            if (clickable) {
+                ImGui::SetCursorScreenPos({upos.x - 12, upos.y - 7});
+                if (ImGui::InvisibleButton("##update", {us.x + 24, us.y + 14})) {
+                    if (m_update.state == S::Ready) out.updateRestart = true;
+                    else out.updateNow = true;
+                }
+                uh = ImGui::IsItemHovered();
+                if (uh) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
+            dl->AddRectFilled({upos.x - 12, upos.y - 7}, {upos.x + us.x + 12, upos.y + us.y + 7},
+                              TC(92, 225, 214, uh ? 54 : 30), (us.y + 14) * 0.5f);
+            dl->AddText(font, 14.0f, upos, TC(255, 255, 255, 230), text.c_str());
+        }
+    }
+
     // at the bottom: "Make Tolga Player your default video player", or what came of it
     if (!m_defaultNote.empty()) {
         const float w = std::min(560.0f, size.x - 40.0f);
@@ -3132,6 +3165,69 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             ImGui::PopStyleColor(4);
             ImGui::PopStyleVar(2);
         }
+        ImGui::SetCursorScreenPos({p.x, p.y + h});
+        ImGui::Dummy({inner, 0});
+        ImGui::Dummy({0, 24});
+    }
+
+    // ---- updates (not in the Store's copy: the Store updates it)
+    if (!m_updateStore) {
+        using S = UpdateStatus::State;
+        sectionHeader(nullptr, T("Updates"), inner, nullptr);
+        std::string text, button;
+        switch (m_update.state) {
+        case S::Checking:    text = T("Checking..."); break;
+        case S::Available:
+            text = TF("Tolga Player {} is available.", {m_update.version});
+            button = m_update.canInstall ? T("Update") : T("Open Download Page");
+            break;
+        case S::Downloading:
+            text = TF("Downloading Tolga Player {}... {}%", {m_update.version, std::to_string(int(m_update.progress * 100))});
+            break;
+        case S::Ready:
+            text = T("Downloaded. It is put in place when Tolga Player quits.");
+            button = T("Restart Now");
+            break;
+        case S::Failed:
+            text = T("Couldn't reach the update server. Check the internet connection.");
+            button = T("Try Again");
+            break;
+        default:
+            text = TF("Tolga Player {} is up to date.", {TOLGA_VERSION});
+            button = T("Check Now");
+            break;
+        }
+        const float wrap = inner - 36.0f;
+        ImFont* font = ImGui::GetFont();
+        const ImVec2 ts = font->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, wrap, text.c_str());
+        const float btnH = 32.0f, rowH = 30.0f;
+        const float h = 16 + ts.y + (button.empty() ? 0 : 14 + btnH) + 16 + rowH + 10;
+        const ImVec2 p = card(inner, h);
+        dl->AddText(font, ImGui::GetFontSize(), {p.x + 18, p.y + 16}, TC(255, 255, 255, 200), text.c_str(), nullptr, wrap);
+        float y = p.y + 16 + ts.y;
+        if (!button.empty()) {
+            ImGui::SetCursorScreenPos({p.x + 18, y + 14});
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {14, 7});
+            ImGui::PushStyleColor(ImGuiCol_Button, TV(0.07f, 0.62f, 0.60f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, TV(0.11f, 0.70f, 0.67f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, TV(0.05f, 0.52f, 0.51f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+            if (ImGui::Button(button.c_str(), {0, btnH})) {
+                if (m_update.state == S::Available) out.updateNow = true;
+                else if (m_update.state == S::Ready) out.updateRestart = true;
+                else out.updateCheck = true;
+            }
+            ImGui::PopStyleColor(4);
+            ImGui::PopStyleVar(2);
+            y += 14 + btnH;
+        }
+        // "Check automatically" with a switch on the right
+        y += 16;
+        dl->AddText(font, ImGui::GetFontSize(), {p.x + 18, y + (rowH - ImGui::GetFontSize()) * 0.5f}, TC(255, 255, 255, 200),
+                    T("Check for updates automatically"));
+        if (toggleSwitch("##autoupdate", {p.x + inner - 18 - 44, y + (rowH - 24) * 0.5f}, m_updateAuto))
+            out.updateAutomatic = true;
         ImGui::SetCursorScreenPos({p.x, p.y + h});
         ImGui::Dummy({inner, 0});
         ImGui::Dummy({0, 24});
