@@ -55,6 +55,7 @@ struct OverlayActions {
     double  audioDelay = 0.0;
     bool    setSubStyle = false;  // the subtitle style changed (Overlay::subStyle)
     bool    setNightMode = false;  // Audio panel > Night Mode switched
+    bool    setAudioOutput = false; // Audio panel > Output: the device or passthrough changed (Overlay::audioDevice...)
     bool    nightMode = false;
     bool    screenshot = false;    // Video panel > Take Screenshot
     bool    togglePip = false;     // Video panel > Picture in Picture
@@ -240,6 +241,9 @@ public:
     // Subtitles panel > Download Automatically: when a video has none in the first of the
     // search's languages, the best one from OpenSubtitles (off by default; remembered)
     bool autoSubtitles() const { return m_autoSubs; }
+    // Audio panel > Output: the device chosen ("auto": the system's) and passthrough; remembered
+    const std::string& audioDevice() const { return m_audioDevice; }
+    bool passthrough() const { return m_passthrough; }
     // picture in picture is on (its button on the control bar shows it)
     void setPip(bool on) { m_pip = on; }
     // How subtitles look (Subtitles panel > Style), remembered between runs. Indexes into the
@@ -395,6 +399,9 @@ private:
     bool m_nightMode = false;  // (for this run only)
     bool m_pip = false;
     bool m_autoSubs = false;
+    std::string m_audioDevice = "auto";
+    bool m_passthrough = false;
+    void saveAudioOutput();
     void setAutoSubtitles(bool on);
     void saveSubStyle();
     std::string m_nextName;

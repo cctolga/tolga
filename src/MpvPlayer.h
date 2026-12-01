@@ -65,6 +65,9 @@ struct PlayerState {
     int    brightness = 0, contrast = 0, saturation = 0, gamma = 0, hue = 0;  // -100..100
     double subDelay = 0.0;          // seconds, + = subtitles later
     double abA = -1.0, abB = -1.0;  // the A-B loop's points (-1: not set)
+    // where the sound goes: mpv's device names ("auto", "coreaudio/...") with their descriptions
+    std::vector<std::pair<std::string, std::string>> audioDevices;
+    std::string audioDevice = "auto";
     int64_t secondarySid = -1;      // second subtitle shown at the top, -1 = none
     bool   secondarySubVisible = true;
     std::vector<Track> tracks;
@@ -112,6 +115,9 @@ public:
     // a video and its sound as two streams (as yt-dlp finds them for a web page), with a title
     void loadStreams(const std::string& video, const std::string& audio, const std::string& title);
     void togglePause();
+    void setAudioDevice(const std::string& name);  // "auto": the system's
+    // Dolby Digital (Plus), DTS and TrueHD sent untouched to a receiver (it decodes them)
+    void setPassthrough(bool on);
     void cycleAbLoop();          // L: the loop's start here, then its end here, then no loop
     void frameStep(bool back);   // . and , : one frame on / back (and paused)
     // playlist
@@ -215,6 +221,7 @@ private:
     int m_batterySaver = -1;  // -1: never set
     bool m_levelMeter = false;
     bool m_nightMode = false;
+    bool m_passthrough = false;
     std::string extraFilters() const;  // the night mode's and the meter's filters, after the equalizer
     PlayerState m_state;
     float m_eqGains[kEqBands] = {};    // what the user set

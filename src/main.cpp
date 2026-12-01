@@ -784,6 +784,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     trace("overlay ready");
+    // the sound's device and passthrough, as chosen last time
+    player.setPassthrough(overlay.passthrough());
+    player.setAudioDevice(overlay.audioDevice());
     auto applySubStyle = [&] {
         const Overlay::SubStyle& s = overlay.subStyle();
         player.setSubStyle(Overlay::subScale(s.size), Overlay::subColor(s.color), s.box != 0, Overlay::subMarginY(s.pos));
@@ -2631,6 +2634,10 @@ int main(int argc, char** argv) {
         if (act.setSubDelay)         player.setSubDelay(act.subDelay);
         if (act.setSubStyle)         applySubStyle();
         if (act.setNightMode)        player.setNightMode(act.nightMode);
+        if (act.setAudioOutput) {
+            player.setPassthrough(overlay.passthrough());
+            player.setAudioDevice(overlay.audioDevice());
+        }
         if (act.screenshot)          takeScreenshot();
         if (act.togglePip)           togglePip();
         if (act.setEqualizer)        player.setEqualizer(act.eqGains);

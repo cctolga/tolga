@@ -17,7 +17,7 @@ enum PropId : uint64_t {
     kTrackList, kSubVisible, kPath, kSecondarySid, kSecondaryVisible, kAudioDelay, kSubDelay,
     kSpeed, kRotate, kHwdec, kBrightness, kContrast, kSaturation, kGamma, kHue,
     kPlaylist, kPlaylistPos, kChapterList, kChapter, kLoopFile, kLoopPlaylist, kShuffle, kSampleRate,
-    kAbA, kAbB
+    kAbA, kAbB, kAudioDevices, kAudioDevice
 };
 }
 
@@ -126,6 +126,8 @@ bool MpvPlayer::init(std::function<void()> wakeup) {
     mpv_observe_property(m_mpv, kSubDelay, "sub-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kAbA, "ab-loop-a", MPV_FORMAT_DOUBLE);  // (none when "no")
     mpv_observe_property(m_mpv, kAbB, "ab-loop-b", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, kAudioDevices, "audio-device-list", MPV_FORMAT_NODE);
+    mpv_observe_property(m_mpv, kAudioDevice, "audio-device", MPV_FORMAT_STRING);
     mpv_observe_property(m_mpv, kSpeed, "speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kPlaylist, "playlist", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, kPlaylistPos, "playlist-pos", MPV_FORMAT_INT64);
@@ -265,6 +267,26 @@ void MpvPlayer::loadStreams(const std::string& video, const std::string& audio, 
     const char* args[] = {"loadfile", video.c_str(), "replace", "-1", opts.c_str(), nullptr};
     command(args);
     setString(m_mpv, "pause", "no");
+}
+
+void MpvPlayer::setAudioDevice(const std::string& name) {
+    if (!m_mpv) return;
+    setString(m_mpv, "audio-device", name.empty() ? "auto" : name);
+}
+
+// Not on macOS: Core Audio passes on only AC-3 and the DTS core, and only in its exclusive mode,
+// which took the device for itself and then refused plain sound on it ("can't start audio unit")
+// when a track couldn't go as it is (E-AC-3 needs 192 kHz, which macOS doesn't give HDMI). A Mac
+// sends a receiver up to 7.1 channels as PCM, uncompressed, which is at least as good.
+void MpvPlayer::setPassthrough(bool on) {
+#ifdef __APPLE__
+    on = false;
+#endif
+    if (!m_mpv || on == m_passthrough) return;
+    m_passthrough = on;
+    setString(m_mpv, "audio-spdif", on ? "ac3,eac3,dts,dts-hd,truehd" : "");
+    const char* args[] = {"ao-reload", nullptr};
+    command(args);
 }
 
 void MpvPlayer::cycleAbLoop() {
@@ -790,6 +812,29 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
             case kSubDelay:   m_state.subDelay = has ? *static_cast<double*>(prop->data) : 0.0; break;
             case kAbA:        m_state.abA = has ? *static_cast<double*>(prop->data) : -1.0; break;
             case kAbB:        m_state.abB = has ? *static_cast<double*>(prop->data) : -1.0; break;
+            case kAudioDevice:
+                m_state.audioDevice = has ? *static_cast<char**>(prop->data) : "auto";
+                break;
+            case kAudioDevices: {
+                m_state.audioDevices.clear();
+                if (!has) break;
+                const mpv_node& list = *static_cast<mpv_node*>(prop->data);
+                if (list.format != MPV_FORMAT_NODE_ARRAY) break;
+                for (int i = 0; i < list.u.list->num; ++i) {
+                    const mpv_node& d = list.u.list->values[i];
+                    if (d.format != MPV_FORMAT_NODE_MAP) continue;
+                    std::string name, desc;
+                    for (int k = 0; k < d.u.list->num; ++k) {
+                        const char* key = d.u.list->keys[k];
+                        const mpv_node& v = d.u.list->values[k];
+                        if (v.format != MPV_FORMAT_STRING) continue;
+                        if (!std::strcmp(key, "name")) name = v.u.string;
+                        else if (!std::strcmp(key, "description")) desc = v.u.string;
+                    }
+                    if (!name.empty()) m_state.audioDevices.emplace_back(name, desc.empty() ? name : desc);
+                }
+                break;
+            }
             case kSecondaryVisible: m_state.secondarySubVisible = !has || *static_cast<int*>(prop->data); break;
             case kSecondarySid: {
                 // "no", "auto" or a number

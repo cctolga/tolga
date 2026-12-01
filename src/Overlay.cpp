@@ -350,6 +350,7 @@ std::string musicViewFile() { return settingFile("music-view.txt"); }
 std::string nextEpisodeFile() { return settingFile("next-episode.txt"); }
 std::string subStyleFile() { return settingFile("subtitle-style.txt"); }
 std::string autoSubsFile() { return settingFile("auto-subtitles.txt"); }
+std::string audioOutputFile() { return settingFile("audio-output.txt"); }
 
 }  // namespace
 
@@ -366,6 +367,16 @@ void Overlay::loadTheme() {
         m_musicView = word == "glow" || word == "visualizer" ? MusicView::Glow : MusicView::Cover;
     std::ifstream ne(utf8Path(nextEpisodeFile()));
     if (ne >> word) m_nextEpisodes = word != "off";
+    std::ifstream ao(utf8Path(audioOutputFile()));  // "passthrough 0|1" then the device's name
+    {
+        int pass = 0;
+        std::string dev;
+        if (ao >> pass) {
+            std::getline(ao >> std::ws, dev);
+            m_passthrough = pass == 1;
+            if (!dev.empty()) m_audioDevice = dev;
+        }
+    }
     std::ifstream as(utf8Path(autoSubsFile()));
     if (as >> word) m_autoSubs = word == "on";
     std::ifstream ss(utf8Path(subStyleFile()));  // "size color box pos"
@@ -376,6 +387,11 @@ void Overlay::loadTheme() {
         m_subStyle.box = std::clamp(s.box, 0, 1);
         m_subStyle.pos = std::clamp(s.pos, 0, 1);
     }
+}
+
+void Overlay::saveAudioOutput() {
+    std::ofstream out(utf8Path(audioOutputFile()), std::ios::trunc);
+    out << (m_passthrough ? 1 : 0) << ' ' << m_audioDevice << '\n';
 }
 
 void Overlay::setAutoSubtitles(bool on) {
@@ -3803,6 +3819,46 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
             ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s", T("Loud scenes get softer and quiet voices louder, for watching late at night."));
             ImGui::PopTextWrapPos();
+        });
+        ImGui::Dummy({0, 18});
+        // ---- where the sound goes, and Dolby / DTS untouched to a receiver
+        section(casting, notOnTv.c_str(), [&] {
+            sectionHeader(nullptr, T("Output"), inner, nullptr);
+            // the devices of one kind of output (mpv lists every kind it has: Core Audio and its
+            // exclusive mode, PipeWire, PulseAudio and ALSA...): the kind the first one is
+            std::string kind;
+            for (const auto& d : st.audioDevices)
+                if (d.first != "auto") { kind = d.first.substr(0, d.first.find('/')); break; }
+            std::vector<std::string> names{"auto"}, labels{T("System Default")};
+            for (const auto& d : st.audioDevices)
+                if (d.first != "auto" && d.first.compare(0, kind.size() + 1, kind + "/") == 0) {
+                    names.push_back(d.first);
+                    labels.push_back(d.second);
+                }
+            int selected = 0;
+            for (size_t i = 0; i < names.size(); ++i)
+                if (names[i] == m_audioDevice) selected = int(i);
+            int picked = -1;
+            if (choiceList("##audiodev", labels, selected, inner, picked) && picked != selected) {
+                m_audioDevice = names[size_t(picked)];
+                saveAudioOutput();
+                out.setAudioOutput = true;
+            }
+#ifndef __APPLE__  // (see MpvPlayer::setPassthrough: a Mac sends the receiver PCM)
+            ImGui::Dummy({0, 14});
+            const bool on = m_passthrough;
+            if (sectionHeader(nullptr, T("Passthrough (Dolby, DTS)"), inner, &on)) {
+                m_passthrough = !m_passthrough;
+                saveAudioOutput();
+                out.setAudioOutput = true;
+            }
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                               T("Dolby Digital, DTS and TrueHD go untouched to a receiver or soundbar (HDMI, optical), "
+                                 "which decodes them. Only for a device that can: otherwise there is no sound. "
+                                 "The volume is then set on the receiver."));
+            ImGui::PopTextWrapPos();
+#endif
         });
         ImGui::Dummy({0, 24});
     } else {
