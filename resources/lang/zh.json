@@ -52,6 +52,8 @@
   "Tolga Player {} is up to date.": "Tolga Player {} 已是最新版本。",
   "Check Now": "立即检查",
   "Check for updates automatically": "自动检查更新",
+  "Download Automatically": "自动下载",
+  "When a video has no subtitles in {}, the best match is downloaded from OpenSubtitles when it opens (the language is the first one of the search).": "如果视频没有 {} 字幕，打开时会从 OpenSubtitles 下载最匹配的字幕（语言为搜索中的第一种）。",
   "Close the panel, leave full screen or picture in picture": "关闭面板，退出全屏或画中画",
   "Picture in Picture": "画中画",
   "Keyboard Shortcuts": "键盘快捷键",

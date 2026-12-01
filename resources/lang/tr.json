@@ -52,6 +52,8 @@
   "Tolga Player {} is up to date.": "Tolga Player {} güncel.",
   "Check Now": "Şimdi kontrol et",
   "Check for updates automatically": "Güncellemeleri otomatik kontrol et",
+  "Download Automatically": "Otomatik İndir",
+  "When a video has no subtitles in {}, the best match is downloaded from OpenSubtitles when it opens (the language is the first one of the search).": "Bir videoda {} altyazı yoksa, açıldığında en uygun altyazı OpenSubtitles'tan indirilir (dil, aramadaki ilk dildir).",
   "Close the panel, leave full screen or picture in picture": "Paneli kapat, tam ekrandan veya resim içinde resimden çık",
   "Picture in Picture": "Resim İçinde Resim",
   "Keyboard Shortcuts": "Klavye Kısayolları",

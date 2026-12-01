@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <cstring>
 #include <sstream>
+#include <tuple>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -289,6 +290,31 @@ static std::vector<std::string> laterInFolder(const std::string& path) {
         if (out.size() >= 300) break;
     }
     return out;
+}
+
+// ---- subtitles found on their own: does the video already have some in this language?
+// ("tr" as OpenSubtitles writes it; a file's own tracks say "tur", the bibliographic "ger"...)
+static bool hasSubtitleIn(const PlayerState& st, const std::string& lang) {
+    static const std::map<std::string, std::vector<std::string>> kThree = {
+        {"tr", {"tur"}}, {"en", {"eng"}}, {"de", {"ger", "deu"}}, {"fr", {"fre", "fra"}}, {"es", {"spa"}},
+        {"it", {"ita"}}, {"ru", {"rus"}}, {"pt", {"por"}}, {"nl", {"dut", "nld"}}, {"pl", {"pol"}},
+        {"ja", {"jpn"}}, {"ko", {"kor"}}, {"zh", {"chi", "zho"}}, {"ar", {"ara"}}, {"el", {"gre", "ell"}},
+        {"sv", {"swe"}}, {"da", {"dan"}}, {"fi", {"fin"}}, {"no", {"nor", "nob"}}, {"cs", {"cze", "ces"}},
+        {"hu", {"hun"}}, {"ro", {"rum", "ron"}}, {"bg", {"bul"}}, {"he", {"heb"}}, {"fa", {"per", "fas"}},
+        {"uk", {"ukr"}}, {"az", {"aze"}}};
+    std::string want = lang.substr(0, lang.find('-'));  // "pt-br" -> "pt"
+    for (char& c : want) c = char(std::tolower(static_cast<unsigned char>(c)));
+    for (const Track& t : st.tracks) {
+        if (t.type != "sub") continue;
+        std::string l = t.lang.substr(0, t.lang.find('-'));
+        for (char& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (l.empty()) return true;  // a subtitle in a language it doesn't say: take it as wanted
+        if (l == want) return true;
+        if (auto it = kThree.find(want); it != kThree.end())
+            for (const std::string& three : it->second)
+                if (l == three) return true;
+    }
+    return false;
 }
 
 // no moving picture: only sound (perhaps with a cover picture)
@@ -765,6 +791,8 @@ int main(int argc, char** argv) {
     // file's tracks before it says the file is loaded; noted then, the defaults of that moment
     // overwrote what was remembered for it)
     std::string settingsOf;
+    // subtitles found on their own (Subtitles panel > Download Automatically): once per video
+    struct { std::string doneFor; bool searching = false, downloading = false; uint64_t serial = 0; Uint64 since = 0; } autoSubs;
     SubtitleOcr subtitleOcr(pushWake);     // picture subtitles read as text, for the Apple TV
     int ocrPartialSeen = 0;                // the first part of a conversion already added
     std::string ocrPartialShown;           // ... its file (a later part replaces it)
@@ -1615,8 +1643,73 @@ int main(int argc, char** argv) {
                 player.addSubtitle(sub, name, lang);
                 player.setSubVisibility(true);
                 overlay.showToast(online.status().message);
-                overlay.showSubtitleList();
+                if (!autoSubs.downloading) overlay.showSubtitleList();  // (found on its own: just shown)
+                autoSubs.downloading = false;
                 redrawFrames = std::max(redrawFrames, 2);
+            }
+        }
+
+        // ---- subtitles from OpenSubtitles on their own: once this video's own settings are back
+        // (a subtitle downloaded last time comes back with them), if none is in the languages
+        // chosen for the search, the best one is downloaded: made for exactly this file first,
+        // then the most downloaded, in the first language that has one
+        {
+            const PlayerState& pst = player.state();
+            if (overlay.autoSubtitles() && !pst.idle && pst.path == settingsOf && restore.path.empty() &&
+                autoSubs.doneFor != pst.path && !pst.tracks.empty() && SDL_GetTicks() > noteSettingsFrom + 1500) {
+                autoSubs.doneFor = pst.path;
+                const OpenSubtitlesSettings os = online.settings();
+                const bool local = pst.path.find("://") == std::string::npos;
+                bool wanted = false;  // a language of the list the video has no subtitle in
+                std::stringstream ls(os.languages);
+                for (std::string l; std::getline(ls, l, ',');) {
+                    l.erase(std::remove(l.begin(), l.end(), ' '), l.end());
+                    if (!l.empty() && !hasSubtitleIn(pst, l)) wanted = true;
+                    break;  // (only the first language decides: the one the user reads best)
+                }
+                if (local && wanted && os.hasApiKey() && !isSoundFile(pst) && !online.status().busy) {
+                    trace("subtitles: none in %s here, looking online", os.languages.c_str());
+                    autoSubs.searching = true;
+                    autoSubs.serial = online.status().resultsSerial;
+                    autoSubs.since = SDL_GetTicks();
+                    online.search(pst.path, OpenSubtitles::queryFromFileName(pst.path), os.languages);
+                }
+            }
+            if (autoSubs.searching) {
+                const OpenSubtitlesStatus s = online.status();
+                if (pst.idle || pst.path != autoSubs.doneFor || SDL_GetTicks() - autoSubs.since > 60000) {
+                    autoSubs.searching = false;  // another video, or no answer
+                } else if (!s.searching && (s.resultsSerial != autoSubs.serial || s.error)) {
+                    autoSubs.searching = false;
+                    const OnlineSubtitle* best = nullptr;
+                    std::stringstream ls(online.settings().languages);
+                    for (std::string l; !best && std::getline(ls, l, ',');) {
+                        l.erase(std::remove(l.begin(), l.end(), ' '), l.end());
+                        if (l.empty() || hasSubtitleIn(pst, l)) continue;
+                        for (const OnlineSubtitle& r : s.results) {
+                            std::string rl = r.language;
+                            for (char& c : rl) c = char(std::tolower(static_cast<unsigned char>(c)));
+                            for (char& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
+                            if (rl.substr(0, rl.find('-')) != l.substr(0, l.find('-'))) continue;
+                            auto rank = [](const OnlineSubtitle& x) {
+                                return std::make_tuple(x.hashMatch, !x.hearingImpaired, x.downloads);
+                            };
+                            if (!best || rank(r) > rank(*best)) best = &r;
+                        }
+                    }
+                    if (best) {
+                        trace("subtitles: downloading %s (%s)", best->fileName.c_str(), best->language.c_str());
+                        autoSubs.downloading = true;
+                        online.download(*best);
+                    } else {
+                        trace("subtitles: nothing online for this video");
+                    }
+                }
+            }
+            // a download that failed (the daily limit...): a later one by hand opens the list again
+            if (autoSubs.downloading) {
+                const OpenSubtitlesStatus s = online.status();
+                if (!s.busy && s.downloadingId == 0 && s.error) autoSubs.downloading = false;
             }
         }
 

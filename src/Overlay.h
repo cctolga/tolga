@@ -235,6 +235,9 @@ public:
     // Settings > Next Episode: a video opened on its own brings the ones after it in its folder,
     // and a card offers the next one in the last seconds (on by default)
     bool nextEpisodes() const { return m_nextEpisodes; }
+    // Subtitles panel > Download Automatically: when a video has none in the first of the
+    // search's languages, the best one from OpenSubtitles (off by default; remembered)
+    bool autoSubtitles() const { return m_autoSubs; }
     // picture in picture is on (its button on the control bar shows it)
     void setPip(bool on) { m_pip = on; }
     // How subtitles look (Subtitles panel > Style), remembered between runs. Indexes into the
@@ -383,6 +386,8 @@ private:
     SubStyle m_subStyle;
     bool m_nightMode = false;  // (for this run only)
     bool m_pip = false;
+    bool m_autoSubs = false;
+    void setAutoSubtitles(bool on);
     void saveSubStyle();
     std::string m_nextName;
     int m_nextSecs = -1;

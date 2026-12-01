@@ -52,6 +52,8 @@
   "Tolga Player {} is up to date.": "O Tolga Player {} está atualizado.",
   "Check Now": "Verificar agora",
   "Check for updates automatically": "Procurar atualizações automaticamente",
+  "Download Automatically": "Baixar automaticamente",
+  "When a video has no subtitles in {}, the best match is downloaded from OpenSubtitles when it opens (the language is the first one of the search).": "Quando um vídeo não tem legendas em {}, a melhor é baixada do OpenSubtitles ao abrir (o idioma é o primeiro da busca).",
   "Close the panel, leave full screen or picture in picture": "Fechar o painel, sair da tela cheia ou do picture in picture",
   "Picture in Picture": "Picture in Picture",
   "Keyboard Shortcuts": "Atalhos de teclado",

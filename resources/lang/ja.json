@@ -52,6 +52,8 @@
   "Tolga Player {} is up to date.": "Tolga Player {} は最新です。",
   "Check Now": "今すぐ確認",
   "Check for updates automatically": "アップデートを自動的に確認",
+  "Download Automatically": "自動でダウンロード",
+  "When a video has no subtitles in {}, the best match is downloaded from OpenSubtitles when it opens (the language is the first one of the search).": "動画に {} の字幕がない場合、開いたときに OpenSubtitles から最適な字幕をダウンロードします（言語は検索の最初の言語です）。",
   "Close the panel, leave full screen or picture in picture": "パネルを閉じる、フルスクリーンやピクチャ・イン・ピクチャを終了",
   "Picture in Picture": "ピクチャ・イン・ピクチャ",
   "Keyboard Shortcuts": "キーボードショートカット",

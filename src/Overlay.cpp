@@ -349,6 +349,7 @@ std::string qualityFile() { return settingFile("video-quality.txt"); }
 std::string musicViewFile() { return settingFile("music-view.txt"); }
 std::string nextEpisodeFile() { return settingFile("next-episode.txt"); }
 std::string subStyleFile() { return settingFile("subtitle-style.txt"); }
+std::string autoSubsFile() { return settingFile("auto-subtitles.txt"); }
 
 }  // namespace
 
@@ -365,6 +366,8 @@ void Overlay::loadTheme() {
         m_musicView = word == "glow" || word == "visualizer" ? MusicView::Glow : MusicView::Cover;
     std::ifstream ne(utf8Path(nextEpisodeFile()));
     if (ne >> word) m_nextEpisodes = word != "off";
+    std::ifstream as(utf8Path(autoSubsFile()));
+    if (as >> word) m_autoSubs = word == "on";
     std::ifstream ss(utf8Path(subStyleFile()));  // "size color box pos"
     SubStyle s;
     if (ss >> s.size >> s.color >> s.box >> s.pos) {
@@ -373,6 +376,12 @@ void Overlay::loadTheme() {
         m_subStyle.box = std::clamp(s.box, 0, 1);
         m_subStyle.pos = std::clamp(s.pos, 0, 1);
     }
+}
+
+void Overlay::setAutoSubtitles(bool on) {
+    m_autoSubs = on;
+    std::ofstream out(utf8Path(autoSubsFile()), std::ios::trunc);
+    out << (on ? "on" : "off") << '\n';
 }
 
 void Overlay::saveSubStyle() {
@@ -3654,6 +3663,20 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
             }
         }
         ImGui::Dummy({0, 40});
+        // ---- found on their own, for the next videos
+        {
+            const bool on = m_autoSubs;
+            if (sectionHeader(nullptr, T("Download Automatically"), inner, &on)) setAutoSubtitles(!m_autoSubs);
+            std::string first = online.settings ? online.settings->languages : std::string("tr");
+            first = first.substr(0, first.find(','));
+            first.erase(std::remove(first.begin(), first.end(), ' '), first.end());
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                               TF("When a video has no subtitles in {}, the best match is downloaded from OpenSubtitles "
+                                  "when it opens (the language is the first one of the search).", {first}).c_str());
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::Dummy({0, 24});
     } else if (m_panelTab == PanelTab::Audio) {
         section(casting && !castHls, notOnTv.c_str(), [&] {
             sectionHeader(nullptr, T("Audio Track"), inner, nullptr);

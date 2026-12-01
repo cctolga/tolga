@@ -52,6 +52,8 @@
   "Tolga Player {} is up to date.": "Tolga Player {}은(는) 최신 버전입니다.",
   "Check Now": "지금 확인",
   "Check for updates automatically": "자동으로 업데이트 확인",
+  "Download Automatically": "자동으로 다운로드",
+  "When a video has no subtitles in {}, the best match is downloaded from OpenSubtitles when it opens (the language is the first one of the search).": "동영상에 {} 자막이 없으면 열 때 OpenSubtitles에서 가장 알맞은 자막을 받습니다(언어는 검색의 첫 번째 언어).",
   "Close the panel, leave full screen or picture in picture": "패널 닫기, 전체 화면이나 PIP 종료",
   "Picture in Picture": "PIP 모드",
   "Keyboard Shortcuts": "키보드 단축키",
