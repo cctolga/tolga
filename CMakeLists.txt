@@ -175,6 +175,7 @@ add_executable(tolga
   src/Thumbnailer.cpp
   src/ImageCodec.cpp
   src/Updater.cpp
+  src/Keymap.cpp
   src/VideoSettings.cpp
   src/RecentFiles.cpp
   src/ResumePositions.cpp

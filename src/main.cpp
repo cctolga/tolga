@@ -23,6 +23,7 @@
 #include "I18n.h"
 #include "Overlay.h"
 #include "Paths.h"
+#include "Keymap.h"
 #include <nlohmann/json.hpp>
 
 #include <SDL3/SDL.h>
@@ -815,6 +816,7 @@ int main(int argc, char** argv) {
         configDir = pref;
         SDL_free(pref);
     }
+    keys::load(configDir.empty() ? std::string() : configDir + "keys.txt");  // the keyboard shortcuts as set
 
     // AirPlay comes from the AirPlay module of the official app (see include/tolga/AirPlayApi.h).
     // Receivers are discovered in the background from the start, so the list is already
@@ -1712,19 +1714,37 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_KEY_DOWN: {
                     if (overlay.wantsKeyboard()) break;
                     overlay.poke();
-                    const bool cmd = (e.key.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) != 0;
-                    switch (e.key.key) {
-                    case SDLK_SPACE:
-                        if (castActive()) airplay->setPaused(castStatus.phase != CastStatus::Phase::Paused);
-                        else              player.togglePause();
+                    // Settings > Keyboard Shortcuts is waiting for new keys for an action
+                    if (const int capturing = overlay.capturingKey(); capturing >= 0) {
+                        const SDL_Keycode k = e.key.key;
+                        const bool modifierOnly = k == SDLK_LSHIFT || k == SDLK_RSHIFT || k == SDLK_LCTRL || k == SDLK_RCTRL ||
+                                                  k == SDLK_LALT || k == SDLK_RALT || k == SDLK_LGUI || k == SDLK_RGUI;
+                        if (modifierOnly) break;
+                        if (k == SDLK_ESCAPE) {
+                            overlay.stopCapture();
+                        } else {
+                            const keys::Combo c = k == SDLK_BACKSPACE || k == SDLK_DELETE ? keys::Combo{} : keys::fromEvent(e.key);
+                            const keys::Action lost = keys::set(keys::Action(capturing), c);
+                            if (lost != keys::None)
+                                overlay.showToast(TF("\"{}\" no longer has a key.", {T(keys::label(lost))}));
+                            overlay.stopCapture();
+                        }
+                        redrawFrames = std::max(redrawFrames, 2);
                         break;
+                    }
+                    if (e.key.key == SDLK_ESCAPE) {
+                        if (overlay.licenseOpen())       overlay.closeLicenseDialog();
+                        else if (overlay.resultsOpen())  overlay.closeResults();
+                        else if (overlay.panelOpen())    overlay.closePanel();
+                        else if (overlay.playlistOpen()) overlay.closePlaylist();
+                        else if (pip.on)                 leavePip();
+                        else if (fullscreen)     toggleFullscreen();
+                        break;
+                    }
 #ifndef __APPLE__
                     // the keyboard's media keys (on macOS they come through Now Playing instead)
-                    case SDLK_MEDIA_PLAY_PAUSE:
-                    case SDLK_MEDIA_PLAY:
-                    case SDLK_MEDIA_PAUSE:
-                    case SDLK_MEDIA_NEXT_TRACK:
-                    case SDLK_MEDIA_PREVIOUS_TRACK: {
+                    if (e.key.key == SDLK_MEDIA_PLAY_PAUSE || e.key.key == SDLK_MEDIA_PLAY || e.key.key == SDLK_MEDIA_PAUSE ||
+                        e.key.key == SDLK_MEDIA_NEXT_TRACK || e.key.key == SDLK_MEDIA_PREVIOUS_TRACK) {
                         SDL_Event ev{};
                         ev.type = g_mediaEvent;
                         ev.user.code = e.key.key == SDLK_MEDIA_PLAY_PAUSE ? MediaTogglePause
@@ -1736,43 +1756,37 @@ int main(int argc, char** argv) {
                         break;
                     }
 #endif
-                    case SDLK_LEFT:
+                    // the rest as set in Settings > Keyboard Shortcuts (see Keymap.h)
+                    switch (keys::find(e.key)) {
+                    case keys::PlayPause:
+                        if (castActive()) airplay->setPaused(castStatus.phase != CastStatus::Phase::Paused);
+                        else              player.togglePause();
+                        break;
+                    case keys::SeekBack:
                         if (castActive()) airplay->seek(castStatus.position - 5);
                         else              player.seekRelative(-5);
                         break;
-                    case SDLK_RIGHT:
+                    case keys::SeekForward:
                         if (castActive()) airplay->seek(castStatus.position + 5);
                         else              player.seekRelative(5);
                         break;
-                    case SDLK_UP:     player.setVolume(std::min(100.0, player.state().volume + 5)); break;
-                    case SDLK_DOWN:   player.setVolume(std::max(0.0, player.state().volume - 5)); break;
-                    case SDLK_M:      player.toggleMute(); break;
-                    case SDLK_F:      toggleFullscreen(); break;
-                    case SDLK_V:      player.toggleSubVisibility(); break;
-                    case SDLK_J:      player.cycleSubtitle(); break;
-                    case SDLK_O:      if (cmd) showOpenDialog(window); break;
-                    case SDLK_U:      if (cmd) openUrlDialog(); break;
-                    case SDLK_Q:      if (cmd) running = false; break;
-                    case SDLK_ESCAPE:
-                        if (overlay.licenseOpen())       overlay.closeLicenseDialog();
-                        else if (overlay.resultsOpen())  overlay.closeResults();
-                        else if (overlay.panelOpen())    overlay.closePanel();
-                        else if (overlay.playlistOpen()) overlay.closePlaylist();
-                        else if (pip.on)                 leavePip();
-                        else if (fullscreen)     toggleFullscreen();
-                        break;
-                    case SDLK_S:
-                        if (cmd && (e.key.mod & SDL_KMOD_SHIFT)) takeScreenshot();  // Cmd/Ctrl+Shift+S
-                        else if (!cmd) overlay.togglePanel(Overlay::PanelTab::Subtitles);
-                        break;
-                    case SDLK_A: if (!cmd) overlay.togglePanel(Overlay::PanelTab::Audio); break;
-                    case SDLK_P:
-                        if (cmd && (e.key.mod & SDL_KMOD_SHIFT)) togglePip();  // Cmd/Ctrl+Shift+P
-                        else if (!cmd) overlay.togglePlaylist();
-                        break;
-                    case SDLK_N: if (!cmd) { player.playNext(); holdWhileCasting(); } break;
-                    case SDLK_L:
-                        if (!cmd && !castActive()) {
+                    case keys::VolumeUp:        player.setVolume(std::min(100.0, player.state().volume + 5)); break;
+                    case keys::VolumeDown:      player.setVolume(std::max(0.0, player.state().volume - 5)); break;
+                    case keys::Mute:            player.toggleMute(); break;
+                    case keys::FullScreen:      toggleFullscreen(); break;
+                    case keys::SubtitlesToggle: player.toggleSubVisibility(); break;
+                    case keys::SubtitleCycle:   player.cycleSubtitle(); break;
+                    case keys::OpenFile:        showOpenDialog(window); break;
+                    case keys::OpenUrl:         openUrlDialog(); break;
+                    case keys::Quit:            running = false; break;
+                    case keys::Screenshot:      takeScreenshot(); break;
+                    case keys::SubtitlesPanel:  overlay.togglePanel(Overlay::PanelTab::Subtitles); break;
+                    case keys::AudioPanel:      overlay.togglePanel(Overlay::PanelTab::Audio); break;
+                    case keys::PictureInPicture: togglePip(); break;
+                    case keys::Playlist:        overlay.togglePlaylist(); break;
+                    case keys::Next:            player.playNext(); holdWhileCasting(); break;
+                    case keys::AbLoop:
+                        if (!castActive()) {
                             player.cycleAbLoop();
                             const PlayerState& pst = player.state();  // (the state before this press)
                             overlay.showToast(pst.abA < 0 ? T("Loop start set. Press L again at its end.")
@@ -1780,8 +1794,8 @@ int main(int argc, char** argv) {
                                                             : T("Loop off."));
                         }
                         break;
-                    case SDLK_PERIOD: if (!cmd && !castActive()) player.frameStep(false); break;
-                    case SDLK_COMMA:  if (!cmd && !castActive()) player.frameStep(true); break;
+                    case keys::FrameForward: if (!castActive()) player.frameStep(false); break;
+                    case keys::FrameBack:    if (!castActive()) player.frameStep(true); break;
                     default: break;
                     }
                     break;

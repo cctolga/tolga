@@ -290,6 +290,9 @@ public:
     // Open URL (Cmd/Ctrl+U): a field for a web address, `prefill` from the clipboard when it is one
     void openUrlDialog(const std::string& prefill);
     bool urlDialogOpen() const { return m_urlOpen; }
+    // Settings > Keyboard Shortcuts waiting for new keys: the action (keys::Action), or -1
+    int capturingKey() const { return m_captureKey; }
+    void stopCapture() { m_captureKey = -1; }
     bool aboutOpen() const { return m_aboutOpen; }
     void closeLicenseDialog() { m_licenseOpen = false; }
     bool licenseOpen() const { return m_licenseOpen; }
@@ -329,6 +332,7 @@ private:
     void drawNextUp(OverlayActions& out);
     void drawUrlDialog(OverlayActions& out);
     bool m_urlOpen = false, m_urlFirst = false;
+    int m_captureKey = -1;
     char m_urlBuf[4096] = {};
 
     SDL_Window* m_window = nullptr;

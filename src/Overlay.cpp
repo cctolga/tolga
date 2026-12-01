@@ -1,4 +1,5 @@
 #include "Overlay.h"
+#include "Keymap.h"
 #include <cstdlib>
 #include <limits>
 #include "I18n.h"
@@ -111,15 +112,6 @@ void iconVolume(ImDrawList* dl, ImVec2 c, float s, ImU32 color, double volume, b
         dl->PathArcTo({wx - h * 0.2f, c.y}, r, -0.9f, 0.9f, 12);
         dl->PathStroke(color, 0, 1.6f);
     }
-}
-
-// "Cmd+O" on a Mac, "Ctrl+O" elsewhere
-std::string shortcutKeys(const char* rest) {
-#ifdef __APPLE__
-    return std::string("Cmd+") + rest;
-#else
-    return std::string("Ctrl+") + rest;
-#endif
 }
 
 // picture in picture: a screen with a small picture in its bottom right corner (filled when on)
@@ -604,6 +596,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     }
 
     OverlayActions out;
+    if (!m_panelOpen || m_panelTab != PanelTab::General) m_captureKey = -1;  // (left without new keys)
     if (m_glowOn && !st.idle && !cast) drawGlow(st, dt);
     if (cast && !st.idle) drawCastScreen(st, *cast);
     if (st.idle) {
@@ -1609,7 +1602,7 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     if (iconButton("##pip", pipC, 15, a)) out.togglePip = true;
     iconPip(dl, pipC, 18, white, m_pip);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip("%s", (std::string(T("Picture in Picture")) + "  " + shortcutKeys("Shift+P")).c_str());
+        ImGui::SetTooltip("%s", (std::string(T("Picture in Picture")) + "  " + keys::text(keys::get(keys::PictureInPicture))).c_str());
 
     const ImVec2 apC{pipC.x - step, row1};
     if (iconButton("##airplay", apC, 15, a)) {
@@ -3263,46 +3256,52 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
     // ---- the keyboard: every shortcut, so they can be found
     sectionHeader(nullptr, T("Keyboard Shortcuts"), inner, nullptr);
     {
-        struct Key { std::string keys; const char* what; };
-        const Key keys[] = {
-            {T("Space"), "Play / Pause"},
-            {"\xE2\x86\x90  \xE2\x86\x92", "5 seconds back / forward"},
-            {"\xE2\x86\x91  \xE2\x86\x93", "Volume"},
-            {"M", "Mute"},
-            {"F", "Full Screen"},
-            {"N", "Next in the playlist"},
-            {"P", "Playlist"},
-            {"A", "Audio panel"},
-            {"S", "Subtitles panel"},
-            {"V", "Show / hide subtitles"},
-            {"J", "Next subtitle track"},
-            {"L", "A-B loop: start, end, off"},
-            {".  ,", "One frame forward / back"},
-            {shortcutKeys("O"), "Open File..."},
-            {shortcutKeys("U"), "Open URL..."},
-            {shortcutKeys("Shift+S"), "Take Screenshot"},
-            {shortcutKeys("Shift+P"), "Picture in Picture"},
-            {"Esc", "Close the panel, leave full screen or picture in picture"},
-            {shortcutKeys("Q"), "Quit"},
-        };
+        // every action with its keys; a click on the keys waits for new ones
         const float rowH = 30.0f;
-        const int n = int(std::size(keys));
+        const int n = keys::Count + 1;  // (+ Escape, which can't be changed)
         const ImVec2 p = card(inner, 12.0f + rowH * n);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImFont* font = ImGui::GetFont();
         const float fs = ImGui::GetFontSize();
         for (int i = 0; i < n; ++i) {
+            const bool fixed = i == keys::Count;
             const float y = p.y + 6 + rowH * i;
-            dl->AddText(font, fs, {p.x + 18, y + (rowH - fs) * 0.5f}, TC(255, 255, 255, 210), T(keys[i].what));
-            // the keys in a small key cap on the right
-            const ImVec2 ks = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, keys[i].keys.c_str());
+            const char* what = fixed ? "Close the panel, leave full screen or picture in picture" : keys::label(keys::Action(i));
+            const bool waiting = !fixed && m_captureKey == i;
+            const std::string k = fixed ? std::string("Esc") : waiting ? std::string(T("Press keys...")) : keys::text(keys::get(keys::Action(i)));
+            dl->AddText(font, fs, {p.x + 18, y + (rowH - fs) * 0.5f}, TC(255, 255, 255, 210), T(what));
+            // the keys in a small key cap on the right; clicking it waits for new keys
+            const ImVec2 ks = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, k.c_str());
             const ImVec2 k1{p.x + inner - 18, y + rowH * 0.5f + 11};
-            const ImVec2 k0{k1.x - ks.x - 16, y + rowH * 0.5f - 11};
-            dl->AddRectFilled(k0, k1, TC(255, 255, 255, 18), 5.0f);
-            dl->AddText(font, fs, {k0.x + 8, y + (rowH - fs) * 0.5f}, TC(255, 255, 255, 200), keys[i].keys.c_str());
+            const ImVec2 k0{k1.x - std::max(ks.x + 16, 34.0f), y + rowH * 0.5f - 11};
+            bool hov = false;
+            if (!fixed) {
+                ImGui::SetCursorScreenPos(k0);
+                ImGui::PushID(i);
+                if (ImGui::InvisibleButton("##key", {k1.x - k0.x, k1.y - k0.y})) m_captureKey = waiting ? -1 : i;
+                hov = ImGui::IsItemHovered();
+                ImGui::PopID();
+                if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
+            dl->AddRectFilled(k0, k1, waiting ? TC(34, 196, 186, 255) : TC(255, 255, 255, hov ? 40 : 18), 5.0f);
+            dl->AddText(font, fs, {k0.x + (k1.x - k0.x - ks.x) * 0.5f, y + (rowH - fs) * 0.5f},
+                        waiting ? TC(255, 255, 255, 255) : TC(255, 255, 255, fixed ? 120 : 200), k.c_str());
         }
         ImGui::SetCursorScreenPos({p.x, p.y + 12.0f + rowH * n});
         ImGui::Dummy({inner, 0});
+        ImGui::Dummy({0, 6});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+        ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                           T("Click a key to change it, then press the new keys. Backspace leaves an action without a key, Esc cancels."));
+        ImGui::PopTextWrapPos();
+        if (!keys::isDefault()) {
+            ImGui::Dummy({0, 8});
+            if (pillButton(T("Reset to Defaults"), ImGui::GetCursorScreenPos(), 30.0f)) {
+                keys::resetAll();
+                m_captureKey = -1;
+            }
+            ImGui::Dummy({0, 34});
+        }
     }
     ImGui::Dummy({0, 18});
 
@@ -3874,9 +3873,9 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
             if (pillButton(T("Take Screenshot"), bp)) out.screenshot = true;
             // its keys, next to it
             const float bw = ImGui::CalcTextSize(T("Take Screenshot")).x + 40.0f;
-            const std::string keys = shortcutKeys("Shift+S");
+            const std::string shot = keys::text(keys::get(keys::Screenshot));
             ImGui::GetWindowDrawList()->AddText({bp.x + bw + 12, bp.y + (34 - ImGui::GetFontSize()) * 0.5f},
-                                                TC(255, 255, 255, 120), keys.c_str());
+                                                TC(255, 255, 255, 120), shot.c_str());
             ImGui::Dummy({0, 40});
         }
         ImGui::Dummy({0, 24});
