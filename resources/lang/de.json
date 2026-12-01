@@ -52,6 +52,7 @@
   "Tolga Player {} is up to date.": "Tolga Player {} ist aktuell.",
   "Check Now": "Jetzt prüfen",
   "Check for updates automatically": "Automatisch nach Updates suchen",
+  "No file manager was found to connect to {}. Connect to it in your file manager, then open the video from there.": "Kein Dateimanager gefunden, um {} zu verbinden. Verbinde dich im Dateimanager und öffne das Video von dort.",
   "Videos on web pages like YouTube need yt-dlp. Install it with this command in a terminal, then press Open again:": "Videos auf Seiten wie YouTube brauchen yt-dlp. Installiere es mit diesem Befehl in einem Terminal und klicke dann erneut auf Öffnen:",
   "Copy": "Kopieren",
   "Copied": "Kopiert",

@@ -52,6 +52,7 @@
   "Tolga Player {} is up to date.": "O Tolga Player {} está atualizado.",
   "Check Now": "Verificar agora",
   "Check for updates automatically": "Procurar atualizações automaticamente",
+  "No file manager was found to connect to {}. Connect to it in your file manager, then open the video from there.": "Nenhum gerenciador de arquivos encontrado para conectar a {}. Conecte-se no seu gerenciador e abra o vídeo de lá.",
   "Videos on web pages like YouTube need yt-dlp. Install it with this command in a terminal, then press Open again:": "Vídeos de páginas como o YouTube precisam do yt-dlp. Instale-o com este comando num terminal e pressione Abrir de novo:",
   "Copy": "Copiar",
   "Copied": "Copiado",

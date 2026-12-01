@@ -52,6 +52,7 @@
   "Tolga Player {} is up to date.": "Tolga Player {} is up-to-date.",
   "Check Now": "Nu controleren",
   "Check for updates automatically": "Automatisch controleren op updates",
+  "No file manager was found to connect to {}. Connect to it in your file manager, then open the video from there.": "Geen bestandsbeheerder gevonden om met {} te verbinden. Maak verbinding in je bestandsbeheerder en open de video daarvandaan.",
   "Videos on web pages like YouTube need yt-dlp. Install it with this command in a terminal, then press Open again:": "Video's op pagina's zoals YouTube hebben yt-dlp nodig. Installeer het met deze opdracht in een terminal en klik dan opnieuw op Openen:",
   "Copy": "Kopiëren",
   "Copied": "Gekopieerd",

@@ -52,6 +52,7 @@
   "Tolga Player {} is up to date.": "Tolga Player {} güncel.",
   "Check Now": "Şimdi kontrol et",
   "Check for updates automatically": "Güncellemeleri otomatik kontrol et",
+  "No file manager was found to connect to {}. Connect to it in your file manager, then open the video from there.": "{} adresine bağlanacak bir dosya yöneticisi bulunamadı. Dosya yöneticinizde bağlanın, sonra videoyu oradan açın.",
   "Videos on web pages like YouTube need yt-dlp. Install it with this command in a terminal, then press Open again:": "YouTube gibi sayfalardaki videolar için yt-dlp gerekir. Bir terminalde bu komutla kurun, sonra tekrar Aç'a basın:",
   "Copy": "Kopyala",
   "Copied": "Kopyalandı",

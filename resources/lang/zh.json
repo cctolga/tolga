@@ -52,6 +52,7 @@
   "Tolga Player {} is up to date.": "Tolga Player {} 已是最新版本。",
   "Check Now": "立即检查",
   "Check for updates automatically": "自动检查更新",
+  "No file manager was found to connect to {}. Connect to it in your file manager, then open the video from there.": "未找到可连接 {} 的文件管理器。请在文件管理器中连接，然后从那里打开视频。",
   "Videos on web pages like YouTube need yt-dlp. Install it with this command in a terminal, then press Open again:": "YouTube 等网页上的视频需要 yt-dlp。请在终端中用此命令安装，然后再次点击“打开”：",
   "Copy": "复制",
   "Copied": "已复制",

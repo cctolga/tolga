@@ -56,6 +56,9 @@
 #include <memory>
 #ifdef __linux__
 #include <unistd.h>  // (getuid: where GVfs puts a shared folder)
+#include <spawn.h>
+#include <sys/wait.h>
+extern char** environ;
 #endif
 
 #ifndef _WIN32
@@ -1521,10 +1524,30 @@ int main(int argc, char** argv) {
         const std::string unc = "\\\\" + host + (share.empty() ? std::string() : "\\" + share);
         showOpenDialog(window, false, unc.c_str());
 #else
-        // macOS: Finder connects (it asks for the name and password, and keeps them in the
-        // Keychain); Linux: the file manager does, through GVfs
-        SDL_OpenURL(("smb://" + host + (share.empty() ? std::string() : "/" + share)).c_str());
-        if (share.empty()) return;  // (the list of its shared folders is in the Finder window)
+        const std::string smbUrl = "smb://" + host + (share.empty() ? std::string() : "/" + share);
+#ifdef __APPLE__
+        // Finder connects (it asks for the name and password, and keeps them in the Keychain)
+        SDL_OpenURL(smbUrl.c_str());
+#else
+        // the file manager connects through GVfs and asks for the password itself (smb:// has no
+        // handler of its own on most desktops: xdg-open only offers to look for one). The address
+        // goes as an argument of its own, never through a shell command line.
+        {
+            static const char* script =
+                "for fm in nautilus nemo caja thunar pcmanfm-qt pcmanfm dolphin; do "
+                "if command -v \"$fm\" >/dev/null 2>&1; then \"$fm\" \"$0\" >/dev/null 2>&1 & exit 0; fi; done; exit 1";
+            std::vector<char*> argv = {const_cast<char*>("/bin/sh"), const_cast<char*>("-c"), const_cast<char*>(script),
+                                       const_cast<char*>(smbUrl.c_str()), nullptr};
+            pid_t pid = 0;
+            int status = 1;
+            if (posix_spawn(&pid, "/bin/sh", nullptr, nullptr, argv.data(), environ) == 0) waitpid(pid, &status, 0);
+            if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+                overlay.showToast(TF("No file manager was found to connect to {}. Connect to it in your file manager, then open the video from there.", {smbUrl}));
+                return;
+            }
+        }
+#endif
+        if (share.empty()) return;  // (the list of its shared folders is in the file manager's window)
 #ifdef __APPLE__
         pendingShare = "/Volumes/" + share;
 #else
