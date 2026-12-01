@@ -18,6 +18,26 @@ libmpv (playback) + SDL3 (window, GL context, file dialog) + Dear ImGui (control
 | ![Video settings panel](docs/screenshots/video-settings.png) | ![Playlist panel](docs/screenshots/playlist.png) |
 | Video settings | Playlist |
 
+## Features
+
+- Plays almost anything (libmpv), with hardware decoding, seek-bar previews, chapters and a
+  playlist; the next episodes in the folder follow, with a countdown card.
+- Remembers each video: position, audio and subtitle tracks, delays, equalizer, picture settings.
+- AirPlay to an Apple TV from macOS, Windows and Linux: MKV, DTS/TrueHD (converted), every
+  audio track and subtitle, Blu-ray/DVD picture subtitles read into text, HDR tone-mapped for
+  SDR TVs, music with its cover.
+- Network: DLNA/UPnP media servers (Plex, Jellyfin, Emby, Kodi, minidlna, NAS boxes) found on
+  the local network, and SMB shares connected through the system (Cmd/Ctrl+K).
+- Open URL (Cmd/Ctrl+U): direct video links and HLS streams; YouTube and similar pages through
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp) when it is installed.
+- Subtitles: OpenSubtitles search, automatic download when none is in your language, style
+  (size, color, background, position).
+- Audio: output device choice, 10-band equalizer, night mode (dynamic range compression),
+  Dolby/DTS passthrough to a receiver on Windows and Linux.
+- A-B loop, frame stepping, screenshots (Pictures/Tolga Player), picture in picture.
+- Every keyboard shortcut can be changed in Settings.
+- Updates itself from inside the app (not in the Microsoft Store build, where the Store does it).
+
 ## Build on macOS
 
 ```sh
@@ -126,6 +146,9 @@ CMake downloads the prebuilt module (`libtolga_airplay.dylib`, Apple Silicon + I
 
 ## Controls
 
+The defaults below; all of them can be changed in Settings > General > Keyboard Shortcuts
+(saved in `keys.txt` in the app data folder). Cmd is Ctrl on Windows and Linux.
+
 | Key / action        | Function                 |
 |---------------------|--------------------------|
 | Space               | Play / pause             |
@@ -133,9 +156,13 @@ CMake downloads the prebuilt module (`libtolga_airplay.dylib`, Apple Silicon + I
 | Up / Down           | Volume +5 / -5           |
 | M                   | Mute                     |
 | F, double-click     | Toggle fullscreen        |
-| Esc                 | Leave fullscreen         |
-| Cmd+O / Ctrl+O      | Open file                |
-| Cmd+Q / Ctrl+Q      | Quit                     |
+| Esc                 | Close a dialog or panel, leave picture in picture or fullscreen |
+| Cmd+O               | Open file                |
+| Cmd+U               | Open URL                 |
+| Cmd+K               | Network (media servers, shared folders) |
+| Cmd+Shift+S         | Take screenshot          |
+| Cmd+Shift+P         | Picture in picture       |
+| Cmd+Q               | Quit                     |
 | Drag & drop         | Open file (.srt etc. is added as subtitle) |
 | V                   | Show / hide subtitles    |
 | J                   | Next subtitle track      |
@@ -143,6 +170,35 @@ CMake downloads the prebuilt module (`libtolga_airplay.dylib`, Apple Silicon + I
 | A                   | Audio panel              |
 | P                   | Playlist                 |
 | N                   | Next video in the playlist |
+| L                   | A-B loop: set start, set end, off |
+| . / ,               | One frame forward / back (pauses) |
+
+## Network
+
+**Network...** (Cmd/Ctrl+K, or the button on the start screen) lists the DLNA/UPnP media
+servers on the local network (SSDP discovery, ContentDirectory browsing). Open a server,
+browse its folders and play; the rest of the folder goes into the playlist, and the files
+can be cast to the Apple TV like local ones.
+
+The same window takes an SMB address (`smb://nas/Movies`). The system connects it and asks
+for the password itself: Finder on macOS, the file manager (GVfs) on Linux, Explorer on
+Windows. Tolga then opens the share's folder in the file dialog.
+
+## Open URL
+
+**Open URL...** (Cmd/Ctrl+U) plays a direct link (MP4, MKV...) or a live stream (`.m3u8`).
+For pages such as YouTube it runs `yt-dlp` when it is installed (Homebrew, winget, or the
+binary on Linux; the dialog shows the right command) and plays up to 1080p H.264 with AAC
+sound, so the video can also go to the Apple TV. libmpv is built without Lua, so its own
+ytdl hook is not used.
+
+## Audio output
+
+The Audio panel lists the output devices (speakers, headphones, HDMI, a receiver); the choice
+is kept. On Windows and Linux **Passthrough** sends Dolby Digital, Dolby Digital Plus and DTS
+untouched to a receiver. macOS has no passthrough (Core Audio only allows AC-3 and locks the
+device); multichannel PCM is sent instead. **Night mode** compresses loud scenes and keeps
+voices at the same level.
 
 ## AirPlay
 
@@ -181,8 +237,9 @@ with the controls.
 
 Hovering over the seek bar shows a small picture of that moment (like IINA). When a local
 file opens, ffmpeg reads only its keyframes in the background and keeps one small frame
-every few seconds (at most 240 per file); previews appear as they become ready. Streams
-(http URLs) have no preview.
+every few seconds (at most 240 per file); previews appear as they become ready. For files
+on the network (media servers, shared folders, links) the previews start about 12 seconds
+after opening, so they don't compete with playback.
 
 ## Playlist
 
@@ -243,6 +300,10 @@ one from `scripts/build-deps.sh`, which on Windows uses the system's TLS, Schann
 - `src/MpvPlayer.*`  wrapper around libmpv and its OpenGL render API
 - `src/Overlay.*`    ImGui controls: floating bar, side panel, playlist, dialogs
 - `src/OpenSubtitles.*`  OpenSubtitles.com search and download
+- `src/Dlna.*`       DLNA/UPnP discovery (SSDP) and ContentDirectory browsing
+- `src/Keymap.*`     keyboard shortcuts and their settings file
+- `src/SingleInstance.*`  files opened from outside go to the running window (Windows, Linux)
+- `src/Updater.*`    update check, download and install
 - `src/Thumbnailer.*`, `src/DurationCache.*`, `src/Ffmpeg.*`  seek previews and file lengths (ffmpeg/ffprobe)
 - `include/tolga/AirPlayApi.h`  interface to the AirPlay module
 - `cmake/AirPlayPrebuilt.cmake`  version, URL and SHA-256 of the prebuilt AirPlay module
