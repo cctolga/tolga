@@ -23,6 +23,7 @@
 #include "I18n.h"
 #include "Overlay.h"
 #include "Paths.h"
+#include <nlohmann/json.hpp>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
@@ -50,6 +51,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <memory>
 
 #ifndef _WIN32
 #include <csignal>
@@ -410,6 +412,56 @@ std::string embeddedCover(const std::string& path) {
     return proc.wait() == 0 ? png : std::string();
 }
 
+// ---- web pages with a video (YouTube...): yt-dlp, when it is installed, finds the streams
+// (mpv's own way to it needs Lua, which our libmpv is built without)
+static std::string findYtDlp() {
+#ifdef _WIN32
+    const char* names[] = {"yt-dlp.exe"};
+    const char sep = ';';
+#else
+    const char* names[] = {"yt-dlp"};
+    const char sep = ':';
+#endif
+    std::vector<std::string> dirs;
+    if (const char* path = std::getenv("PATH")) {
+        std::stringstream ss(path);
+        for (std::string d; std::getline(ss, d, sep);) if (!d.empty()) dirs.push_back(d);
+    }
+    // (an app started from the Dock or Finder gets a short PATH)
+    for (const char* d : {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}) dirs.push_back(d);
+#ifdef _WIN32
+    if (const char* home = std::getenv("LOCALAPPDATA")) dirs.push_back(std::string(home) + "\\Microsoft\\WinGet\\Links");
+#else
+    if (const char* home = std::getenv("HOME")) dirs.push_back(std::string(home) + "/.local/bin");
+#endif
+    for (const std::string& d : dirs)
+        for (const char* n : names) {
+            std::error_code ec;
+            const std::filesystem::path p = utf8Path(d) / n;
+            if (std::filesystem::is_regular_file(p, ec)) return utf8String(p);
+        }
+    return {};
+}
+
+// a page, not a video file: its address is given to yt-dlp
+static bool isVideoPage(const std::string& url) {
+    std::string u = url;
+    for (char& c : u) c = char(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* site : {"youtube.com/", "youtu.be/", "vimeo.com/", "dailymotion.com/", "twitch.tv/", "x.com/",
+                             "twitter.com/", "instagram.com/", "tiktok.com/", "facebook.com/", "soundcloud.com/"})
+        if (u.find(site) != std::string::npos) return true;
+    return false;
+}
+
+struct PageStreams {
+    std::mutex m;
+    bool done = false;
+    std::string page, title, video, audio, error;
+    std::string manifest;  // the page's HLS (picture and sound together): what the Apple TV is sent
+};
+// the HLS address to send to the TV instead of a page video's two streams (by the video stream's address)
+std::map<std::string, std::string> g_castUrlFor;
+
 // The last playlist (2 videos or more), kept so the idle screen can offer to continue it:
 // last-playlist.txt in the config folder, the index it was at, then a path per line.
 struct LastPlaylist {
@@ -480,7 +532,10 @@ void showSubtitleDialog(SDL_Window* window) {
 
 void showOpenDialog(SDL_Window* window, bool add = false) {
     static const SDL_DialogFileFilter filters[] = {
-        {T("Video"), "mkv;mp4;m4v;mov;avi;webm;wmv;flv;ts;m2ts;mpg;mpeg;ogv;3gp"},
+        {T("Videos, music and playlists"),
+         "mkv;mp4;m4v;mov;avi;webm;wmv;flv;ts;m2ts;mts;mpg;mpeg;vob;ogv;3gp;"
+         "mp3;flac;m4a;aac;wav;ogg;opus;wma;aiff;aif;ape;wv;mka;"
+         "m3u;m3u8;pls;cue"},
         {T("All files"), "*"},
     };
     SDL_ShowOpenFileDialog(onFileDialog, reinterpret_cast<void*>(intptr_t(add ? 2 : 0)), window, filters, 2,
@@ -874,7 +929,11 @@ int main(int argc, char** argv) {
         for (const AirPlayTarget& d : airplayDevices) {
             if (d.deviceId != deviceId) continue;
             std::string reason;
-            if (!airplay->canCast(st.path, tracks, reason)) {
+            // a page's video (YouTube...): the TV gets the page's HLS, picture and sound together
+            // (the two separate streams played here would reach it without the sound)
+            const auto page = g_castUrlFor.find(st.path);
+            const std::string media = page != g_castUrlFor.end() ? page->second : st.path;
+            if (!airplay->canCast(media, tracks, reason)) {
                 reason = T(reason.c_str());  // the module's English, translated when known
                 if (castStatus.active() || castStatus.phase == CastStatus::Phase::Ended) {
                     // another video was picked while casting and the TV can't play it: end the
@@ -908,7 +967,7 @@ int main(int argc, char** argv) {
             castPath = st.path;
             std::fprintf(stderr, "[sync] cast starts with audio %lld sub %lld (visible %d)\n", (long long)castSentAudio,
                          (long long)castSentSub, int(st.subVisible));
-            airplay->startCast(d.deviceId, st.path, startAt >= 0 ? startAt : st.timePos, st.duration, tracks, st.subDelay);
+            airplay->startCast(d.deviceId, media, startAt >= 0 ? startAt : st.timePos, st.duration, tracks, st.subDelay);
             return;
         }
     };
@@ -1298,6 +1357,91 @@ int main(int argc, char** argv) {
     Uint64 tAfterDraw = 0;
     // The picture now (with its subtitles) as a JPEG in Pictures/Tolga Player:
     // "<name> 00.12.34.jpg". Not while casting (the picture here is not the TV's).
+    // ---- Open URL: a video's address goes straight to mpv; a page (YouTube...) to yt-dlp first
+    std::shared_ptr<PageStreams> pageJob;
+    auto openUrlDialog = [&] {
+        std::string clip;
+        if (char* c = SDL_GetClipboardText()) {
+            clip = c;
+            SDL_free(c);
+        }
+        clip.erase(0, clip.find_first_not_of(" \t\r\n"));
+        clip.erase(clip.find_last_not_of(" \t\r\n") + 1);
+        const bool isUrl = clip.find("://") != std::string::npos && clip.find_first_of(" \n") == std::string::npos;
+        overlay.openUrlDialog(isUrl ? clip : std::string());
+        redrawFrames = std::max(redrawFrames, 2);
+    };
+    auto openUrl = [&](std::string url) {
+        if (url.find("://") == std::string::npos) url = "https://" + url;  // "youtu.be/..." typed without it
+        if (!isVideoPage(url)) {
+            player.load(url);
+            holdWhileCasting();
+            return;
+        }
+        const std::string ytdlp = findYtDlp();
+        if (ytdlp.empty()) {
+            overlay.showToast(T("Videos on web pages like YouTube need yt-dlp. Install it (for example: brew install yt-dlp) and try again."));
+            return;
+        }
+        overlay.showToast(T("Looking up the video..."));
+        auto job = std::make_shared<PageStreams>();
+        job->page = url;
+        pageJob = job;
+        std::thread([job, ytdlp, url, wake = pushWake] {
+            tolga_sub::Process proc;
+            // H.264 up to 1080p first (decoded by the graphics chip everywhere, and the Apple TV
+            // takes it as it is), then whatever is best
+            // -j: everything about it as JSON (the chosen streams, and the page's HLS manifest)
+            const bool ok = proc.start({ytdlp, "--no-playlist", "--no-warnings", "-f",
+                                        "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+                                        "-j", url});
+            std::string out;
+            if (ok) {
+                char buf[16384];
+                for (;;) {
+                    const long n = proc.read(buf, sizeof buf, 60000);
+                    if (n <= 0) break;
+                    out.append(buf, size_t(n));
+                }
+            }
+            const int code = ok ? proc.wait() : -1;
+            const nlohmann::json j = nlohmann::json::parse(out, nullptr, false);
+            std::string title, video, audio, manifest;
+            if (code == 0 && j.is_object()) {
+                title = j.value("title", std::string());
+                if (j.contains("requested_formats") && j["requested_formats"].is_array()) {
+                    for (const auto& f : j["requested_formats"]) {
+                        const std::string u = f.value("url", std::string());
+                        if (f.value("vcodec", std::string("none")) != "none") video = u;
+                        else audio = u;
+                    }
+                } else {
+                    video = j.value("url", std::string());
+                }
+                // the HLS master playlist (video and audio renditions), when the page has one
+                if (j.contains("formats") && j["formats"].is_array())
+                    for (const auto& f : j["formats"]) {
+                        const std::string m = f.value("manifest_url", std::string());
+                        if (f.value("protocol", std::string()).rfind("m3u8", 0) == 0 && !m.empty()) {
+                            manifest = m;
+                            break;
+                        }
+                    }
+            }
+            std::lock_guard<std::mutex> lock(job->m);
+            if (!video.empty()) {
+                job->title = title;
+                job->video = video;
+                job->audio = audio;
+                job->manifest = manifest;
+            } else {
+                job->error = "failed";
+            }
+            job->done = true;
+            wake();
+        }).detach();
+    };
+
     auto takeScreenshot = [&] {
         const PlayerState& pst = player.state();
         if (pst.idle || castStatus.active()) return;
@@ -1604,6 +1748,7 @@ int main(int argc, char** argv) {
                     case SDLK_V:      player.toggleSubVisibility(); break;
                     case SDLK_J:      player.cycleSubtitle(); break;
                     case SDLK_O:      if (cmd) showOpenDialog(window); break;
+                    case SDLK_U:      if (cmd) openUrlDialog(); break;
                     case SDLK_Q:      if (cmd) running = false; break;
                     case SDLK_ESCAPE:
                         if (overlay.licenseOpen())       overlay.closeLicenseDialog();
@@ -1623,6 +1768,17 @@ int main(int argc, char** argv) {
                         else if (!cmd) overlay.togglePlaylist();
                         break;
                     case SDLK_N: if (!cmd) { player.playNext(); holdWhileCasting(); } break;
+                    case SDLK_L:
+                        if (!cmd && !castActive()) {
+                            player.cycleAbLoop();
+                            const PlayerState& pst = player.state();  // (the state before this press)
+                            overlay.showToast(pst.abA < 0 ? T("Loop start set. Press L again at its end.")
+                                              : pst.abB < 0 ? T("Looping between the two points. Press L to stop.")
+                                                            : T("Loop off."));
+                        }
+                        break;
+                    case SDLK_PERIOD: if (!cmd && !castActive()) player.frameStep(false); break;
+                    case SDLK_COMMA:  if (!cmd && !castActive()) player.frameStep(true); break;
                     default: break;
                     }
                     break;
@@ -1642,6 +1798,27 @@ int main(int argc, char** argv) {
         const Uint64 tAfterEvents = SDL_GetTicksNS();
 
         if (!running) break;
+
+        // ---- a web page's video found by yt-dlp: play it
+        if (pageJob) {
+            bool finished = false;
+            {
+            std::lock_guard<std::mutex> lock(pageJob->m);
+            finished = pageJob->done;
+            if (pageJob->done) {
+                if (pageJob->error.empty()) {
+                    trace("yt-dlp: %s (%s HLS for the TV)", pageJob->title.c_str(), pageJob->manifest.empty() ? "no" : "with");
+                    if (!pageJob->manifest.empty()) g_castUrlFor[pageJob->video] = pageJob->manifest;
+                    player.loadStreams(pageJob->video, pageJob->audio, pageJob->title);
+                    holdWhileCasting();
+                } else {
+                    overlay.showToast(T("Couldn't find a video on that page."));
+                }
+                redrawFrames = std::max(redrawFrames, 1);
+            }
+            }
+            if (finished) pageJob.reset();
+        }
 
         // ---- a subtitle downloaded from OpenSubtitles: add it and show it
         {
@@ -2356,6 +2533,8 @@ int main(int argc, char** argv) {
             SDL_PushEvent(&quit);
         }
         if (act.openFile)          showOpenDialog(window);
+        if (act.openUrlDialog)     openUrlDialog();
+        if (!act.openUrl.empty())  openUrl(act.openUrl);
         if (!act.openPath.empty()) { player.load(act.openPath.c_str()); holdWhileCasting(); folderNext = true; }
         if (act.nextPlayNow) {
             const PlayerState& pst = player.state();

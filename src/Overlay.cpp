@@ -613,6 +613,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     if (m_licenseOpen && !wantPin) drawLicenseDialog(airplay, out);
     if (m_aboutOpen && !wantPin && !m_licenseOpen) drawAbout(airplay, out);
     if (m_nextSecs >= 0 && !st.idle && !wantPin) drawNextUp(out);
+    if (m_urlOpen && !wantPin) drawUrlDialog(out);
     drawToast();
     return out;
 }
@@ -1211,18 +1212,27 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
+    // "Open File…" and "Open URL…", side by side
     const char* label = T("Open File...");
+    const char* urlLabel = T("Open URL...");
     ImVec2 ls = ImGui::CalcTextSize(label);
+    const ImVec2 us = ImGui::CalcTextSize(urlLabel);
     ImVec2 bsize{ls.x + 40, 36};
-    ImVec2 bpos{c.x - bsize.x * 0.5f, c.y + 22};
-    ImGui::SetCursorScreenPos(bpos);
-    if (ImGui::InvisibleButton("##open", bsize)) out.openFile = true;
-    const bool hov = ImGui::IsItemHovered();
+    const ImVec2 usize{us.x + 40, 36};
+    const float pair = bsize.x + 10 + usize.x;
+    ImVec2 bpos{c.x - pair * 0.5f, c.y + 22};
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(bpos, {bpos.x + bsize.x, bpos.y + bsize.y},
-                      hov ? TC(255, 255, 255, 46) : TC(255, 255, 255, 26), bsize.y * 0.5f);
-    dl->AddText({bpos.x + 20, bpos.y + (bsize.y - ls.y) * 0.5f}, TC(255, 255, 255, 235), label);
-    if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    auto pill = [&](const char* id, const char* text, ImVec2 pos, ImVec2 sz, ImVec2 tsz) {
+        ImGui::SetCursorScreenPos(pos);
+        const bool clicked = ImGui::InvisibleButton(id, sz);
+        const bool hov = ImGui::IsItemHovered();
+        dl->AddRectFilled(pos, {pos.x + sz.x, pos.y + sz.y}, hov ? TC(255, 255, 255, 46) : TC(255, 255, 255, 26), sz.y * 0.5f);
+        dl->AddText({pos.x + 20, pos.y + (sz.y - tsz.y) * 0.5f}, TC(255, 255, 255, 235), text);
+        if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        return clicked;
+    };
+    if (pill("##open", label, bpos, bsize, ls)) out.openFile = true;
+    if (pill("##openurl", urlLabel, {bpos.x + bsize.x + 10, bpos.y}, usize, us)) out.openUrlDialog = true;
 
     // the last playlist: "Continue: <the video it was at>   3 / 10"
     float listTop = bpos.y + bsize.y;
@@ -1668,6 +1678,17 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     bool released = false;
     float hoverFrac = -1.0f;
     const bool active = thinSlider("##seek", {barX, rowY}, barW, frac, a, &released, &hoverFrac);
+    // the A-B loop: its points as small marks on the bar, the part between them tinted
+    if (!cast && duration > 0 && st.abA >= 0) {
+        const ImU32 teal = col(0.18f, 0.83f, 0.78f, 1.0f, a);
+        const float xa = barX + barW * float(std::clamp(st.abA / duration, 0.0, 1.0));
+        if (st.abB >= 0) {
+            const float xb = barX + barW * float(std::clamp(st.abB / duration, 0.0, 1.0));
+            dl->AddRectFilled({std::min(xa, xb), rowY - 2.5f}, {std::max(xa, xb), rowY + 2.5f}, col(0.18f, 0.83f, 0.78f, 0.45f, a), 2.0f);
+            dl->AddRectFilled({xb - 1.0f, rowY - 7}, {xb + 1.0f, rowY + 7}, teal, 1.0f);
+        }
+        dl->AddRectFilled({xa - 1.0f, rowY - 7}, {xa + 1.0f, rowY + 7}, teal, 1.0f);
+    }
 
     if (active && duration > 0) {
         m_dragging = true;
@@ -3239,7 +3260,10 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             {"S", "Subtitles panel"},
             {"V", "Show / hide subtitles"},
             {"J", "Next subtitle track"},
+            {"L", "A-B loop: start, end, off"},
+            {".  ,", "One frame forward / back"},
             {shortcutKeys("O"), "Open File..."},
+            {shortcutKeys("U"), "Open URL..."},
             {shortcutKeys("Shift+S"), "Take Screenshot"},
             {shortcutKeys("Shift+P"), "Picture in Picture"},
             {"Esc", "Close the panel, leave full screen or picture in picture"},
@@ -3375,6 +3399,78 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
         ImGui::Dummy({inner, 0});
         ImGui::Dummy({0, 24});
     }
+}
+
+void Overlay::openUrlDialog(const std::string& prefill) {
+    std::snprintf(m_urlBuf, sizeof m_urlBuf, "%s", prefill.c_str());
+    m_urlOpen = true;
+    m_urlFirst = true;
+    poke();
+}
+
+// Open URL: a link to a video (http, an .m3u8 stream / IPTV, or a page such as YouTube's)
+void Overlay::drawUrlDialog(OverlayActions& out) {
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0, 0, 0, 0.45f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::Begin("##url_dim", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    const ImVec2 dlg{std::min(520.0f, size.x - 40.0f), 196};
+    ImGui::SetNextWindowPos({(size.x - dlg.x) * 0.5f, (size.y - dlg.y) * 0.5f});
+    ImGui::SetNextWindowSize(dlg);
+    ImGui::SetNextWindowFocus();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.10f, 0.10f, 0.12f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, TV(1, 1, 1, 0.10f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {22, 20});
+    ImGui::Begin("##url", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    m_hoveringPanel = true;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddText(ImGui::GetFont(), 19.0f, ImGui::GetCursorScreenPos(), TC(255, 255, 255, 245), T("Open URL"));
+    ImGui::Dummy({0, 28});
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + dlg.x - 44);
+    ImGui::TextDisabled("%s", T("A link to a video or a live stream (.m3u8), or a YouTube page."));
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy({0, 6});
+    if (m_urlFirst) ImGui::SetKeyboardFocusHere();
+    m_urlFirst = false;
+    const bool enter = textField("##urlfield", m_urlBuf, sizeof m_urlBuf, dlg.x - 44, ImGuiInputTextFlags_AutoSelectAll,
+                                 "https://");
+    ImGui::Dummy({0, 10});
+    const ImVec2 bsz{100, 30};
+    ImGui::SetCursorPosX(dlg.x - 22 - bsz.x * 2 - 10);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 15.0f);
+    ImGui::PushStyleColor(ImGuiCol_Button, TV(1, 1, 1, 0.08f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, TV(1, 1, 1, 0.14f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, TV(1, 1, 1, 0.20f));
+    if (ImGui::Button(T("Cancel"), bsz) || ImGui::IsKeyPressed(ImGuiKey_Escape)) m_urlOpen = false;
+    ImGui::PopStyleColor(3);
+    ImGui::SameLine(0, 10);
+    std::string url = m_urlBuf;
+    url.erase(0, url.find_first_not_of(" \t\r\n"));
+    url.erase(url.find_last_not_of(" \t\r\n") + 1);
+    const bool ready = !url.empty();
+    ImGui::PushStyleColor(ImGuiCol_Button, TV(0.07f, 0.62f, 0.60f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, TV(0.11f, 0.70f, 0.67f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, TV(0.05f, 0.52f, 0.51f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+    ImGui::BeginDisabled(!ready);
+    if ((ImGui::Button(T("Open"), bsz) || enter) && ready && m_urlOpen) {
+        out.openUrl = url;
+        m_urlOpen = false;
+    }
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(4);
+    ImGui::PopStyleVar();
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
 }
 
 // The next episode, in the last seconds of a video: a card at the bottom right, above the controls

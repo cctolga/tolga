@@ -16,7 +16,8 @@ enum PropId : uint64_t {
     kTimePos = 1, kDuration, kPause, kVolume, kMute, kIdle, kTitle, kDWidth, kDHeight,
     kTrackList, kSubVisible, kPath, kSecondarySid, kSecondaryVisible, kAudioDelay, kSubDelay,
     kSpeed, kRotate, kHwdec, kBrightness, kContrast, kSaturation, kGamma, kHue,
-    kPlaylist, kPlaylistPos, kChapterList, kChapter, kLoopFile, kLoopPlaylist, kShuffle, kSampleRate
+    kPlaylist, kPlaylistPos, kChapterList, kChapter, kLoopFile, kLoopPlaylist, kShuffle, kSampleRate,
+    kAbA, kAbB
 };
 }
 
@@ -123,6 +124,8 @@ bool MpvPlayer::init(std::function<void()> wakeup) {
     mpv_observe_property(m_mpv, kSecondarySid, "secondary-sid", MPV_FORMAT_STRING);
     mpv_observe_property(m_mpv, kAudioDelay, "audio-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kSubDelay, "sub-delay", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, kAbA, "ab-loop-a", MPV_FORMAT_DOUBLE);  // (none when "no")
+    mpv_observe_property(m_mpv, kAbB, "ab-loop-b", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kSpeed, "speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kPlaylist, "playlist", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, kPlaylistPos, "playlist-pos", MPV_FORMAT_INT64);
@@ -249,6 +252,29 @@ void MpvPlayer::load(const std::string& path) {
     const char* args[] = {"loadfile", path.c_str(), nullptr};
     command(args);
     setString(m_mpv, "pause", "no");
+}
+
+void MpvPlayer::loadStreams(const std::string& video, const std::string& audio, const std::string& title) {
+    // per-file options; %n% quotes a value of n bytes (the addresses are full of commas)
+    auto quoted = [](const std::string& v) { return "%" + std::to_string(v.size()) + "%" + v; };
+    std::string opts;
+    // ("audio-file" adds one file; the list option "audio-files" would split the address at
+    // its colons, as it does paths on Unix)
+    if (!audio.empty()) opts += "audio-file=" + quoted(audio);
+    if (!title.empty()) opts += std::string(opts.empty() ? "" : ",") + "force-media-title=" + quoted(title);
+    const char* args[] = {"loadfile", video.c_str(), "replace", "-1", opts.c_str(), nullptr};
+    command(args);
+    setString(m_mpv, "pause", "no");
+}
+
+void MpvPlayer::cycleAbLoop() {
+    const char* args[] = {"ab-loop", nullptr};  // A here, then B here, then off
+    command(args);
+}
+
+void MpvPlayer::frameStep(bool back) {
+    const char* args[] = {back ? "frame-back-step" : "frame-step", nullptr};  // (pauses)
+    command(args);
 }
 
 void MpvPlayer::togglePause() {
@@ -762,6 +788,8 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
             case kHue:        m_state.hue = has ? int(*static_cast<int64_t*>(prop->data)) : 0; break;
             case kAudioDelay: m_state.audioDelay = has ? *static_cast<double*>(prop->data) : 0.0; break;
             case kSubDelay:   m_state.subDelay = has ? *static_cast<double*>(prop->data) : 0.0; break;
+            case kAbA:        m_state.abA = has ? *static_cast<double*>(prop->data) : -1.0; break;
+            case kAbB:        m_state.abB = has ? *static_cast<double*>(prop->data) : -1.0; break;
             case kSecondaryVisible: m_state.secondarySubVisible = !has || *static_cast<int*>(prop->data); break;
             case kSecondarySid: {
                 // "no", "auto" or a number

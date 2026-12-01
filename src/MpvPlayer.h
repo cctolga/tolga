@@ -64,6 +64,7 @@ struct PlayerState {
     bool   hwdec = true;            // hardware decoding allowed
     int    brightness = 0, contrast = 0, saturation = 0, gamma = 0, hue = 0;  // -100..100
     double subDelay = 0.0;          // seconds, + = subtitles later
+    double abA = -1.0, abB = -1.0;  // the A-B loop's points (-1: not set)
     int64_t secondarySid = -1;      // second subtitle shown at the top, -1 = none
     bool   secondarySubVisible = true;
     std::vector<Track> tracks;
@@ -108,7 +109,11 @@ public:
     std::string propertyString(const char* name) const;
 
     void load(const std::string& path);
+    // a video and its sound as two streams (as yt-dlp finds them for a web page), with a title
+    void loadStreams(const std::string& video, const std::string& audio, const std::string& title);
     void togglePause();
+    void cycleAbLoop();          // L: the loop's start here, then its end here, then no loop
+    void frameStep(bool back);   // . and , : one frame on / back (and paused)
     // playlist
     void append(const std::string& path);      // starts playing if nothing is loaded
     void playIndex(int index);
