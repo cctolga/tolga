@@ -574,7 +574,11 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
         int wx = 0, wy = 0, ww = 0, wh = 0;
         SDL_GetWindowPosition(m_window, &wx, &wy);
         SDL_GetWindowSize(m_window, &ww, &wh);
-        const bool inside = mx >= wx && mx < wx + ww && my >= wy && my < wy + wh;
+        bool inside = mx >= wx && mx < wx + ww && my >= wy && my < wy + wh;
+        // Wayland tells an app neither where its window is nor where the pointer is outside it
+        // (and doesn't let it move the window either): whether the pointer is over it, then
+        static const bool wayland = SDL_GetCurrentVideoDriver() && SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0;
+        if (wayland) inside = SDL_GetMouseFocus() == m_window;
         visible = inside || m_dragging || m_menuOpen || m_panelOpen || m_playlistOpen;
     }
     m_targetAlpha = visible ? 1.0f : 0.0f;
