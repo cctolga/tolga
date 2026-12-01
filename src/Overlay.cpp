@@ -1117,9 +1117,11 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     // recently opened files under the button, as many as fit
     constexpr float kRowH = 34.0f, kListGap = 36.0f, kHeaderH = 26.0f, kClearH = 40.0f;
     size_t rows = m_recent ? m_recent->size() : 0;
-    const float room = size.y - 280.0f;  // title, hint, button, margins and the line at the bottom
+    constexpr float kContinueH = 66.0f;  // "Continue" row under the button, with its gap
+    const float continueH = m_continueName.empty() ? 0.0f : kContinueH;
+    const float room = size.y - 280.0f - continueH;  // title, hint, button, margins and the line at the bottom
     while (rows > 0 && kListGap + kHeaderH + rows * kRowH + kClearH > room) --rows;
-    const float listH = rows ? kListGap + kHeaderH + rows * kRowH + kClearH : 0.0f;
+    const float listH = continueH + (rows ? kListGap + kHeaderH + rows * kRowH + kClearH : 0.0f);
     const ImVec2 c{size.x * 0.5f, size.y * 0.5f - listH * 0.5f};
 
     const char* title = "Tolga Player";
@@ -1151,10 +1153,41 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     dl->AddText({bpos.x + 20, bpos.y + (bsize.y - ls.y) * 0.5f}, TC(255, 255, 255, 235), label);
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
+    // the last playlist: "Continue: <the video it was at>   3 / 10"
+    float listTop = bpos.y + bsize.y;
+    if (!m_continueName.empty()) {
+        const float w = std::min(460.0f, size.x - 60.0f);
+        const float x0 = c.x - w * 0.5f, y = bpos.y + bsize.y + 22.0f, h = 44.0f;
+        const ImVec2 r0{x0, y}, r1{x0 + w, y + h};
+        ImGui::SetCursorScreenPos(r0);
+        if (ImGui::InvisibleButton("##continue", {w, h})) out.continuePlaylist = true;
+        const bool ch = ImGui::IsItemHovered();
+        if (ch) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        dl->AddRectFilled(r0, r1, TC(92, 225, 214, ch ? 54 : 34), 12.0f);
+        // play triangle
+        const float px = x0 + 20, py = y + h * 0.5f;
+        dl->AddTriangleFilled({px - 5, py - 7}, {px - 5, py + 7}, {px + 7, py}, TC(92, 225, 214, 255));
+        const float cw = m_continueCount.empty() ? 0.0f : font->CalcTextSizeA(14.0f, FLT_MAX, 0, m_continueCount.c_str()).x;
+        const float textMax = w - 44 - (cw > 0 ? cw + 18 : 0);
+        std::string text = TF("Continue: {}", {m_continueName});
+        if (font->CalcTextSizeA(15.0f, FLT_MAX, 0, text.c_str()).x > textMax) {
+            while (!text.empty() && font->CalcTextSizeA(15.0f, FLT_MAX, 0, (text + "...").c_str()).x > textMax) {
+                text.pop_back();
+                while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80) text.pop_back();
+            }
+            text += "...";
+        }
+        dl->AddText(font, 15.0f, {x0 + 36, y + (h - 15.0f) * 0.5f}, TC(255, 255, 255, ch ? 250 : 225), text.c_str());
+        if (cw > 0)
+            dl->AddText(font, 14.0f, {x0 + w - 14 - cw, y + (h - 14.0f) * 0.5f}, TC(255, 255, 255, 120),
+                        m_continueCount.c_str());
+        listTop = y + h;
+    }
+
     if (rows > 0) {
         const float w = std::min(460.0f, size.x - 60.0f);
         const float x0 = c.x - w * 0.5f;
-        float y = bpos.y + bsize.y + kListGap;
+        float y = listTop + kListGap;
         dl->AddText(font, 14.0f, {x0 + 12, y}, TC(255, 255, 255, 110), T("Recent"));
         y += kHeaderH;
         for (size_t i = 0; i < rows; ++i) {

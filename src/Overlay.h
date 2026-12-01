@@ -23,6 +23,7 @@ struct OverlayActions {
     bool   toggleFullscreen = false;
     bool   openFile         = false;
     std::string openPath;             // a file from the recent list on the idle screen
+    bool   continuePlaylist = false;  // the last playlist, from where it was left (idle screen)
     bool   clearRecent      = false;
     double seekRelative     = 0.0;
     bool   seekAbsolute     = false;
@@ -182,6 +183,8 @@ public:
     void setThumbnails(const Thumbnailer* thumbs) { m_thumbs = thumbs; }
     // recently opened files for the idle screen (nullptr / empty = no list)
     void setRecentFiles(const std::vector<std::string>* recent) { m_recent = recent; }
+    // the last playlist, offered on the idle screen: "" = none; `count` e.g. "3 / 10"
+    void setContinue(const std::string& name, const std::string& count) { m_continueName = name; m_continueCount = count; }
     // The idle screen offers "Make Tolga Player your default video player" while `offer` is
     // true; `note` (the result of the last attempt) is shown instead when it isn't empty.
     void setDefaultPlayer(bool available, bool offer, const std::string& note) {
@@ -342,6 +345,7 @@ private:
     bool        m_fullscreen = false;
     const Thumbnailer* m_thumbs = nullptr;
     const std::vector<std::string>* m_recent = nullptr;
+    std::string m_continueName, m_continueCount;
     Theme m_theme = Theme::System;
     void loadTheme();
     VideoQuality m_quality = VideoQuality::Automatic;

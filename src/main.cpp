@@ -310,6 +310,40 @@ std::string embeddedCover(const std::string& path) {
     return proc.wait() == 0 ? png : std::string();
 }
 
+// The last playlist (2 videos or more), kept so the idle screen can offer to continue it:
+// last-playlist.txt in the config folder, the index it was at, then a path per line.
+struct LastPlaylist {
+    int pos = -1;
+    std::vector<std::string> paths;
+};
+LastPlaylist loadLastPlaylist(const std::string& configDir) {
+    LastPlaylist out;
+    std::ifstream in(utf8Path(configDir + "last-playlist.txt"));
+    std::string line;
+    if (!std::getline(in, line)) return out;
+    out.pos = std::atoi(line.c_str());
+    while (std::getline(in, line))
+        if (!line.empty()) out.paths.push_back(line);
+    // files gone since (deleted, moved, a disk not plugged in) are left out
+    int pos = out.pos;
+    std::vector<std::string> kept;
+    for (size_t i = 0; i < out.paths.size(); ++i) {
+        std::error_code ec;
+        const bool url = out.paths[i].find("://") != std::string::npos;
+        if (url || std::filesystem::exists(utf8Path(out.paths[i]), ec)) kept.push_back(out.paths[i]);
+        else if (int(i) < out.pos) --pos;
+    }
+    out.paths = kept;
+    out.pos = out.paths.empty() ? -1 : std::clamp(pos, 0, int(out.paths.size()) - 1);
+    if (out.paths.size() < 2) out = {};
+    return out;
+}
+void saveLastPlaylist(const std::string& configDir, const LastPlaylist& l) {
+    std::ofstream out(utf8Path(configDir + "last-playlist.txt"), std::ios::trunc);
+    out << l.pos << '\n';
+    for (const std::string& p : l.paths) out << p << '\n';
+}
+
 // The tracks as the AirPlay module gets them. A sound file without a picture of its own gets the
 // cover found online as an extra picture "track" (a file of its own), for the TV to show.
 std::vector<CastTrack> castTracksOf(const PlayerState& st) {
@@ -840,6 +874,8 @@ int main(int argc, char** argv) {
     };
 
     // tolga a.mp4 b.mp4 ...: the first plays, the others go into the playlist
+    // the last playlist: offered on the idle screen (not when a file was opened with Tolga)
+    LastPlaylist lastPlaylist = configDir.empty() ? LastPlaylist{} : loadLastPlaylist(configDir);
     if (argc > 1) player.load(argv[1]);
     for (int i = 2; i < argc; ++i) player.append(argv[i]);
 
@@ -938,6 +974,32 @@ int main(int argc, char** argv) {
 #endif
         const Uint64 tfBeforeDraw = SDL_GetTicksNS();
         overlay.setRecentFiles(st.idle ? &recent.existing() : nullptr);
+        // ---- the playlist kept: written when it (or where it is) changes; offered when idle
+        {
+            static std::string savedSig;
+            if (!st.idle && st.playlist.size() >= 2 && st.playlistPos >= 0 && !configDir.empty()) {
+                LastPlaylist now;
+                now.pos = st.playlistPos;
+                std::string sig = std::to_string(now.pos);
+                for (const PlaylistEntry& e : st.playlist) {
+                    now.paths.push_back(e.path);
+                    sig += "\n" + e.path;
+                }
+                if (sig != savedSig) {
+                    savedSig = sig;
+                    saveLastPlaylist(configDir, now);
+                    lastPlaylist = now;
+                }
+            }
+            std::string name, count;
+            if (st.idle && lastPlaylist.pos >= 0) {
+                const std::string& cur = lastPlaylist.paths[size_t(lastPlaylist.pos)];
+                const size_t slash = cur.find_last_of("/\\");
+                name = slash == std::string::npos ? cur : cur.substr(slash + 1);
+                count = std::to_string(lastPlaylist.pos + 1) + " / " + std::to_string(lastPlaylist.paths.size());
+            }
+            overlay.setContinue(name, count);
+        }
         overlay.setDefaultPlayer(defaultAvailable, offerDefault, defaultNote);
         overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
         OverlayActions act = overlay.draw(st, fullscreen, apView, onlineView, playlistView);
@@ -1965,6 +2027,16 @@ int main(int argc, char** argv) {
         }
         if (act.openFile)          showOpenDialog(window);
         if (!act.openPath.empty()) { player.load(act.openPath.c_str()); holdWhileCasting(); }
+        if (act.continuePlaylist && lastPlaylist.pos >= 0) {
+            // the video it was at first (it plays at once, from where it was left), the others
+            // after it, then it is moved back to its place in the list
+            const LastPlaylist l = lastPlaylist;
+            player.load(l.paths[size_t(l.pos)]);
+            for (size_t i = 0; i < l.paths.size(); ++i)
+                if (int(i) != l.pos) player.append(l.paths[i]);
+            if (l.pos > 0) player.movePlaylistEntry(0, l.pos + 1);
+            holdWhileCasting();
+        }
         if (act.clearRecent)       recent.clear();
         if (act.makeDefaultPlayer) {
             defaultNote = defaultapp::makeDefault();
