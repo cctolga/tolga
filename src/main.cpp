@@ -26,6 +26,7 @@
 #include "Keymap.h"
 #include "Dlna.h"
 #include "SingleInstance.h"
+#include "RemoteServer.h"
 #include <nlohmann/json.hpp>
 
 #include <SDL3/SDL.h>
@@ -827,6 +828,26 @@ int main(int argc, char** argv) {
     // the sound's device and passthrough, as chosen last time
     player.setPassthrough(overlay.passthrough());
     player.setAudioDevice(overlay.audioDevice());
+    // The device the sound goes to: the one picked in Settings while it is there. When it goes
+    // away (AirPods back in their case, headphones unplugged) mpv stayed on it, silent, until
+    // the next file: the system's device takes over, and the picked one again when it is back.
+    std::string audioApplied = overlay.audioDevice();
+    auto followAudioDevice = [&](const PlayerState& st, bool force) {
+        if (st.audioDevices.empty()) {  // (not listed yet)
+            if (force) player.setAudioDevice(audioApplied = overlay.audioDevice());
+            return;
+        }
+        const std::string& want = overlay.audioDevice();
+        bool there = want == "auto" || want.empty();
+        for (const auto& d : st.audioDevices) there |= d.first == want;
+        const std::string use = there ? want : std::string("auto");
+        if (use == audioApplied && !force) return;
+        if (use != audioApplied)
+            trace("sound device: %s", there ? "the picked one is back" : "the picked one went away, the system's");
+        audioApplied = use;
+        player.setAudioDevice(use);
+        player.reloadAudio();
+    };
     auto applySubStyle = [&] {
         const Overlay::SubStyle& s = overlay.subStyle();
         player.setSubStyle(Overlay::subScale(s.size), Overlay::subColor(s.color), s.box != 0, Overlay::subMarginY(s.pos));
@@ -1096,6 +1117,23 @@ int main(int argc, char** argv) {
         }
     };
     auto castActive = [&] { return castStatus.active(); };
+
+    // ---- the phone remote (Settings > General > Phone Remote): a page on the phone that sends
+    // what is tapped here, where it is done as if it was clicked (see the drawn frame below)
+    RemoteServer remote;
+    std::string remoteProblem;
+    uint64_t remoteStatedAt = 0;
+    auto applyRemote = [&] {
+        remote.stop();
+        remoteProblem.clear();
+        if (!overlay.remoteOn() || overlay.remoteToken().empty()) return;
+        std::string error;
+        if (!remote.start(7480, overlay.remoteToken(), pushWake, error)) {
+            remoteProblem = "The phone remote couldn't start: this computer doesn't let it use the network.";
+            std::fprintf(stderr, "[remote] %s\n", error.c_str());
+        }
+    };
+    applyRemote();
     // Opening another video starts it right away in mpv. While casting it must stay paused
     // here until it has been sent to the TV (or turned out not to be sendable).
     auto holdWhileCasting = [&] {
@@ -1190,6 +1228,21 @@ int main(int argc, char** argv) {
         overlay.setFramebuffer(fbw, fbh, pixelScale, uiScale(window));
         // (the video is drawn by the render thread, with the controls built here on top)
         const PlayerState& st = player.state();
+        followAudioDevice(st, false);
+        // Dolby Vision profile 5 has no HDR10 picture underneath: shown here without its Dolby
+        // Vision step (libmpv's render API draws with mpv's older renderer, which can't apply
+        // it), it comes out green. Said once per file; on the Apple TV it is right.
+        {
+            static std::string dvWarned;
+            if (!st.idle && st.path != dvWarned && castTarget.empty())
+                for (const Track& t : st.tracks)
+                    if (t.type == "video" && t.selected && t.dvProfile == 5) {
+                        dvWarned = st.path;
+                        overlay.showToast(T("This video is in Dolby Vision profile 5, whose colors can't be shown right on this computer yet. "
+                                            "An Apple TV with an HDR TV shows it correctly."));
+                        break;
+                    }
+        }
 
         airplayDevices = airplay->devices();
         licenseInfo = airplay->license();
@@ -2377,8 +2430,13 @@ int main(int argc, char** argv) {
             const Overlay::VideoQuality q = overlay.videoQuality();
             const bool saver = q == Overlay::VideoQuality::BatterySaver ||
                                (q == Overlay::VideoQuality::Automatic && overlay.onBattery());
-            const bool glow = !pst.idle && overlay.musicView() == Overlay::MusicView::Glow && !saver &&
-                              !castStatus.active() && isSoundFile(pst);
+            // (Automatic: the glow plugged in, the cover on battery; the battery saver chosen by
+            // hand shows the cover too)
+            const Overlay::MusicView mv = overlay.musicView();
+            const bool wantGlow = mv == Overlay::MusicView::Glow ? q != Overlay::VideoQuality::BatterySaver
+                                : mv == Overlay::MusicView::Automatic ? !saver && !overlay.onBattery()
+                                                                      : false;
+            const bool glow = !pst.idle && wantGlow && !castStatus.active() && isSoundFile(pst);
             overlay.setGlow(glow);
             player.setLevelMeter(glow);
             if (glow) {
@@ -2726,6 +2784,34 @@ int main(int argc, char** argv) {
             trace("between the events and drawing: %.0f ms", (SDL_GetTicksNS() - tAfterEvents) / 1e6);
         const Uint64 tDrawCall = SDL_GetTicksNS();
         OverlayActions act = drawFrame();
+        // what the phone remote asked for, done like the same click here (on the TV while casting)
+        if (remote.running()) {
+            const PlayerState& rs = player.state();
+            for (const RemoteCommand& c : remote.takeCommands()) {
+                const double v = std::atof(c.value.c_str());
+                if (c.name == "toggle")          act.togglePause = !act.togglePause;
+                else if (c.name == "seek")       act.seekRelative += v;
+                else if (c.name == "seekto")     { act.seekAbsolute = true; act.seekExact = true; act.seekTo = std::max(0.0, v); }
+                else if (c.name == "volume")     { act.setVolume = true; act.volume = std::clamp(v, 0.0, 100.0); }
+                else if (c.name == "mute")       act.toggleMute = true;
+                else if (c.name == "audio")      { act.selectAudio = true; act.audioId = int64_t(v); }
+                else if (c.name == "sub") {
+                    act.selectSub = true;
+                    act.subId = int64_t(v);
+                    if (v >= 0) { act.setSubVisible = true; act.subVisible = true; }  // (hidden with V before)
+                }
+                else if (c.name == "play")       act.playlistPlay = int(v);
+                else if (c.name == "next" && rs.playlistPos + 1 < int(rs.playlist.size())) act.playlistPlay = rs.playlistPos + 1;
+                else if (c.name == "prev")       act.playlistPlay = std::max(0, rs.playlistPos - 1);
+                else if (c.name == "fullscreen") act.toggleFullscreen = true;
+                else if (c.name == "castmenu")   act.airplayMenuOpened = true;  // (the list found again)
+                else if (c.name == "cast" && hasAirPlay) {  // an Apple TV's ID, or "" for this computer
+                    act.selectCastTarget = true;
+                    act.castTarget = c.value;
+                }
+            }
+        }
+        if (act.remoteChanged) applyRemote();
         if (g_trace && SDL_GetTicksNS() - tDrawCall > 30000000ull)
             trace("drawing took %.0f ms", (SDL_GetTicksNS() - tDrawCall) / 1e6);
         tAfterDraw = SDL_GetTicksNS();
@@ -2774,8 +2860,8 @@ int main(int argc, char** argv) {
                 if (s.id == act.netServer) dlna.browse(s, act.netObject);
         }
         if (!act.netOpen.empty()) {
-            player.load(act.netOpen[0]);
-            for (size_t i = 1; i < act.netOpen.size(); ++i) player.append(act.netOpen[i]);
+            player.load(act.netOpen[0], act.netTitles[0]);
+            for (size_t i = 1; i < act.netOpen.size(); ++i) player.append(act.netOpen[i], act.netTitles[i]);
             holdWhileCasting();
         }
         if (!act.smbConnect.empty()) connectShare(act.smbConnect);
@@ -2878,7 +2964,8 @@ int main(int argc, char** argv) {
         if (act.setNightMode)        player.setNightMode(act.nightMode);
         if (act.setAudioOutput) {
             player.setPassthrough(overlay.passthrough());
-            player.setAudioDevice(overlay.audioDevice());
+            audioApplied.clear();
+            followAudioDevice(player.state(), true);
         }
         if (act.screenshot)          takeScreenshot();
         if (act.togglePip)           togglePip();
@@ -2932,8 +3019,82 @@ int main(int argc, char** argv) {
             player.setVolume(act.volume);
             if (st.muted) player.setMute(false);
         }
+
+        // ---- the phone remote: its address for the QR code, and the state for its page (a few
+        // times a second at most; the page moves the time on by itself in between)
+        {
+            std::string url;
+            static std::string ip;
+            static uint64_t ipAt = 0;
+            if (remote.running() && (ipAt == 0 || SDL_GetTicks() - ipAt > 5000)) {  // (Wi-Fi changes: asked again now and then)
+                ip = localNetworkAddress();
+                ipAt = SDL_GetTicks();
+            }
+            if (remote.running()) {
+                if (!ip.empty())
+                    url = "http://" + ip + ":" + std::to_string(remote.port()) + "/" + overlay.remoteToken() + "/";
+            }
+            std::string problem = remoteProblem;
+            if (remote.running() && url.empty())
+                problem = "This computer isn't on a network the phone could reach. Connect it to Wi-Fi or a cable.";
+            overlay.setRemoteInfo(url, problem, remote.phoneConnected());
+        }
+        if (remote.running() && SDL_GetTicks() - remoteStatedAt >= 300) {
+            remoteStatedAt = SDL_GetTicks();
+            const PlayerState& ps = player.state();
+            const bool tv = castActive();
+            nlohmann::json j;
+            j["idle"] = ps.idle;
+            j["title"] = ps.title;
+            j["pos"] = tv ? castStatus.position : ps.timePos;
+            j["dur"] = tv ? (castStatus.duration > 0 ? castStatus.duration : ps.duration) : ps.duration;
+            j["paused"] = tv ? castStatus.phase != CastStatus::Phase::Playing : ps.paused;
+            j["vol"] = int(std::lround(ps.volume));
+            j["muted"] = ps.muted;
+            j["tv"] = tv ? castStatus.deviceName : std::string();
+            j["where"] = tv ? TF("On {}", {castStatus.deviceName}) : std::string(T("On this computer"));
+            nlohmann::json audio = nlohmann::json::array(), subs = nlohmann::json::array(), list = nlohmann::json::array();
+            for (const Track& t : ps.tracks) {
+                if (t.type != "audio" && t.type != "sub") continue;
+                (t.type == "audio" ? audio : subs).push_back({{"id", t.id}, {"t", phoneTrackName(t)}, {"s", t.selected && (t.type == "audio" || ps.subVisible)}});
+            }
+            j["audio"] = audio;
+            j["subs"] = subs;
+            for (size_t i = 0; i < ps.playlist.size() && i < 500; ++i)
+                list.push_back({{"t", playlistEntryName(ps.playlist[i])}, {"c", int(i) == ps.playlistPos}});
+            j["list"] = list;
+            j["toast"] = {{"id", overlay.toastSerial()}, {"t", overlay.currentToast()}};
+            {  // the AirPlay list: the Apple TVs found, and why this video can't go (if it can't)
+                nlohmann::json devices = nlohmann::json::array();
+                for (const AirPlayTarget& d : airplayDevices)
+                    devices.push_back({{"id", d.deviceId}, {"n", d.name}, {"v", d.video}});
+                j["cast"] = {{"avail", hasAirPlay && !ps.idle},
+                             {"blocked", castBlocked.empty() ? std::string() : std::string(T(castBlocked.c_str()))},
+                             {"devices", devices},
+                             {"cur", tv ? castTarget : std::string()}};
+            }
+            static nlohmann::json tx;
+            static std::string txLanguage;
+            if (tx.is_null() || txLanguage != i18n::language()) {  // the page's words, in the player's language
+                txLanguage = i18n::language();
+                tx = nlohmann::json::object();
+                remote.setTexts(T("Tolga Player Remote"),
+                                T("This remote link no longer works. Scan the code in Tolga Player again: Settings > General > Phone Remote."));
+                for (const char* w : {"Tolga Player Remote", "Nothing is playing", "Audio", "Subtitles", "Off", "Playlist", "Screen", "Full Screen",
+                                      "This Computer", "Looking for Apple TVs...", "Tolga Player was closed.",
+                                      "This page comes back by itself when Tolga Player opens again.",
+                                      "The TV's volume is set with its own remote.",
+                                      "Can't reach Tolga Player. Is it open, and is this phone on the same network?"})
+                    tx[w] = T(w);
+            }
+            j["tx"] = tx;
+            j["lang"] = i18n::language();
+            remote.setState(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        }
     }
 
+    remote.closing(1500);  // (the phone's page says Tolga Player was closed)
+    remote.stop();
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);
     positions.flush();
     if (updater.finishOnQuit()) std::fprintf(stderr, "[update] it is put in place now; Tolga Player starts again\n");

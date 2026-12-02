@@ -142,6 +142,7 @@ mkdir -p "$LIC/SDL3" "$LIC/imgui" "$LIC/nlohmann_json" "$LIC/mingw-w64"
 cp "$D/sdl3-src/LICENSE.txt"   "$LIC/SDL3/"          2>/dev/null || die "SDL3 license not found (was SDL fetched?)"
 cp "$D/imgui-src/LICENSE.txt"  "$LIC/imgui/"
 cp "$D/json-src/LICENSE.MIT"   "$LIC/nlohmann_json/"
+mkdir -p "$LIC/qrcodegen" && cp "$ROOT/third_party/qrcodegen/LICENSE.txt" "$LIC/qrcodegen/"
 for c in /usr/share/doc/mingw-w64-common/copyright /usr/share/doc/gcc-mingw-w64-base/copyright; do
     [ -f "$c" ] && cp "$c" "$LIC/mingw-w64/$(basename "$(dirname "$c")").txt"
 done
@@ -187,6 +188,7 @@ cat <<EOF
   PP-OCRv5 models      Apache-2.0     https://github.com/PaddlePaddle/PaddleOCR (downloaded when picture
                                       subtitles are first converted to text)
   nlohmann/json        MIT            https://github.com/nlohmann/json
+  QR Code generator    MIT            https://www.nayuki.io/page/qr-code-generator-library (Project Nayuki; notice in its source)
   stb_image            Public domain  https://github.com/nothings/stb (the seek bar previews kept on disk)
   MinGW-w64 runtime    ZPL / MIT      https://www.mingw-w64.org
 EOF

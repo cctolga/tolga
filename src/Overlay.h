@@ -17,6 +17,11 @@ struct OpenSubtitlesSettings;
 struct LicenseInfo;
 
 struct PlayerState;
+struct PlaylistEntry;
+struct Track;
+// how the playlist names an entry, and a track's name for the phone remote's lists
+std::string playlistEntryName(const PlaylistEntry& e);
+std::string phoneTrackName(const Track& t);
 
 // What the user asked for during one overlay frame.
 struct OverlayActions {
@@ -31,6 +36,7 @@ struct OverlayActions {
     bool   netSearch = false;         // Network: look for media servers (again)
     std::string netServer, netObject; // Network: browse this folder of this server (its id)
     std::vector<std::string> netOpen; // Network: play these (the one clicked, then the rest of its folder)
+    std::vector<std::string> netTitles; // ...and their titles on the server
     std::string smbConnect;           // Network: connect to this shared folder (smb://host/share)
     bool   openUrlDialog = false;     // Open URL... on the idle screen
     bool   nextPlayNow      = false;  // the next-episode card: start the next one now
@@ -103,6 +109,8 @@ struct OverlayActions {
     bool        airplayMenuOpened = false;  // menu was just opened -> refresh the device list
     bool        selectCastTarget  = false;
     std::string castTarget;                 // device ID, empty = play on this computer
+
+    bool        remoteChanged = false;      // Phone Remote switched on / off, or a new link made (Overlay::remote...)
 
     bool        makeDefaultPlayer = false;  // "Make Tolga Player your default video player"
     bool        updateNow = false;          // a newer Tolga Player: download it (or open its page)
@@ -187,6 +195,10 @@ public:
     bool barsTick() const { return m_barsShown && m_alpha > 0.0f; }
     // Short message shown at the top of the window for a few seconds.
     void showToast(const std::string& text);
+    // the notice shown now ("" none) and its number, which changes with every new one (the
+    // phone remote shows them too)
+    std::string currentToast() const { return SDL_GetTicks() < m_toastUntil ? m_toast : std::string(); }
+    uint64_t toastSerial() const { return m_toastSerial; }
     bool controlsHidden() const { return m_alpha <= 0.0f; }
     bool controlsShown() const { return m_targetAlpha > 0.0f; }
     // Height (in window points) covered by the control bar, so subtitles can move above it.
@@ -233,7 +245,7 @@ public:
     enum class VideoQuality { Automatic, BatterySaver, Best };
     VideoQuality videoQuality() const { return m_quality; }
     // what the window shows while a sound file plays: its cover, or a picture of the sound
-    enum class MusicView { Cover, Glow };
+    enum class MusicView { Automatic, Cover, Glow };  // Automatic: the glow plugged in, the cover on battery
     // The glow (MusicView::Glow): soft lights in the cover's colors that breathe with the sound,
     // the cover in the middle. `level`: the sound's loudness now, 0..1.
     void setGlow(bool on) { m_glowOn = on; }
@@ -262,6 +274,12 @@ public:
     // the card: the next one's name and the seconds left (-1: no card)
     void setNextUp(const std::string& name, int seconds) { m_nextName = name; m_nextSecs = seconds; }
     void setOnBattery(bool on) { m_onBattery = on; }  // (shown next to Automatic)
+    // The phone remote (Settings > General > Phone Remote): switched on, and its secret
+    bool remoteOn() const { return m_remoteOn; }
+    const std::string& remoteToken() const { return m_remoteToken; }
+    // what the group shows: the address for the QR code ("" while off or without a network),
+    // a problem, and whether a phone is using it now
+    void setRemoteInfo(const std::string& url, const std::string& problem, bool phone);
     bool onBattery() const { return m_onBattery; }
     void togglePanel(PanelTab tab);
     bool panelOpen() const { return m_panelOpen; }
@@ -341,6 +359,12 @@ private:
                        OverlayActions& out);
     void drawResultsDialog(const OnlineView& online, OverlayActions& out);
     bool delayCard(const char* id, double value, float inner, double& changed);
+    // A group of the side panel that opens with a click (one open at a time): true while open,
+    // and its cards are drawn without their own title then (endGroup after them)
+    bool panelGroup(const char* id, const char* title, const std::string& value, float inner);
+    void endGroup();
+    std::string m_panelFold;   // the group open in the side panel ("" none)
+    bool m_bareCards = false;  // drawing inside an open group: no card titles
     void equalizerCard(float inner, OverlayActions& out);
     void videoCards(const PlayerState& st, float inner, OverlayActions& out);
     void drawPlaylist(const PlayerState& st, const PlaylistView& pl, OverlayActions& out);
@@ -362,6 +386,7 @@ private:
     char m_smbBuf[512] = {};
     bool m_urlOpen = false, m_urlFirst = false;
     int m_captureKey = -1;
+    std::string m_generalOpen;  // the group open in Settings > General ("" none)
     char m_urlBuf[4096] = {};
     std::string m_ytdlpCommand;  // shown in the Open URL dialog ("" = nothing to install)
     uint64_t m_copiedAt = 0;
@@ -428,8 +453,15 @@ private:
     Theme m_theme = Theme::System;
     void loadTheme();
     VideoQuality m_quality = VideoQuality::Automatic;
-    MusicView m_musicView = MusicView::Cover;
+    MusicView m_musicView = MusicView::Automatic;
     bool m_nextEpisodes = true;
+    bool m_remoteOn = false;
+    std::string m_remoteToken;
+    std::string m_remoteUrl, m_remoteProblem;
+    bool m_remotePhone = false;
+    std::vector<unsigned char> m_qr;  // the QR code of m_remoteUrl: m_qrSize x m_qrSize, 1 = dark
+    int m_qrSize = 0;
+    void saveRemote();
     SubStyle m_subStyle;
     bool m_nightMode = false;  // (for this run only)
     bool m_pip = false;
@@ -455,6 +487,7 @@ private:
     std::vector<uint8_t> m_thumbPixels;
 
     std::string m_toast;
+    uint64_t m_toastSerial = 0;
     uint64_t    m_toastUntil = 0;
     char        m_pinBuf[8] = {};
     bool        m_pinOpen = false;

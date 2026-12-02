@@ -9,6 +9,8 @@
 #include "OpenSubtitles.h"
 #include "Thumbnailer.h"
 #include "RenderThread.h"
+#include "RemoteServer.h"  // newRemoteToken
+#include "qrcodegen.hpp"
 
 
 #include <imgui.h>
@@ -20,7 +22,10 @@
 #include <sstream>
 #include <cmath>
 #include <functional>
+#include <array>
+#include <filesystem>
 #include <iterator>
+#include <map>
 #include <cstdio>
 #include <fstream>
 #include <cstring>
@@ -343,6 +348,7 @@ std::string nextEpisodeFile() { return settingFile("next-episode.txt"); }
 std::string subStyleFile() { return settingFile("subtitle-style.txt"); }
 std::string autoSubsFile() { return settingFile("auto-subtitles.txt"); }
 std::string audioOutputFile() { return settingFile("audio-output.txt"); }
+std::string remoteFile() { return settingFile("phone-remote.txt"); }
 
 }  // namespace
 
@@ -356,9 +362,19 @@ void Overlay::loadTheme() {
                                                                                : VideoQuality::Automatic;
     std::ifstream mv(utf8Path(musicViewFile()));
     if (mv >> word)
-        m_musicView = word == "glow" || word == "visualizer" ? MusicView::Glow : MusicView::Cover;
+        m_musicView = word == "glow" || word == "visualizer" ? MusicView::Glow
+                    : word == "cover"                           ? MusicView::Cover
+                                                                : MusicView::Automatic;
     std::ifstream ne(utf8Path(nextEpisodeFile()));
     if (ne >> word) m_nextEpisodes = word != "off";
+    {
+        std::ifstream rf(utf8Path(remoteFile()));  // "on|off" then the secret
+        std::string on, token;
+        if (rf >> on >> token) {
+            m_remoteOn = on == "on";
+            m_remoteToken = token;
+        }
+    }
     std::ifstream ao(utf8Path(audioOutputFile()));  // "passthrough 0|1" then the device's name
     {
         int pass = 0;
@@ -404,6 +420,32 @@ double Overlay::subScale(int size) {
 const char* Overlay::subColor(int color) { return color == 1 ? "#FFE45C" : "#FFFFFF"; }
 int Overlay::subMarginY(int pos) { return pos == 1 ? 110 : 36; }
 
+void Overlay::saveRemote() {
+    const std::string file = remoteFile();
+    {
+        std::ofstream out(utf8Path(file), std::ios::trunc);
+        out << (m_remoteOn ? "on" : "off") << ' ' << m_remoteToken << '\n';
+    }
+    std::error_code ec;  // (the secret: readable only by this user)
+    std::filesystem::permissions(utf8Path(file), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                 std::filesystem::perm_options::replace, ec);
+}
+
+void Overlay::setRemoteInfo(const std::string& url, const std::string& problem, bool phone) {
+    m_remoteProblem = problem;
+    m_remotePhone = phone;
+    if (url == m_remoteUrl) return;
+    m_remoteUrl = url;
+    m_qr.clear();
+    m_qrSize = 0;
+    if (url.empty()) return;
+    const qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText(url.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+    m_qrSize = qr.getSize();
+    m_qr.resize(size_t(m_qrSize * m_qrSize));
+    for (int y = 0; y < m_qrSize; ++y)
+        for (int x = 0; x < m_qrSize; ++x) m_qr[size_t(y * m_qrSize + x)] = qr.getModule(x, y) ? 1 : 0;
+}
+
 void Overlay::setNextEpisodes(bool on) {
     m_nextEpisodes = on;
     std::ofstream out(utf8Path(nextEpisodeFile()), std::ios::trunc);
@@ -413,7 +455,7 @@ void Overlay::setNextEpisodes(bool on) {
 void Overlay::setMusicView(MusicView v) {
     m_musicView = v;
     std::ofstream out(utf8Path(musicViewFile()), std::ios::trunc);
-    out << (v == MusicView::Glow ? "glow" : "cover") << '\n';
+    out << (v == MusicView::Glow ? "glow" : v == MusicView::Cover ? "cover" : "auto") << '\n';
     poke();
 }
 
@@ -646,6 +688,7 @@ void Overlay::togglePanel(PanelTab tab) {
 
 void Overlay::showToast(const std::string& text) {
     m_toast = text;
+    ++m_toastSerial;
     // long messages (a reason with what to do) stay longer: about 15 characters a second
     m_toastUntil = SDL_GetTicks() + std::clamp<uint64_t>(uint64_t(text.size()) * 65, 5000, 14000);
 }
@@ -1140,13 +1183,19 @@ void Overlay::drawToast() {
     size.x -= m_panelVisibleW;  // centre over the video, not under the side panel
     ImDrawList* fg = ImGui::GetForegroundDrawList();
     ImFont* font = ImGui::GetFont();
-    const float maxW = std::min(560.0f, size.x - 60.0f);
-    ImVec2 ts = font->CalcTextSizeA(15.0f, FLT_MAX, maxW, m_toast.c_str());
-    const ImVec2 p0{(size.x - ts.x) * 0.5f - 18, 24};
-    const ImVec2 p1{p0.x + ts.x + 36, p0.y + ts.y + 20};
-    fg->AddRectFilled(p0, p1, col(0.10f, 0.10f, 0.12f, 0.94f, a), 12.0f);
-    fg->AddRect(p0, p1, col(1, 1, 1, 0.10f, a), 12.0f);
-    fg->AddText(font, 15.0f, {p0.x + 18, p0.y + 10}, col(1, 1, 1, 0.95f, a), m_toast.c_str(), nullptr, maxW);
+    // below the title bar (macOS draws its buttons over the video there; Windows and Linux have
+    // theirs), large enough to read from the couch, with a light edge and a shadow so it stands
+    // out on a bright picture too
+    const float fs = 17.0f;
+    const float maxW = std::min(620.0f, size.x - 72.0f);
+    ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, maxW, m_toast.c_str());
+    const ImVec2 p0{(size.x - ts.x) * 0.5f - 22, 52};
+    const ImVec2 p1{p0.x + ts.x + 44, p0.y + ts.y + 28};
+    for (int i = 3; i >= 1; --i)
+        fg->AddRectFilled({p0.x - i * 2.0f, p0.y - i * 1.0f}, {p1.x + i * 2.0f, p1.y + i * 3.0f}, col(0, 0, 0, 0.10f, a), 16.0f + i * 2);
+    fg->AddRectFilled(p0, p1, col(0.11f, 0.12f, 0.14f, 0.97f, a), 14.0f);
+    fg->AddRect(p0, p1, col(1, 1, 1, 0.22f, a), 14.0f, 0, 1.5f);
+    fg->AddText(font, fs, {p0.x + 22, p0.y + 14}, col(1, 1, 1, 1.0f, a), m_toast.c_str(), nullptr, maxW);
 }
 
 ImDrawData* Overlay::finish() {
@@ -1640,7 +1689,10 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     // made-up motion, drawn about 20 times a second (see barsTick).
     m_barsShown = false;
     if (const float bx = rightEdge - 14; bx - 12 > mid.x + 56 + 26) {
-        const bool playing = !paused && (cast || (!st.muted && st.volume > 0));
+        // (sound actually going out: a device open for it, not muted, not stopped waiting for
+        // data or at the end; a video without sound, or with its sound off, rests too)
+        const bool playing = !paused && !st.waiting && !st.ended &&
+                             (cast || (st.soundOut && !st.muted && st.volume > 0));
         const double t = ImGui::GetTime();
         const float w = 3.0f, gap = 2.5f, hMax = 16.0f, hMin = 3.0f;
         const float left = bx - (4 * w + 3 * gap) * 0.5f, base = row1 + hMax * 0.5f;
@@ -2145,6 +2197,48 @@ bool choiceList(const char* id, const std::vector<std::string>& labels, int sele
     return clicked;
 }
 
+// A group of settings that opens with a click (Settings > General): its name, what it is set to
+// now (dim, on the right) and a chevron. Returns true when clicked.
+bool foldHeader(const char* id, const char* title, const std::string& value, float width, bool open) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float h = 48.0f;
+    ImGui::PushID(id);
+    const bool clicked = ImGui::InvisibleButton("##fold", {width, h});
+    const bool hov = ImGui::IsItemHovered();
+    ImGui::PopID();
+    if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    dl->AddRectFilled(p, {p.x + width, p.y + h}, TC(255, 255, 255, open ? 16 : hov ? 16 : 9), 10.0f);
+    const float fs = 16.0f;
+    const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, title);
+    dl->AddText(font, fs, {p.x + 16, p.y + (h - fs) * 0.5f}, TC(255, 255, 255, 240), title);
+    // the chevron: right when closed, down when open
+    const ImVec2 c{p.x + width - 22, p.y + h * 0.5f};
+    const ImU32 cc = TC(255, 255, 255, 150);
+    if (open) dl->AddPolyline(std::array<ImVec2, 3>{ImVec2{c.x - 5, c.y - 2.5f}, ImVec2{c.x, c.y + 2.5f}, ImVec2{c.x + 5, c.y - 2.5f}}.data(), 3, cc, 0, 1.8f);
+    else      dl->AddPolyline(std::array<ImVec2, 3>{ImVec2{c.x - 2.5f, c.y - 5}, ImVec2{c.x + 2.5f, c.y}, ImVec2{c.x - 2.5f, c.y + 5}}.data(), 3, cc, 0, 1.8f);
+    if (!value.empty() && !open) {
+        const float vfs = ImGui::GetFontSize();
+        const float left = p.x + 16 + ts.x + 18, right = c.x - 16;
+        // (too long for the room left: cut, with an ellipsis, never in the middle of a letter)
+        std::string v = value;
+        auto width = [&](const std::string& t) { return font->CalcTextSizeA(vfs, FLT_MAX, 0.0f, t.c_str()).x; };
+        if (right > left && width(v) > right - left) {
+            while (!v.empty() && width(v + "\xE2\x80\xA6") > right - left) {
+                v.pop_back();
+                while (!v.empty() && (static_cast<unsigned char>(v.back()) & 0xC0) == 0x80) v.pop_back();
+            }
+            v += "\xE2\x80\xA6";
+        }
+        if (right > left)
+            dl->AddText(font, vfs, {right - width(v), p.y + (h - vfs) * 0.5f}, TC(255, 255, 255, 120), v.c_str());
+    }
+    ImGui::SetCursorScreenPos({p.x, p.y + h + (open ? 10.0f : 8.0f)});
+    ImGui::Dummy({width, 0});
+    return clicked;
+}
+
 // "1  Primary ............ [switch]" section header; returns true if the switch was clicked.
 bool sectionHeader(const char* number, const char* title, float width, const bool* toggle) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -2270,6 +2364,9 @@ void iconSliders(ImDrawList* dl, ImVec2 c, ImU32 col) {
 }
 
 // Rounded card background from the cursor down to `height`; returns its top-left corner.
+// What a card's own title row takes; left out in a group (panelGroup), whose header names it.
+constexpr float kBareTop = 36.0f;
+
 ImVec2 card(float width, float height) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2302,11 +2399,15 @@ const EqPreset kEqPresets[] = {
 bool Overlay::delayCard(const char* id, double value, float inner, double& changed) {
     ImGui::PushID(id);
     const float h = 118.0f;
-    const ImVec2 p = card(inner, h);
+    const float top = m_bareCards ? kBareTop : 0.0f;  // (in a group, whose header names it)
+    ImVec2 p = card(inner, h - top);
+    p.y -= top;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 white = TC(255, 255, 255, 240), grey = TC(255, 255, 255, 140);
-    iconClock(dl, {p.x + 24, p.y + 24}, white);
-    dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 42, p.y + 15}, white, T("Delay"));
+    if (!m_bareCards) {
+        iconClock(dl, {p.x + 24, p.y + 24}, white);
+        dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 42, p.y + 15}, white, T("Delay"));
+    }
 
     bool edited = false;
     const float fieldW = 72.0f;
@@ -2367,11 +2468,15 @@ bool Overlay::delayCard(const char* id, double value, float inner, double& chang
 
 void Overlay::equalizerCard(float inner, OverlayActions& out) {
     const float h = 316.0f;
-    const ImVec2 p = card(inner, h);
+    const float bare = m_bareCards ? kBareTop : 0.0f;
+    ImVec2 p = card(inner, h - bare);
+    p.y -= bare;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 white = TC(255, 255, 255, 240), grey = TC(255, 255, 255, 140);
-    iconSliders(dl, {p.x + 24, p.y + 24}, white);
-    dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 42, p.y + 15}, white, T("Equalizer"));
+    if (!m_bareCards) {
+        iconSliders(dl, {p.x + 24, p.y + 24}, white);
+        dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 42, p.y + 15}, white, T("Equalizer"));
+    }
 
     bool changed = false;
     // ---- preset menu
@@ -2569,7 +2674,16 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
     const ImU32 white = TC(255, 255, 255, 240), grey = TC(255, 255, 255, 140);
 
     // ---- aspect / crop / rotation
-    {
+    const int rotNow = ((st.rotate % 360) + 360) % 360 / 90;
+    std::string shape = m_aspectIdx == 0 && m_cropIdx == 0 && rotNow == 0 ? std::string(T("Original")) : std::string();
+    if (shape.empty()) {
+        auto add = [&](const std::string& t) { shape += (shape.empty() ? "" : ", ") + t; };
+        if (m_aspectIdx != 0) add(kAspects[m_aspectIdx]);
+        if (m_cropIdx != 0) add(TF("crop {}", {kCrops[m_cropIdx]}));
+        if (rotNow != 0) add(kRotations[rotNow]);
+    }
+    if (panelGroup("shape", T("Picture Shape"), shape, inner)) {
+        // (aspect, crop and rotation each keep their name inside the group)
         const float h = 236.0f;
         const ImVec2 p = card(inner, h);
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2586,21 +2700,21 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
 
         iconRotate(dl, {p.x + 26, p.y + 176}, white);
         dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 44, p.y + 167}, white, T("Rotation"));
-        const int rotIdx = ((st.rotate % 360) + 360) % 360 / 90;
-        c = segmented("rot", kRotations, 4, rotIdx, {p.x + 18, p.y + 196}, segW * 0.6f);
+        c = segmented("rot", kRotations, 4, rotNow, {p.x + 18, p.y + 196}, segW * 0.6f);
         if (c >= 0) { out.setRotate = true; out.rotate = c * 90; }
         ImGui::SetCursorScreenPos({p.x, p.y + h});
         ImGui::Dummy({inner, 0});
+        endGroup();
     }
-    ImGui::Dummy({0, 14});
 
     // ---- speed: log scale 0.25x .. 16x (1x at one third, like IINA)
-    {
+    char speedText[32];
+    std::snprintf(speedText, sizeof speedText, "%gx", std::round(st.speed * 100.0) / 100.0);
+    if (panelGroup("speed", T("Speed"), speedText, inner)) {
         const float h = 118.0f;
-        const ImVec2 p = card(inner, h);
+        ImVec2 p = card(inner, h - kBareTop);
+        p.y -= kBareTop;
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        iconSpeed(dl, {p.x + 26, p.y + 24}, white);
-        dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 44, p.y + 15}, white, T("Speed"));
         const float fieldW = 72.0f;
         const float x0 = p.x + 22, x1 = p.x + inner - fieldW - 34;
         const float ty = p.y + 70;
@@ -2648,8 +2762,8 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         ImGui::PopStyleVar(2);
         ImGui::SetCursorScreenPos({p.x, p.y + h});
         ImGui::Dummy({inner, 0});
+        endGroup();
     }
-    ImGui::Dummy({0, 14});
 
     // ---- hardware decoding
     {
@@ -2665,10 +2779,11 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         ImGui::SetCursorScreenPos({p.x, p.y + h});
         ImGui::Dummy({inner, 0});
     }
-    ImGui::Dummy({0, 14});
+    ImGui::Dummy({0, 8});
 
     // ---- picture adjustments, -100..100 with a reset button each
-    {
+    const bool adjusted = st.brightness || st.contrast || st.saturation || st.gamma || st.hue;
+    if (panelGroup("adjust", T("Picture Adjustments"), adjusted ? T("Changed") : T("Default"), inner)) {
         struct Row { const char* label; const char* prop; int value; };
         const Row rows[] = {{T("Brightness"), "brightness", st.brightness}, {T("Contrast"), "contrast", st.contrast},
                             {T("Saturation"), "saturation", st.saturation}, {T("Gamma"), "gamma", st.gamma},
@@ -2713,8 +2828,23 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         }
         ImGui::SetCursorScreenPos({p.x, p.y + h});
         ImGui::Dummy({inner, 0});
+        endGroup();
     }
+}
 
+bool Overlay::panelGroup(const char* id, const char* title, const std::string& value, float inner) {
+    const bool open = m_panelFold == id;
+    if (foldHeader(id, title, value, inner, open)) {
+        m_panelFold = open ? std::string() : std::string(id);
+        poke();
+    }
+    m_bareCards = m_panelFold == id;
+    return m_bareCards;
+}
+
+void Overlay::endGroup() {
+    m_bareCards = false;
+    ImGui::Dummy({0, 10});
 }
 
 // ------------------------------------------------------------- playlist
@@ -2782,13 +2912,47 @@ bool footerButton(const char* id, ImVec2 c, bool active, void (*draw)(ImDrawList
     return clicked;
 }
 
+// Names given to addresses that have none worth showing: a media server's files are called by
+// a number ("http://nas:8200/MediaItems/74.mkv"); the server's title is shown instead.
+std::map<std::string, std::string> g_givenTitles;
+
+// What a media server calls a series: the title up to its first digit (an episode number,
+// "S01E02", a year), letters only, lower case. "Young Sheldon S07E05" and "Young.Sheldon.7x06"
+// are both "youngsheldon". Empty for a title that starts with a digit.
+std::string seriesKey(const std::string& title) {
+    std::string k;
+    for (size_t i = 0; i < title.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(title[i]);
+        if (std::isdigit(c)) break;
+        if ((c == 's' || c == 'S' || c == 'e' || c == 'E') && i + 1 < title.size() &&
+            std::isdigit(static_cast<unsigned char>(title[i + 1])) && (i == 0 || !std::isalpha(static_cast<unsigned char>(title[i - 1]))))
+            break;  // "S07E05", "E12"
+        if (c >= 0x80 || std::isalpha(c)) k += char(c < 0x80 ? std::tolower(c) : c);
+    }
+    return k;
+}
+
 std::string displayName(const PlaylistEntry& e) {
     if (!e.title.empty()) return e.title;
+    if (auto it = g_givenTitles.find(e.path); it != g_givenTitles.end()) return it->second;
     const size_t slash = e.path.find_last_of("/\\");
     return slash == std::string::npos ? e.path : e.path.substr(slash + 1);
 }
 
 }  // namespace
+
+std::string playlistEntryName(const PlaylistEntry& e) { return displayName(e); }
+
+std::string phoneTrackName(const Track& t) {
+    std::string name = !t.title.empty() ? t.title : languageName(t.lang);
+    if (name.empty()) name = t.external ? fileName(t.externalFile) : TF("Track {}", {std::to_string(t.id)});
+    else if (!t.title.empty() && !languageName(t.lang).empty() && t.title.find(languageName(t.lang)) == std::string::npos)
+        name = languageName(t.lang) + " - " + name;
+    if (t.type == "audio" && t.channels == 6) name += " (5.1)";
+    if (t.type == "audio" && t.channels == 8) name += " (7.1)";
+    if (t.forced) name += " (" + std::string(T("Forced")) + ")";
+    return name;
+}
 
 void Overlay::drawPlaylist(const PlayerState& st, const PlaylistView& pl, OverlayActions& out) {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -3191,8 +3355,20 @@ float Overlay::panelWidth(float displayW) { return std::min(420.0f, std::max(300
 void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
+    // Every group closed but one at most: a click on a group's name opens it (and closes the
+    // one open), with what it is set to shown beside the name while closed. Shown all open,
+    // the tab ran several screens long.
+    auto fold = [&](const char* id, const char* title, const std::string& value) {
+        const bool open = m_generalOpen == id;
+        if (foldHeader(id, title, value, inner, open)) {
+            m_generalOpen = open ? std::string() : std::string(id);
+            m_captureKey = -1;
+        }
+        return m_generalOpen == id;
+    };
+    auto done = [&] { m_generalOpen.clear(); };  // a choice made: the group closes
+
     // ---- language: the system's, or one of ours (each in its own name)
-    sectionHeader(nullptr, T("Language"), inner, nullptr);
     {
         const auto& langs = i18n::languages();
         const std::string& chosen = i18n::choice();
@@ -3205,26 +3381,33 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             labels.push_back(langs[i].name);
             if (!chosen.empty() && langs[i].code == chosen) selected = int(i) + 1;
         }
-        int picked = -1;
-        if (choiceList("##language", labels, selected, inner, picked) && picked != selected)
-            i18n::choose(picked == 0 ? std::string() : langs[size_t(picked - 1)].code);
+        if (fold("language", T("Language"), selected == 0 ? current : labels[size_t(selected)])) {
+            int picked = -1;
+            if (choiceList("##language", labels, selected, inner, picked) && picked != selected) {
+                i18n::choose(picked == 0 ? std::string() : langs[size_t(picked - 1)].code);
+                done();
+            }
+            ImGui::Dummy({0, 12});
+        }
     }
-    ImGui::Dummy({0, 18});
 
     // ---- appearance: dark, light or the system's
-    sectionHeader(nullptr, T("Appearance"), inner, nullptr);
     {
         const std::vector<std::string> labels{T("System"), T("Dark"), T("Light")};
         const Theme themes[] = {Theme::System, Theme::Dark, Theme::Light};
         int selected = 0;
         for (int i = 0; i < 3; ++i) if (themes[i] == m_theme) selected = i;
-        int picked = -1;
-        if (choiceList("##appearance", labels, selected, inner, picked) && picked != selected) setTheme(themes[picked]);
+        if (fold("appearance", T("Appearance"), labels[size_t(selected)])) {
+            int picked = -1;
+            if (choiceList("##appearance", labels, selected, inner, picked) && picked != selected) {
+                setTheme(themes[picked]);
+                done();
+            }
+            ImGui::Dummy({0, 12});
+        }
     }
-    ImGui::Dummy({0, 18});
 
     // ---- video quality: the best picture or the battery's sake (automatic: by the power source)
-    sectionHeader(nullptr, T("Video Quality"), inner, nullptr);
     {
         // Automatic says what it does right now
         const std::vector<std::string> labels{
@@ -3235,36 +3418,48 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
         const VideoQuality qs[] = {VideoQuality::Automatic, VideoQuality::BatterySaver, VideoQuality::Best};
         int selected = 0;
         for (int i = 0; i < 3; ++i) if (qs[i] == m_quality) selected = i;
-        int picked = -1;
-        if (choiceList("##quality", labels, selected, inner, picked) && picked != selected) setVideoQuality(qs[picked]);
-        ImGui::Dummy({0, 6});
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
-        ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
-                           T("Automatic: the best picture when plugged in, the battery saver on battery."));
-        ImGui::PopTextWrapPos();
+        const char* const shortName[] = {"Automatic", "Battery Saver", "Best Quality"};
+        if (fold("quality", T("Video Quality"), T(shortName[selected]))) {
+            int picked = -1;
+            if (choiceList("##quality", labels, selected, inner, picked) && picked != selected) {
+                setVideoQuality(qs[picked]);
+                done();
+            }
+            ImGui::Dummy({0, 6});
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                               T("Automatic: the best picture when plugged in, the battery saver on battery."));
+            ImGui::PopTextWrapPos();
+            ImGui::Dummy({0, 12});
+        }
     }
-    ImGui::Dummy({0, 18});
 
     // ---- while music plays: the cover, or a picture of the sound
-    sectionHeader(nullptr, T("While Music Plays"), inner, nullptr);
     {
-        const std::vector<std::string> labels{T("Cover"), T("Glow")};
-        const MusicView views[] = {MusicView::Cover, MusicView::Glow};
+        const std::vector<std::string> labels{
+            m_onBattery ? std::string(T("Automatic (now: cover, on battery)")) : std::string(T("Automatic (now: glow, plugged in)")),
+            T("Cover"), T("Glow")};
+        const MusicView views[] = {MusicView::Automatic, MusicView::Cover, MusicView::Glow};
         int selected = 0;
-        for (int i = 0; i < 2; ++i) if (views[i] == m_musicView) selected = i;
-        int picked = -1;
-        if (choiceList("##musicview", labels, selected, inner, picked) && picked != selected) setMusicView(views[picked]);
-        ImGui::Dummy({0, 6});
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
-        ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
-                           T("The glow moves with the music. The Apple TV shows the cover, and so does the battery saver."));
-        ImGui::PopTextWrapPos();
+        for (int i = 0; i < 3; ++i) if (views[i] == m_musicView) selected = i;
+        const char* const shortName[] = {"Automatic", "Cover", "Glow"};
+        if (fold("music", T("Music Screen"), T(shortName[selected]))) {
+            int picked = -1;
+            if (choiceList("##musicview", labels, selected, inner, picked) && picked != selected) {
+                setMusicView(views[picked]);
+                done();
+            }
+            ImGui::Dummy({0, 6});
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                               T("Automatic: the glow, which moves with the music, when plugged in; the cover on battery. The Apple TV shows the cover."));
+            ImGui::PopTextWrapPos();
+            ImGui::Dummy({0, 12});
+        }
     }
-    ImGui::Dummy({0, 18});
 
     // ---- the keyboard: every shortcut, so they can be found
-    sectionHeader(nullptr, T("Keyboard Shortcuts"), inner, nullptr);
-    {
+    if (fold("keys", T("Keyboard Shortcuts"), keys::isDefault() ? std::string() : std::string(T("Changed")))) {
         // every action with its keys; a click on the keys waits for new ones
         const float rowH = 30.0f;
         const int n = keys::Count + 1;  // (+ Escape, which can't be changed)
@@ -3311,28 +3506,98 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             }
             ImGui::Dummy({0, 34});
         }
+        ImGui::Dummy({0, 12});
     }
-    ImGui::Dummy({0, 18});
 
     // ---- the next episode: the ones after it in its folder, and the card at the end
-    sectionHeader(nullptr, T("Next Episode"), inner, nullptr);
     {
         const std::vector<std::string> labels{T("Play the next ones from the folder"), T("Only what I open")};
         const int selected = m_nextEpisodes ? 0 : 1;
-        int picked = -1;
-        if (choiceList("##nextepisode", labels, selected, inner, picked) && picked != selected) setNextEpisodes(picked == 0);
-        ImGui::Dummy({0, 6});
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
-        ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
-                           T("A video opened on its own brings the ones after it in its folder into the playlist. "
-                             "In its last 10 seconds you can start the next one or stay."));
-        ImGui::PopTextWrapPos();
+        if (fold("next", T("Next Episode"), m_nextEpisodes ? T("From the folder") : T("Only what I open"))) {
+            int picked = -1;
+            if (choiceList("##nextepisode", labels, selected, inner, picked) && picked != selected) {
+                setNextEpisodes(picked == 0);
+                done();
+            }
+            ImGui::Dummy({0, 6});
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
+                               T("A video opened on its own brings the ones after it in its folder into the playlist. "
+                                 "In its last 10 seconds you can start the next one or stay."));
+            ImGui::PopTextWrapPos();
+            ImGui::Dummy({0, 12});
+        }
     }
-    ImGui::Dummy({0, 18});
+
+    // ---- the phone remote: a page on the phone, found with the QR code
+    if (fold("remote", T("Phone Remote"), m_remoteOn ? T("On") : T("Off"))) {
+        ImFont* font = ImGui::GetFont();
+        const float fs = ImGui::GetFontSize();
+        const float wrap = inner - 36.0f;
+        auto note = [&](const std::string& text, float alpha) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+            ImGui::TextColored(TV(1, 1, 1, alpha), "%s", text.c_str());
+            ImGui::PopTextWrapPos();
+        };
+        {
+            const float rowH = 52.0f;
+            const ImVec2 p = card(inner, rowH);
+            dl->AddText(font, fs, {p.x + 18, p.y + (rowH - fs) * 0.5f}, TC(255, 255, 255, 220), T("Use a phone as the remote"));
+            if (toggleSwitch("##remote", {p.x + inner - 18 - 44, p.y + (rowH - 24) * 0.5f}, m_remoteOn)) {
+                m_remoteOn = !m_remoteOn;
+                if (m_remoteToken.empty()) m_remoteToken = newRemoteToken();
+                saveRemote();
+                out.remoteChanged = true;
+            }
+            ImGui::SetCursorScreenPos({p.x, p.y + rowH});
+            ImGui::Dummy({inner, 0});
+        }
+        ImGui::Dummy({0, 8});
+        if (!m_remoteOn) {
+            note(T("A page on your phone becomes the remote: play, pause, seek, volume, audio and subtitles, here and on the Apple TV. "
+                   "Nothing to install."), 0.55f);
+        } else if (!m_remoteProblem.empty()) {
+            note(T(m_remoteProblem.c_str()), 0.75f);
+        } else if (m_qrSize > 0) {
+            // the code, black on white with its quiet border, as large as the panel allows
+            const float side = std::min(wrap, 240.0f);
+            const ImVec2 c0 = ImGui::GetCursorScreenPos();
+            const ImVec2 q0{c0.x + (inner - side) * 0.5f, c0.y};
+            dl->AddRectFilled(q0, {q0.x + side, q0.y + side}, IM_COL32(255, 255, 255, 255), 12.0f);
+            const float cell = std::floor(side / float(m_qrSize + 8) * 4.0f) / 4.0f;
+            const float o = (side - cell * m_qrSize) * 0.5f;
+            for (int y = 0; y < m_qrSize; ++y)
+                for (int x = 0; x < m_qrSize; ++x)
+                    if (m_qr[size_t(y * m_qrSize + x)])
+                        dl->AddRectFilled({q0.x + o + x * cell, q0.y + o + y * cell},
+                                          {q0.x + o + (x + 1) * cell, q0.y + o + (y + 1) * cell}, IM_COL32(0, 0, 0, 255));
+            ImGui::SetCursorScreenPos({c0.x, c0.y + side + 12});
+            ImGui::Dummy({inner, 0});
+            note(T("Scan the code with the phone's camera. The phone has to be on the same network as this computer."), 0.6f);
+            ImGui::Dummy({0, 4});
+            note(m_remoteUrl, 0.4f);
+            ImGui::Dummy({0, 6});
+            if (m_remotePhone) {
+                const ImVec2 d = ImGui::GetCursorScreenPos();
+                dl->AddCircleFilled({d.x + 6, d.y + fs * 0.5f + 1}, 4.5f, TC(34, 196, 186, 255));
+                ImGui::SetCursorScreenPos({d.x + 18, d.y});
+                note(T("A phone is connected."), 0.85f);
+                ImGui::Dummy({0, 6});
+            }
+            if (pillButton(T("New Link"), ImGui::GetCursorScreenPos(), 30.0f)) {
+                m_remoteToken = newRemoteToken();
+                saveRemote();
+                out.remoteChanged = true;
+            }
+            ImGui::Dummy({0, 36});
+            note(T("A new link stops the old one: phones that had it scan the code again."), 0.45f);
+        }
+        ImGui::Dummy({0, 12});
+    }
 
     // ---- default player: where double-clicking a video goes
-    if (m_defaultAvailable) {
-        sectionHeader(nullptr, T("Default Player"), inner, nullptr);
+    if (m_defaultAvailable &&
+        fold("default", T("Default Player"), m_offerDefault ? std::string(T("Another app")) : std::string("Tolga Player"))) {
         const std::string text = !m_defaultNote.empty() ? m_defaultNote
                                : m_offerDefault ? std::string(T("Double-clicking a video opens it in another app."))
                                                 : std::string(T("Double-clicking a video opens Tolga Player."));
@@ -3358,13 +3623,16 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
         }
         ImGui::SetCursorScreenPos({p.x, p.y + h});
         ImGui::Dummy({inner, 0});
-        ImGui::Dummy({0, 24});
+        ImGui::Dummy({0, 12});
     }
 
     // ---- updates (not in the Store's copy: the Store updates it)
-    if (!m_updateStore) {
+    if (!m_updateStore &&
+        fold("updates", T("Updates"),
+             m_update.state == UpdateStatus::State::Available || m_update.state == UpdateStatus::State::Ready
+                 ? TF("{} is available", {m_update.version})
+                 : std::string(TOLGA_VERSION))) {
         using S = UpdateStatus::State;
-        sectionHeader(nullptr, T("Updates"), inner, nullptr);
         std::string text, button;
         switch (m_update.state) {
         case S::Checking:    text = T("Checking..."); break;
@@ -3699,9 +3967,19 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
                         out.netServer = m_netServer;
                         out.netObject = e.id;
                     } else {
-                        // this one, then the others of its kind after it (the next episodes, an album)
-                        for (size_t j = i; j < l.entries.size(); ++j)
-                            if (!l.entries[j].folder && l.entries[j].kind == e.kind) out.netOpen.push_back(l.entries[j].url);
+                        // this one, then the others of its kind after it: an album's songs, a
+                        // series' next episodes. Of videos only those of the same series: servers
+                        // also have folders of everything ("All Videos"), where one click put the
+                        // whole collection in the playlist.
+                        const std::string key = seriesKey(e.title);
+                        for (size_t j = i; j < l.entries.size(); ++j) {
+                            const DlnaEntry& n = l.entries[j];
+                            if (n.folder || n.kind != e.kind) continue;
+                            if (j != i && e.kind != "audio" && (key.size() < 3 || seriesKey(n.title) != key)) continue;
+                            out.netOpen.push_back(n.url);
+                            out.netTitles.push_back(n.title);
+                            g_givenTitles[n.url] = n.title;
+                        }
                         m_netOpen = false;
                     }
                 }
@@ -3880,6 +4158,12 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                     TC(255, 255, 255, 200), text.c_str(), nullptr, inner - 40);
     };
     const std::string notOnTv = TF("Not available while playing on {}", {tvName});
+    auto secs = [](double v) {  // a delay as the group shows it
+        if (std::fabs(v) < 0.0005) return std::string("0 s");
+        char b[32];
+        std::snprintf(b, sizeof b, "%+.2f s", v);
+        return std::string(b);
+    };
 
     if (m_panelTab == PanelTab::General) {
         drawGeneralTab(inner, out);
@@ -3940,12 +4224,18 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         });
         ImGui::Dummy({0, 18});
         section(subsOff, notOnTv.c_str(), [&] {
-            double d = 0;
-            if (delayCard("subs", st.subDelay, inner, d)) { out.setSubDelay = true; out.subDelay = d; }
+            if (panelGroup("sub-delay", T("Delay"), secs(st.subDelay), inner)) {
+                double d = 0;
+                if (delayCard("subs", st.subDelay, inner, d)) { out.setSubDelay = true; out.subDelay = d; }
+                endGroup();
+            }
         });
-        ImGui::Dummy({0, 14});
         // ---- how they look: size, color, outline or a box, how high
-        {
+        static const char* const kSubSizes[] = {"80%", "100%", "125%", "150%"};
+        static const char* const kSubColors[] = {"White", "Yellow"};
+        if (panelGroup("sub-style", T("Style"),
+                       std::string(kSubSizes[std::clamp(m_subStyle.size, 0, 3)]) + ", " + T(kSubColors[std::clamp(m_subStyle.color, 0, 1)]),
+                       inner)) {
             static const char* const sizes[] = {"80%", "100%", "125%", "150%"};
             static const char* const colors[] = {"White", "Yellow"};
             static const char* const backs[] = {"Outline", "Box"};
@@ -3955,9 +4245,9 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                           {"Background", backs, 2, &m_subStyle.box}, {"Position", places, 2, &m_subStyle.pos}};
             const float rowH = 70.0f;
             const float h = 44.0f + rowH * 4;
-            const ImVec2 p = card(inner, h);
+            ImVec2 p = card(inner, h - kBareTop);  // (the group's header names it)
+            p.y -= kBareTop;
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddText(ImGui::GetFont(), 16.0f, {p.x + 18, p.y + 15}, TC(255, 255, 255, 240), T("Style"));
             for (int i = 0; i < 4; ++i) {
                 const float y = p.y + 46 + rowH * i;
                 dl->AddText({p.x + 18, y}, TC(255, 255, 255, 150), T(rows[i].title));
@@ -3978,6 +4268,7 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                                              {tvName}).c_str());
                 ImGui::PopTextWrapPos();
             }
+            endGroup();
         }
         if (castHls) {
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
@@ -4029,12 +4320,19 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         });
         ImGui::Dummy({0, 18});
         section(casting, notOnTv.c_str(), [&] {
-            double d = 0;
-            if (delayCard("audio", st.audioDelay, inner, d)) { out.setAudioDelay = true; out.audioDelay = d; }
+            if (panelGroup("audio-delay", T("Delay"), secs(st.audioDelay), inner)) {
+                double d = 0;
+                if (delayCard("audio", st.audioDelay, inner, d)) { out.setAudioDelay = true; out.audioDelay = d; }
+                endGroup();
+            }
         });
-        ImGui::Dummy({0, 14});
-        section(casting, notOnTv.c_str(), [&] { equalizerCard(inner, out); });
-        ImGui::Dummy({0, 18});
+        section(casting, notOnTv.c_str(), [&] {
+            if (panelGroup("eq", T("Equalizer"), T(kEqPresets[m_eqPreset].name), inner)) {
+                equalizerCard(inner, out);
+                endGroup();
+            }
+        });
+        ImGui::Dummy({0, 10});
         section(casting, notOnTv.c_str(), [&] {
             const bool on = m_nightMode;
             if (sectionHeader(nullptr, T("Night Mode"), inner, &on)) {
@@ -4049,7 +4347,6 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         ImGui::Dummy({0, 18});
         // ---- where the sound goes, and Dolby / DTS untouched to a receiver
         section(casting, notOnTv.c_str(), [&] {
-            sectionHeader(nullptr, T("Output"), inner, nullptr);
             // the devices of one kind of output (mpv lists every kind it has: Core Audio and its
             // exclusive mode, PipeWire, PulseAudio and ALSA...): the kind the first one is
             std::string kind;
@@ -4064,8 +4361,12 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
             int selected = 0;
             for (size_t i = 0; i < names.size(); ++i)
                 if (names[i] == m_audioDevice) selected = int(i);
+            if (!panelGroup("output", T("Output"), labels[size_t(selected)], inner)) return;
             int picked = -1;
-            if (choiceList("##audiodev", labels, selected, inner, picked) && picked != selected) {
+            // (the picked device gone, AirPods put away: the list shows the system's, which is
+            // where the sound goes now; choosing it makes that the choice)
+            if (choiceList("##audiodev", labels, selected, inner, picked) &&
+                (picked != selected || names[size_t(picked)] != m_audioDevice)) {
                 m_audioDevice = names[size_t(picked)];
                 saveAudioOutput();
                 out.setAudioOutput = true;
@@ -4085,6 +4386,7 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                                  "The volume is then set on the receiver."));
             ImGui::PopTextWrapPos();
 #endif
+            endGroup();
         });
         ImGui::Dummy({0, 24});
     } else {

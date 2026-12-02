@@ -24,6 +24,7 @@ struct Track {
     int         channels = 0;      // audio channel count
     int         width = 0, height = 0;  // video size
     double      fps = 0.0;
+    int         dvProfile = 0;     // Dolby Vision profile of a video track, 0 if none
 
     std::string label() const;     // human readable name for menus
 };
@@ -53,6 +54,9 @@ struct PlayerState {
     bool   paused   = false;
     bool   muted    = false;
     bool   idle     = true;   // no file loaded
+    bool   soundOut = false;  // a sound device is open and playing this file's sound
+    bool   waiting  = false;  // stopped to wait for data (a stream, a network file)
+    bool   ended    = false;  // at the end (kept open on the last picture)
     std::string title;
     std::string path;         // file path or URL that is loaded
     int    videoW = 0;        // display size of the video (after aspect correction)
@@ -116,12 +120,16 @@ public:
     void loadStreams(const std::string& video, const std::string& audio, const std::string& title);
     void togglePause();
     void setAudioDevice(const std::string& name);  // "auto": the system's
+    void reloadAudio();  // opens the sound device again (one that went away left it silent)
     // Dolby Digital (Plus), DTS and TrueHD sent untouched to a receiver (it decodes them)
     void setPassthrough(bool on);
     void cycleAbLoop();          // L: the loop's start here, then its end here, then no loop
     void frameStep(bool back);   // . and , : one frame on / back (and paused)
     // playlist
-    void append(const std::string& path);      // starts playing if nothing is loaded
+    void append(const std::string& path);
+    // the same with the name to show for it (a media server's file, called by a number)
+    void load(const std::string& path, const std::string& title);
+    void append(const std::string& path, const std::string& title);      // starts playing if nothing is loaded
     void playIndex(int index);
     void removeIndex(int index);
     void clearPlaylist();                       // keeps the playing file

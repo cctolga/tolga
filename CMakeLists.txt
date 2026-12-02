@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Tolga VERSION 0.1.21 LANGUAGES C CXX)
+project(Tolga VERSION 0.1.22 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJCXX)   # must come right after project(), before any target (Ninja needs it)
 endif()
@@ -178,6 +178,8 @@ add_executable(tolga
   src/Keymap.cpp
   src/Dlna.cpp
   src/SingleInstance.cpp
+  src/RemoteServer.cpp
+  third_party/qrcodegen/qrcodegen.cpp
   src/VideoSettings.cpp
   src/RecentFiles.cpp
   src/ResumePositions.cpp
@@ -189,7 +191,7 @@ add_executable(tolga
   src/DefaultApp.cpp
   src/WindowChrome.cpp
   src/I18n.cpp)
-target_include_directories(tolga PRIVATE ${TOLGA_API_INCLUDE})
+target_include_directories(tolga PRIVATE ${TOLGA_API_INCLUDE} ${CMAKE_SOURCE_DIR}/third_party/qrcodegen)
 
 # Translations: resources/lang/<code>.json are built into the program (src/I18n.cpp)
 file(GLOB _lang_files CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/lang/*.json)

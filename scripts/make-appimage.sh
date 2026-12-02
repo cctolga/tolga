@@ -191,6 +191,7 @@ mkdir -p "$LIC/SDL3" "$LIC/imgui" "$LIC/nlohmann_json"
 cp "$D/sdl3-src/LICENSE.txt"   "$LIC/SDL3/"          2>/dev/null || die "SDL3 license not found (was SDL fetched?)"
 cp "$D/imgui-src/LICENSE.txt"  "$LIC/imgui/"
 cp "$D/json-src/LICENSE.MIT"   "$LIC/nlohmann_json/"
+mkdir -p "$LIC/qrcodegen" && cp "$ROOT/third_party/qrcodegen/LICENSE.txt" "$LIC/qrcodegen/"
 if [ -n "$AIRPLAY_DIR" ]; then
     mkdir -p "$LIC/mdns" && cp "$D/mdns-src/LICENSE" "$LIC/mdns/"
 elif [ -n "$PREBUILT_LIB" ]; then
@@ -243,6 +244,7 @@ cat <<EOF
   PP-OCRv5 models      Apache-2.0     https://github.com/PaddlePaddle/PaddleOCR (downloaded when picture
                                       subtitles are first converted to text)
   nlohmann/json        MIT            https://github.com/nlohmann/json
+  QR Code generator    MIT            https://www.nayuki.io/page/qr-code-generator-library (Project Nayuki; notice in its source)
   stb_image            Public domain  https://github.com/nothings/stb (the seek bar previews kept on disk)
 EOF
 if [ -n "$HAS_AIRPLAY" ]; then

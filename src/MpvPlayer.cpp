@@ -17,7 +17,7 @@ enum PropId : uint64_t {
     kTrackList, kSubVisible, kPath, kSecondarySid, kSecondaryVisible, kAudioDelay, kSubDelay,
     kSpeed, kRotate, kHwdec, kBrightness, kContrast, kSaturation, kGamma, kHue,
     kPlaylist, kPlaylistPos, kChapterList, kChapter, kLoopFile, kLoopPlaylist, kShuffle, kSampleRate,
-    kAbA, kAbB, kAudioDevices, kAudioDevice
+    kAbA, kAbB, kAudioDevices, kAudioDevice, kCurrentAo, kCacheWait, kEof
 };
 }
 
@@ -141,6 +141,9 @@ bool MpvPlayer::init(std::function<void()> wakeup) {
     mpv_observe_property(m_mpv, kAbB, "ab-loop-b", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kAudioDevices, "audio-device-list", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, kAudioDevice, "audio-device", MPV_FORMAT_STRING);
+    mpv_observe_property(m_mpv, kCurrentAo, "current-ao", MPV_FORMAT_STRING);  // (none: no sound going out)
+    mpv_observe_property(m_mpv, kCacheWait, "paused-for-cache", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, kEof, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, kSpeed, "speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kPlaylist, "playlist", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, kPlaylistPos, "playlist-pos", MPV_FORMAT_INT64);
@@ -285,6 +288,12 @@ void MpvPlayer::loadStreams(const std::string& video, const std::string& audio, 
 void MpvPlayer::setAudioDevice(const std::string& name) {
     if (!m_mpv) return;
     setString(m_mpv, "audio-device", name.empty() ? "auto" : name);
+}
+
+void MpvPlayer::reloadAudio() {
+    if (!m_mpv) return;
+    const char* args[] = {"ao-reload", nullptr};
+    command(args);
 }
 
 // Not on macOS: Core Audio passes on only AC-3 and the DTS core, and only in its exclusive mode,
@@ -651,6 +660,19 @@ void MpvPlayer::readChapters(const mpv_node& list) {
     }
 }
 
+void MpvPlayer::load(const std::string& path, const std::string& title) {
+    const std::string opts = "force-media-title=%" + std::to_string(title.size()) + "%" + title;
+    const char* args[] = {"loadfile", path.c_str(), "replace", "-1", opts.c_str(), nullptr};
+    command(args);
+    setString(m_mpv, "pause", "no");
+}
+
+void MpvPlayer::append(const std::string& path, const std::string& title) {
+    const std::string opts = "force-media-title=%" + std::to_string(title.size()) + "%" + title;
+    const char* args[] = {"loadfile", path.c_str(), "append-play", "-1", opts.c_str(), nullptr};
+    command(args);
+}
+
 void MpvPlayer::append(const std::string& path) {
     const char* args[] = {"loadfile", path.c_str(), "append-play", nullptr};
     command(args);
@@ -749,6 +771,7 @@ void MpvPlayer::readTrackList(const mpv_node& list) {
             else if (key == "demux-w"  && v.format == MPV_FORMAT_INT64)  t.width = int(v.u.int64);
             else if (key == "demux-h"  && v.format == MPV_FORMAT_INT64)  t.height = int(v.u.int64);
             else if (key == "demux-fps" && v.format == MPV_FORMAT_DOUBLE) t.fps = v.u.double_;
+            else if (key == "dolby-vision-profile" && v.format == MPV_FORMAT_INT64) t.dvProfile = int(v.u.int64);
         }
         m_state.tracks.push_back(std::move(t));
     }
@@ -782,6 +805,9 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
             case kVolume:   m_state.volume   = has ? *static_cast<double*>(prop->data) : 100.0; break;
             case kPause:    m_state.paused   = has && *static_cast<int*>(prop->data); break;
             case kMute:     m_state.muted    = has && *static_cast<int*>(prop->data); break;
+            case kCurrentAo: m_state.soundOut = has && **static_cast<char**>(prop->data); break;
+            case kCacheWait: m_state.waiting = has && *static_cast<int*>(prop->data); break;
+            case kEof:       m_state.ended = has && *static_cast<int*>(prop->data); break;
             case kIdle:     m_state.idle     = has && *static_cast<int*>(prop->data); break;
             case kTitle:    m_state.title    = has ? *static_cast<char**>(prop->data) : ""; break;
             case kDWidth:   m_state.videoW   = has ? int(*static_cast<int64_t*>(prop->data)) : 0; break;

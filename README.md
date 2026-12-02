@@ -36,6 +36,8 @@ libmpv (playback) + SDL3 (window, GL context, file dialog) + Dear ImGui (control
   Dolby/DTS passthrough to a receiver on Windows and Linux.
 - A-B loop, frame stepping, screenshots (Pictures/Tolga Player), picture in picture.
 - Every keyboard shortcut can be changed in Settings.
+- Phone remote: a page served on the home network (`src/RemoteServer.*`, a secret link shown as a
+  QR code in Settings > General) controls the player and the Apple TV from a phone's browser.
 - Updates itself from inside the app (not in the Microsoft Store build, where the Store does it).
 
 ## Build on macOS
@@ -217,8 +219,9 @@ Pick an Apple TV and the current video continues there from the same position:
   the ±10 s buttons and the arrow keys work on the TV. Volume stays with the TV remote.
 - Choose **This Computer** in the AirPlay menu to continue locally from where the TV was.
 - Any video in H.264 or HEVC can be cast, whatever the container (MP4, MOV, MKV, TS,
-  AVI...). Other video codecs are refused with a message, because they would need
-  re-encoding. Audio the Apple TV can't play (DTS, TrueHD, FLAC, Opus...) is converted;
+  AVI...), and goes as it is. Other video (AV1, VP9, MPEG-2, VC-1, DivX, 10-bit H.264...)
+  is converted to H.264 while the TV plays, at up to 1080p, with the computer's hardware
+  encoder (VideoToolbox, Media Foundation, VA-API). Audio the Apple TV can't play (DTS, TrueHD, FLAC, Opus...) is converted;
   surround stays surround.
 - Audio tracks and subtitles can be switched in Tolga or with the Siri Remote, and the
   two stay in step. The subtitle delay reaches the TV too.

@@ -152,7 +152,12 @@ void Thumbnailer::run(std::string path, double duration, uint64_t gen) {
     std::vector<uint8_t> frame(frameBytes);
     int made = 0, tried = 0;
     bool suspended = false;
-    for (const int index : fillOrder(count)) {
+#ifdef __APPLE__
+    bool hw = true;  // see below
+#endif
+    const auto order = fillOrder(count);
+    for (size_t k = 0; k < order.size(); ++k) {
+        const int index = order[k];
         if (cancelled()) break;
         // while paused, wait here between two previews
         while (m_paused && !cancelled()) std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -164,8 +169,9 @@ void Thumbnailer::run(std::string path, double duration, uint64_t gen) {
                                          "-threads", "1", "-skip_frame", "nokey", "-noaccurate_seek"};
 #ifdef __APPLE__
         // the picture decoded by the graphics chip (HEVC 10-bit took the processor ~0.6 s each);
-        // ffmpeg decodes it itself where that can't be done
-        args.insert(args.end(), {"-hwaccel", "videotoolbox"});
+        // ffmpeg decodes it itself where that can't be done, except AV1 on a chip without an AV1
+        // decoder (before M3): that fails, and the previews are made without it (hw)
+        if (hw) args.insert(args.end(), {"-hwaccel", "videotoolbox"});
 #endif
         args.insert(args.end(), {"-ss", at, "-i", path, "-an", "-sn", "-dn", "-frames:v", "1",
                                  "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"});
@@ -198,6 +204,14 @@ void Thumbnailer::run(std::string path, double duration, uint64_t gen) {
         // started just then), the wait below would never return, and quitting would hang here.
         if (suspended) proc.suspend(false);
         proc.wait();
+#ifdef __APPLE__
+        if (have != frameBytes && hw && made == 0 && !cancelled()) {
+            hw = false;
+            std::fprintf(stderr, "[thumbs] the graphics chip can't decode this video: without it\n");
+            --k;
+            continue;
+        }
+#endif
         ++tried;
         if (have == frameBytes) {
             {
