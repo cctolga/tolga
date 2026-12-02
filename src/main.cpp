@@ -1786,6 +1786,10 @@ int main(int argc, char** argv) {
                 // opened before: continue where it was left
                 double resumeAt = -1;
                 if (fileLoaded) {
+                    // a media server's file opened again (the recent list, the last playlist):
+                    // its name there, not the number in its address
+                    if (const std::string given = givenTitle(st.path); !given.empty() && st.title != given)
+                        player.setFileTitle(given);
                     resumeAt = positions.get(st.path);
                     if (resumeAt > 0 && (st.duration <= 0 || resumeAt < st.duration - 5)) {
                         player.seekAbsolute(resumeAt, true);

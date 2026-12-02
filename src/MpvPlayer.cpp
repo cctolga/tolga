@@ -673,6 +673,10 @@ void MpvPlayer::append(const std::string& path, const std::string& title) {
     command(args);
 }
 
+void MpvPlayer::setFileTitle(const std::string& title) {
+    if (m_mpv) setString(m_mpv, "file-local-options/force-media-title", title);
+}
+
 void MpvPlayer::append(const std::string& path) {
     const char* args[] = {"loadfile", path.c_str(), "append-play", nullptr};
     command(args);

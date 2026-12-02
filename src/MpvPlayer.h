@@ -129,7 +129,9 @@ public:
     void append(const std::string& path);
     // the same with the name to show for it (a media server's file, called by a number)
     void load(const std::string& path, const std::string& title);
-    void append(const std::string& path, const std::string& title);      // starts playing if nothing is loaded
+    void append(const std::string& path, const std::string& title);
+    // the name shown for the file playing now (window, controls, phone, Control Center), for it only
+    void setFileTitle(const std::string& title);      // starts playing if nothing is loaded
     void playIndex(int index);
     void removeIndex(int index);
     void clearPlaylist();                       // keeps the playing file
