@@ -255,6 +255,7 @@
       <a href="#features">Features</a>
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
+      <a href="help.html">Help</a>
       <a class="button primary" data-link="downloadUrl" href="#">Download</a>
     </div>
   </nav>
@@ -371,8 +372,8 @@
 <section class="features" id="features">
   <div class="wrap">
     <h2>A simple, fast player first.</h2>
-    <p class="lead">No menus to dig through. Audio tracks, subtitles and picture settings are in one panel, a click away: everything you need to watch a movie, and nothing in the way.</p>
-    <p class="quiet">Tolga Player is built on mpv and FFmpeg, the same engines as IINA. Its window and controls come from SDL and Dear ImGui, the libraries games use, and are drawn by the graphics card, so everything stays smooth. It opens at once, plays 4K with hardware decoding and is a 20 MB download. It comes in 13 languages, in light or dark. The Apple TV part is one click away.</p>
+    <p class="lead">No menus to dig through. Audio tracks, subtitles and picture settings are in one panel, a click away. And it takes care of the small things: the next episode, the missing subtitle, where you stopped.</p>
+    <p class="quiet">Tolga Player is built on mpv and FFmpeg, the same engines as IINA. Its window and controls come from SDL and Dear ImGui, the libraries games use, and are drawn by the graphics card, so everything stays smooth. It opens at once, plays 4K with hardware decoding and is a small download (about 20 MB on Windows). It comes in 13 languages, in light or dark. The Apple TV part is one click away.</p>
     <div class="shots">
       <figure class="grow"><a href="shots/player.webp"><img src="shots/player.webp" width="1600" height="963" loading="lazy" alt="Tolga Player playing a drone video of a mountain lake with Turkish subtitles"></a><figcaption>Playing a movie with subtitles</figcaption></figure>
       <div class="row">
@@ -529,7 +530,7 @@
     <h2>Questions</h2>
     <div class="list">
       <details><summary>Which Apple TV do I need?</summary>
-        <p>An Apple TV with tvOS 26 or later, on the same network as your computer. Tolga Player finds it on its own. If yours has an older tvOS, update it for free in Settings &gt; System &gt; Software Updates: every Apple TV HD and Apple TV 4K can run tvOS 26.</p></details>
+        <p>An Apple TV HD or any Apple TV 4K, on the same network as your computer; Tolga Player finds it on its own. It is tested with tvOS 26 and 27, which every one of them can install for free (Settings &gt; System &gt; Software Updates).</p></details>
       <details><summary>Which computers does it run on?</summary>
         <p>Macs with Apple Silicon or an Intel processor and macOS 12 or later, 64-bit PCs with Windows 10 or 11, and 64-bit PCs with Linux: Ubuntu 22.04, Debian 12, Fedora 36 or newer, and most other distributions since 2022.</p></details>
       <details><summary>Does it work on older computers?</summary>
@@ -542,12 +543,18 @@
         <p>There is nothing to install: the Linux version is a single file (AppImage). Download it, make it executable (right-click &gt; Properties, or <code>chmod +x</code>) and open it. AirPlay and the license work the same as on a Mac or Windows, and one license key covers all of them. <a href="https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Linux.AppImage">Download for Linux</a></p></details>
       <details><summary>My Blu-ray rip's subtitles don't show on the TV. Why?</summary>
         <p>Subtitles on Blu-ray and DVD are stored as pictures, and the Apple TV only shows subtitles stored as text. Open the Subtitles panel while the movie plays on the TV and click "Convert from pictures to text" under the subtitle you want. Your computer reads it in about a minute: a Mac with its own text recognition, Windows and Linux with a small reading model for that language (4 to 8 MB), downloaded the first time. Nothing is uploaded, and the result is kept for the next time.</p></details>
+      <details><summary>Is my Wi-Fi fast enough?</summary>
+        <p>For most movies, yes: a 1080p file needs 5 to 15 Mb/s and a 4K download 15 to 30, which 5 GHz Wi-Fi carries easily. Only 4K Blu-ray copies (50 to 100 Mb/s) want a cable for the Apple TV. The computer and the TV have to be on the same network, not a guest network. <a href="help.html#network">More about networks</a></p></details>
+      <details><summary>What about HDR and Dolby Vision?</summary>
+        <p>An HDR TV gets HDR movies as they are, Dolby Vision included. For a TV without HDR, Tolga Player converts the picture to regular colors, since the Apple TV would refuse it otherwise. <a href="help.html#hdr">Which Dolby Vision files do what</a></p></details>
+      <details><summary>Something doesn't work. What can I do?</summary>
+        <p>The <a href="help.html">help page</a> covers an Apple TV that doesn't show up, stuttering, and how everything works underneath. If it doesn't help, write to <a data-mail="contact" href="#">us</a> or <a href="https://github.com/cctolga/tolga/issues">report it on GitHub</a>.</p></details>
       <details><summary>Does it lower the picture quality?</summary>
         <p>No. The picture is sent exactly as it is in the file, 4K and all. Only sound the Apple TV can't play, like DTS or TrueHD, is converted, to Dolby Digital Plus with the 5.1 channels kept.</p></details>
       <details><summary>Can't I just mirror my screen?</summary>
         <p>Only on a Mac: Linux and Windows PCs can't mirror to an Apple TV at all. And even on a Mac, mirroring sends a recording of your screen: the picture is compressed again, surround sound becomes stereo, and your computer has to keep the movie on screen the whole time. Tolga Player sends the movie file itself, so you get the original picture and 5.1 sound, and you can keep using your computer.</p></details>
       <details><summary>What about VLC or IINA?</summary>
-        <p>Both are great players, and Tolga Player runs on mpv, the same engine as IINA. But neither VLC nor IINA can send a movie to your Apple TV. On a Mac you can mirror your whole screen; on Linux or Windows, not even that. Tolga Player sends the movie itself, with every audio track and subtitle.</p></details>
+        <p>Both are great players, and Tolga Player runs on mpv, the same engine as IINA. On the computer it adds the things you otherwise do by hand: a preview on the seek bar, the next episode with a countdown, subtitles fetched when a video has none in your language, every video remembered with its tracks and settings, and your media server in the same window. It is the same player on Mac, Windows and Linux; IINA is Mac only. And neither VLC nor IINA can send a movie to your Apple TV: on a Mac you can mirror your whole screen, on Linux or Windows not even that. Tolga Player sends the movie itself, with every audio track and subtitle.</p></details>
       <details><summary>Are my movies uploaded anywhere?</summary>
         <p>No. Tolga Player sends them straight from your computer to your Apple TV over your home network. There is no account and no cloud.</p></details>
       <details><summary>What happens after the 14 days?</summary>
@@ -555,7 +562,7 @@
       <details><summary>Can I get my money back?</summary>
         <p>Yes, within 30 days of buying, no questions asked. Orders are handled by Paddle, our reseller; see the <a href="refund.html">refund policy</a>.</p></details>
       <details><summary>Is Tolga Player open source?</summary>
-        <p>The player is, under the Apache License 2.0; its source code is on <a data-link="sourceUrl" href="#">GitHub</a>. AirPlay is a separate, closed-source part of the official app, and that is what a license unlocks.</p></details>
+        <p>The player is, under the Apache License 2.0; its source code is on <a data-link="sourceUrl" href="#">GitHub</a>, and anyone may build, change and share it. AirPlay is a separate, closed-source part of the official app, and that is what a license unlocks: it is what pays for the work on both. A build without it plays everything on the computer, for free.</p></details>
     </div>
   </div>
 </section>
@@ -565,6 +572,9 @@
     <div class="row">
       <a class="brand" href="#"><img src="icon-256.png" alt="">Tolga Player</a>
       <div class="links">
+        <a href="help.html">Help</a>
+        <a href="https://github.com/cctolga/tolga/releases">What's new</a>
+        <a href="https://github.com/cctolga/tolga/issues">Report a problem</a>
         <a href="terms.html">Terms</a>
         <a href="privacy.html">Privacy</a>
         <a href="refund.html">Refunds</a>

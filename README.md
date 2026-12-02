@@ -7,7 +7,7 @@ libmpv (playback) + SDL3 (window, GL context, file dialog) + Dear ImGui (control
 **Download:** [Mac (Apple Silicon and Intel)](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg) ·
 [Windows 10/11](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Win.exe) ·
 [Linux (AppImage)](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Linux.AppImage) ·
-[website](https://cctolga.github.io/tolga/)
+[website](https://cctolga.github.io/tolga/) · [help](https://cctolga.github.io/tolga/help.html)
 
 ![Tolga Player casting to an Apple TV over AirPlay](docs/screenshots/airplay.png)
 
@@ -132,7 +132,8 @@ source is, for the notices), `TOLGA_BUNDLE_ID` (default `app.tolga.player`), `MA
 ## License and AirPlay
 
 The Tolga player is open source under the Apache License 2.0 (`LICENSE`, `NOTICE`).
-Anyone may build, use, change and share it, also in their own products.
+Anyone may build, use, change and share it, also in their own products. Only the AirPlay
+module below is closed: the licenses sold for it pay for the work on both.
 
 AirPlay (playing on an Apple TV) is a separate, **closed-source** module. The player only
 talks to it through `include/tolga/AirPlayApi.h`. On macOS, Windows x86_64 and Linux x86_64,

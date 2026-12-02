@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help | Tolga Player</title>
+<meta name="description" content="How Tolga Player sends movies to an Apple TV, what your network needs, and what to do when something doesn't work.">
+<link rel="icon" type="image/png" href="favicon.png?v=4">
+<link rel="apple-touch-icon" href="icon-256.png?v=4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&display=swap" rel="stylesheet">
+<style>
+  :root { --night: #ffffff; --line: #dbe4e6; --glow: #08847c; --paper: #0e1d22; --mist: #566e72;
+          font-family: "Schibsted Grotesk", system-ui, sans-serif; color: var(--paper); background: var(--night); }
+  body { margin: 0; font-size: 17px; line-height: 1.65; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  a:focus-visible { outline: 3px solid #a85a12; outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 28px; }
+  nav { display: flex; align-items: center; padding: 22px 0 10px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 28px; text-decoration: none; letter-spacing: -0.02em; }
+  .brand img { width: 60px; height: 60px; margin: -8px -2px -8px -8px; }
+  nav .back { margin-left: auto; color: var(--mist); text-decoration: none; font-size: 16px; }
+  nav .back:hover { color: var(--paper); }
+  h1 { font-size: clamp(34px, 5vw, 48px); letter-spacing: -0.03em; line-height: 1.05; margin: 40px 0 8px; font-weight: 800; }
+  .updated { color: var(--mist); margin: 0 0 34px; }
+  h2 { font-size: 22px; letter-spacing: -0.01em; margin: 36px 0 8px; font-weight: 700; }
+  p, li { color: #2c4247; }
+  ul { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .box { border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px; margin: 22px 0; }
+  .box p { margin: 0; }
+  .toc { columns: 2; column-gap: 32px; padding-left: 20px; margin: 0 0 10px; }
+  .toc li { margin: 4px 0; break-inside: avoid; }
+  h3 { font-size: 18px; margin: 26px 0 4px; font-weight: 700; }
+  h3 + p { margin-top: 4px; }
+  table { border-collapse: collapse; width: 100%; margin: 14px 0 6px; font-size: 16px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-top: 1px solid var(--line); }
+  th { color: var(--mist); font-weight: 600; font-size: 15px; border-top: 0; }
+  td:first-child { font-weight: 600; color: var(--paper); white-space: nowrap; }
+  code { font-size: 15px; background: #eef3f4; padding: 1px 5px; border-radius: 5px; }
+  @media (max-width: 620px) { .toc { columns: 1; } td:first-child { white-space: normal; } }
+  footer { border-top: 1px solid var(--line); margin-top: 60px; padding: 28px 0 46px; color: var(--mist); font-size: 15px; }
+  footer .links { display: flex; flex-wrap: wrap; gap: 20px; }
+  footer p { font-size: 14px; color: var(--mist); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><a class="brand" href="./"><img src="icon-256.png" alt="">Tolga Player</a><a class="back" href="./">Back to Tolga Player</a></nav>
+<main>
+<h1>Help</h1>
+<p class="updated">How Tolga Player gets a movie onto your Apple TV, what your network needs, and what to do when
+something doesn't work. Can't find your answer? Write to <a href="mailto:cctolga@gmail.com">cctolga@gmail.com</a>
+or <a href="https://github.com/cctolga/tolga/issues">report it on GitHub</a>.</p>
+
+<ul class="toc">
+  <li><a href="#how">How sending to the Apple TV works</a></li>
+  <li><a href="#load">When your computer works harder</a></li>
+  <li><a href="#hdr">HDR, Dolby Vision and HDR10+</a></li>
+  <li><a href="#network">What your network needs</a></li>
+  <li><a href="#notfound">The Apple TV isn't in the list</a></li>
+  <li><a href="#stutter">The movie stops or stutters on the TV</a></li>
+  <li><a href="#computer">Playback on the computer</a></li>
+  <li><a href="#known">Known limits</a></li>
+  <li><a href="#news">What's new and what's next</a></li>
+</ul>
+
+<h2 id="how">How sending to the Apple TV works</h2>
+<p>Over AirPlay the Apple TV plays video from a web address, in the format Apple's own streaming uses (HLS): short
+pieces of a few seconds each, with a list of them. It doesn't open MKV files or DTS sound. When you pick your Apple TV,
+Tolga Player starts a small web server on your computer, on your home network only, and tells the TV where to find the
+movie. Then, while the TV plays:</p>
+<ul>
+  <li><strong>The picture is copied, not re-encoded.</strong> H.264 and HEVC video (8 or 10-bit, up to 4K) is moved
+      from its container into those pieces bit for bit, so it looks exactly like the file. This is quick, which is why the
+      TV starts in about a second and a jump to another moment takes only a moment.</li>
+  <li><strong>Sound the TV plays is copied too:</strong> AAC (up to 5.1), Dolby Digital and Dolby Digital Plus, Atmos
+      included. DTS, DTS-HD, TrueHD, multichannel FLAC and 7.1 AAC become Dolby Digital Plus 5.1 at 640 kb/s; other stereo
+      sound (Opus, Vorbis, MP3, FLAC) becomes AAC. If the file also has a Dolby Digital track in the same language,
+      Tolga Player sends that one first, unconverted.</li>
+  <li><strong>Every audio track and subtitle is listed for the TV,</strong> so the Siri Remote can switch them. Text
+      subtitles (SRT, ASS, built-in) are sent as text. Blu-ray and DVD subtitles are pictures, which the Apple TV can't
+      show; Tolga Player reads them into text when you ask it to, in about a minute.</li>
+  <li><strong>It stays about a minute ahead of the TV,</strong> then waits. Nothing is prepared that you may never
+      watch, and the temporary pieces are deleted when you stop.</li>
+</ul>
+<p>Nothing goes over the internet: the movie travels from your computer to the TV over your home network.</p>
+
+<h2 id="load">When your computer works harder</h2>
+<table>
+  <thead><tr><th>What</th><th>How much work</th></tr></thead>
+  <tbody>
+    <tr><td>Picture</td><td>Almost none. It is copied, whatever its resolution.</td></tr>
+    <tr><td>DTS, TrueHD to Dolby Digital Plus</td><td>A little. For DTS-HD only the core is decoded, which already has
+        all the 5.1 sound the TV gets. A twelve-year-old laptop keeps up.</td></tr>
+    <tr><td>HDR movie on a TV without HDR</td><td>A lot: the picture has to be converted and encoded again (see below).
+        A Mac does it with its graphics chip, at 1080p, about three times faster than the movie plays. On Windows and
+        Linux the colors are converted by the processor and the result is 720p.</td></tr>
+    <tr><td>Blu-ray / DVD subtitles to text</td><td>About a minute of work, once. The result is kept for the next time.</td></tr>
+    <tr><td>Seek bar previews</td><td>A few seconds in the background after a file opens; for files on the network they
+        wait about 12 seconds, so they don't compete with the movie.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="hdr">HDR, Dolby Vision and HDR10+</h2>
+<p>When the TV connected to your Apple TV shows HDR, HDR movies go to it as they are. When it doesn't, the Apple TV
+refuses HDR video, so Tolga Player turns the picture into regular colors (SDR) and says so on the screen.</p>
+<ul>
+  <li><strong>HDR10 and HLG:</strong> sent as they are to an HDR TV, converted to SDR for any other.</li>
+  <li><strong>Dolby Vision profile 8</strong> (most streaming downloads): sent with its Dolby Vision information. A
+      Dolby Vision TV shows Dolby Vision, an HDR TV shows the HDR10 picture underneath, and an SDR TV gets the converted
+      picture.</li>
+  <li><strong>Dolby Vision profile 7</strong> (Blu-ray, two layers): the TV gets the HDR10 base layer.</li>
+  <li><strong>Dolby Vision profile 5:</strong> has no HDR10 picture underneath, so it needs a TV that shows HDR or
+      Dolby Vision. On an SDR TV Tolga Player tells you it can't send it, instead of showing wrong colors.</li>
+  <li><strong>HDR10+:</strong> the video goes unchanged with its HDR10+ information; a TV that doesn't use HDR10+ shows
+      it as HDR10.</li>
+</ul>
+
+<h2 id="network">What your network needs</h2>
+<p>The movie goes over your network at the speed it was recorded at, so what matters is the file's bitrate. A rough guide:</p>
+<table>
+  <thead><tr><th>Movie</th><th>Typical bitrate</th><th>Connection</th></tr></thead>
+  <tbody>
+    <tr><td>1080p download</td><td>5–15 Mb/s</td><td>Any Wi-Fi</td></tr>
+    <tr><td>4K download / streaming rip</td><td>15–30 Mb/s</td><td>5 GHz Wi-Fi</td></tr>
+    <tr><td>4K Blu-ray (remux)</td><td>50–100 Mb/s</td><td>Cable for the Apple TV or the computer, ideally both</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>The computer and the Apple TV have to be <strong>on the same network</strong> (the same subnet). AirPlay finds
+      devices with Bonjour, which doesn't cross from one network to another: a guest network, a separate IoT network or
+      VLAN, or a second router in between keeps them apart.</li>
+  <li>A <strong>VPN</strong> on the computer can send its traffic away from your home network. If the Apple TV doesn't
+      appear or doesn't play, turn the VPN off or allow local network access in its settings.</li>
+  <li>With a mesh Wi-Fi system, both devices are best on the same unit, or the Apple TV on a cable.</li>
+</ul>
+
+<h2 id="notfound">The Apple TV isn't in the list</h2>
+<ul>
+  <li><strong>Mac:</strong> allow <em>Local Network</em> access when macOS asks. If you said no, turn it on under System
+      Settings &gt; Privacy &amp; Security &gt; Local Network.</li>
+  <li><strong>Windows:</strong> when the firewall asks whether Tolga Player may use networks, allow <em>private
+      networks</em>. Also check that your Wi-Fi is set to <em>Private</em>, not <em>Public</em>, in Settings &gt; Network
+      &amp; internet.</li>
+  <li><strong>Linux:</strong> if a firewall is on (ufw, firewalld), allow mDNS (UDP 5353) and incoming connections to
+      Tolga Player from your home network.</li>
+  <li><strong>Apple TV:</strong> in Settings &gt; AirPlay and HomeKit, AirPlay must be on. If <em>Allow Access</em> is
+      <em>Only People Sharing This Home</em>, set it to <em>Everyone</em> or <em>Anyone on the Same Network</em>.</li>
+  <li>Tolga Player is tested with tvOS 26 and 27. Every Apple TV HD and Apple TV 4K can update to tvOS 26 for free
+      (Settings &gt; System &gt; Software Updates).</li>
+  <li>Still nothing: restart the Apple TV (Settings &gt; System &gt; Restart) and check the points under
+      <a href="#network">network</a>.</li>
+</ul>
+
+<h2 id="stutter">The movie stops or stutters on the TV</h2>
+<ul>
+  <li><strong>Only with big 4K files:</strong> the network is too slow for the bitrate (see the table above). A cable
+      for the Apple TV usually fixes it.</li>
+  <li><strong>It started well, then stopped while converting HDR on Windows or Linux:</strong> the computer can't
+      convert fast enough. Give it a moment to get ahead, plug a laptop in, or close other heavy programs.</li>
+  <li><strong>The file is on a NAS or a media server:</strong> the movie then travels twice, from the NAS to your
+      computer and from there to the TV. Put the computer on a cable, or copy very large files to it first.</li>
+  <li><strong>The TV shows the "can't play" mark:</strong> please write to
+      <a href="mailto:cctolga@gmail.com">cctolga@gmail.com</a> with the file's name and where it came from; that is
+      something to fix.</li>
+</ul>
+
+<h2 id="computer">Playback on the computer</h2>
+<ul>
+  <li><strong>A movie stutters on an older computer:</strong> try the hardware decoding switch in the Video panel (gear
+      button &gt; Video), both ways; on very old graphics one way is clearly smoother. On a laptop running on battery, the
+      battery saver also helps.</li>
+  <li><strong>YouTube or other pages don't open:</strong> they need yt-dlp, a free program Tolga Player uses for them.
+      The Open URL window shows the command that installs it on your system.</li>
+  <li><strong>A shared folder (SMB) doesn't open:</strong> your system connects it and asks for its password, in Finder,
+      Explorer or your Linux file manager. Once it is connected, Tolga Player shows its files.</li>
+</ul>
+
+<h2 id="known">Known limits</h2>
+<ul>
+  <li>AV1, VP9, MPEG-2 and VC-1 videos play on the computer, but not on the Apple TV: it would have to re-encode them.</li>
+  <li>The volume of the TV is set with its own remote, not from the computer.</li>
+  <li>Audio delay and the equalizer work on the computer only, not on the TV.</li>
+  <li>Dolby and DTS passthrough to a receiver is available on Windows and Linux; macOS doesn't allow it the same way,
+      so a Mac sends multichannel sound instead.</li>
+  <li>On Linux with Wayland, picture in picture can't stay above other windows by itself: press Alt+Space and choose
+      <em>Always on Top</em>.</li>
+</ul>
+
+<h2 id="news">What's new and what's next</h2>
+<p>Every version and its changes are listed on <a href="https://github.com/cctolga/tolga/releases">GitHub</a>; Tolga
+Player tells you when a new one is out and installs it with one click. Ideas and problems are welcome as
+<a href="https://github.com/cctolga/tolga/issues">GitHub issues</a> or by email.</p>
+</main>
+<footer>
+  <div class="links">
+    <a href="./">Home</a><a href="terms.html">Terms</a><a href="help.html">Help</a><a href="privacy.html">Privacy</a><a href="refund.html">Refunds</a>
+    <a href="mailto:cctolga@gmail.com">cctolga@gmail.com</a>
+  </div>
+  <p>Apple, Apple TV, AirPlay, Mac and macOS are trademarks of Apple Inc. Tolga Player is not affiliated with or endorsed by Apple Inc. Linux is a registered trademark of Linus Torvalds. Windows is a trademark of Microsoft Corporation.</p>
+</footer>
+</div>
+</body>
+</html>
