@@ -1301,7 +1301,13 @@ int main(int argc, char** argv) {
         OnlineView onlineView{&onlineStatus, &onlineSettings, OpenSubtitles::queryFromFileName(st.path)};
         // While a video goes to the Apple TV the previews wait: on a slow computer they
         // would hold up the packaging, and the seek bar previews aren't needed right then.
-        thumbnails.pause(castStatus.active() || !castTarget.empty());
+        // A video from the network: the previews read it over the same connection as the playing
+        // video, and on an older laptop on Wi-Fi the video stopped and went on all the time. They
+        // are made only while they could be wanted: the controls showing, or the video paused.
+        const bool fromNetwork = st.path.find("://") != std::string::npos || st.path.rfind("\\\\", 0) == 0 ||
+                                 st.path.rfind("//", 0) == 0 || st.path.find("/gvfs/") != std::string::npos;
+        thumbnails.pause(castStatus.active() || !castTarget.empty() ||
+                         (fromNetwork && !st.idle && !st.paused && overlay.controlsHidden()));
         // seek-bar previews: start once the file's length and picture size are known
         // (shown 200 points wide: on a Retina / HiDPI screen 400 pixels, else 240)
         // (not for sound files: their only "video" is a cover picture)
