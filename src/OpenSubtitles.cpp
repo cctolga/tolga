@@ -1,4 +1,5 @@
 #include "OpenSubtitles.h"
+#include "GivenTitles.h"
 #include "Paths.h"
 #include "I18n.h"
 
@@ -183,7 +184,9 @@ void OpenSubtitles::worker() {
 // ================================================================== helpers
 
 std::string OpenSubtitles::queryFromFileName(const std::string& path) {
-    std::string name = utf8String(utf8Path(path).stem());
+    // (a media server's file: its title there, not the number in its address)
+    const std::string given = givenTitle(path);
+    std::string name = !given.empty() ? given : utf8String(utf8Path(path).stem());
     name = std::regex_replace(name, std::regex(R"(\[[^\]]*\]|\([^)]*\))"), " ");
     for (char& c : name)
         if (c == '.' || c == '_') c = ' ';

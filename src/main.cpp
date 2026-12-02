@@ -27,6 +27,7 @@
 #include "Dlna.h"
 #include "SingleInstance.h"
 #include "RemoteServer.h"
+#include "GivenTitles.h"
 #include <nlohmann/json.hpp>
 
 #include <SDL3/SDL.h>
@@ -900,6 +901,7 @@ int main(int argc, char** argv) {
     Updater updater(configDir, pushWake);
     Dlna dlna(pushWake);  // media servers on the home network (the Network dialog)  // a newer Tolga Player (see Updater.h)
     RecentFiles recent(configDir);
+    if (!configDir.empty()) loadGivenTitles(configDir + "given-titles.txt");
     ResumePositions positions(configDir);  // where each video was left
     VideoSettings videoSettings(configDir); // tracks, delays, equalizer, picture: per video
     // Putting a video's settings back once it is loaded (its tracks known). Its settings are
@@ -1359,7 +1361,8 @@ int main(int argc, char** argv) {
             if (st.idle && lastPlaylist.pos >= 0) {
                 const std::string& cur = lastPlaylist.paths[size_t(lastPlaylist.pos)];
                 const size_t slash = cur.find_last_of("/\\");
-                name = slash == std::string::npos ? cur : cur.substr(slash + 1);
+                name = givenTitle(cur);
+                if (name.empty()) name = slash == std::string::npos ? cur : cur.substr(slash + 1);
                 count = std::to_string(lastPlaylist.pos + 1) + " / " + std::to_string(lastPlaylist.paths.size());
             }
             overlay.setContinue(name, count);
@@ -2600,8 +2603,9 @@ int main(int argc, char** argv) {
                     secs = int(std::ceil(left));
                     const size_t ni = pst.playlistPos + 1 < int(pst.playlist.size()) ? size_t(pst.playlistPos + 1) : 0;
                     const PlaylistEntry& ne = pst.playlist[ni];
-                    nextName = !ne.title.empty() ? ne.title : ne.path.substr(ne.path.find_last_of("/\\") + 1);
-                    if (ne.title.empty()) {
+                    const std::string given = givenTitle(ne.path);  // (a media server's file: its name there)
+                    nextName = !ne.title.empty() ? ne.title : !given.empty() ? given : ne.path.substr(ne.path.find_last_of("/\\") + 1);
+                    if (ne.title.empty() && given.empty()) {
                         const size_t dot = nextName.find_last_of('.');
                         if (dot != std::string::npos && dot > 0) nextName.erase(dot);
                     }

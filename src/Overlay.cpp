@@ -10,6 +10,7 @@
 #include "Thumbnailer.h"
 #include "RenderThread.h"
 #include "RemoteServer.h"  // newRemoteToken
+#include "GivenTitles.h"
 #include "qrcodegen.hpp"
 
 
@@ -1341,7 +1342,8 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
         for (size_t i = 0; i < rows; ++i) {
             const std::string& path = (*m_recent)[i];
             const size_t slash = path.find_last_of("/\\");
-            const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+            const std::string given = givenTitle(path);  // (a media server's file: its name there)
+            const std::string name = !given.empty() ? given : slash == std::string::npos ? path : path.substr(slash + 1);
             std::string folder;
             if (slash != std::string::npos && slash > 0) {
                 const size_t s2 = path.find_last_of("/\\", slash - 1);
@@ -2912,9 +2914,6 @@ bool footerButton(const char* id, ImVec2 c, bool active, void (*draw)(ImDrawList
     return clicked;
 }
 
-// Names given to addresses that have none worth showing: a media server's files are called by
-// a number ("http://nas:8200/MediaItems/74.mkv"); the server's title is shown instead.
-std::map<std::string, std::string> g_givenTitles;
 
 // What a media server calls a series: the title up to its first digit (an episode number,
 // "S01E02", a year), letters only, lower case. "Young Sheldon S07E05" and "Young.Sheldon.7x06"
@@ -2934,7 +2933,7 @@ std::string seriesKey(const std::string& title) {
 
 std::string displayName(const PlaylistEntry& e) {
     if (!e.title.empty()) return e.title;
-    if (auto it = g_givenTitles.find(e.path); it != g_givenTitles.end()) return it->second;
+    if (std::string given = givenTitle(e.path); !given.empty()) return given;
     const size_t slash = e.path.find_last_of("/\\");
     return slash == std::string::npos ? e.path : e.path.substr(slash + 1);
 }
@@ -3978,7 +3977,7 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
                             if (j != i && e.kind != "audio" && (key.size() < 3 || seriesKey(n.title) != key)) continue;
                             out.netOpen.push_back(n.url);
                             out.netTitles.push_back(n.title);
-                            g_givenTitles[n.url] = n.title;
+                            setGivenTitle(n.url, n.title);
                         }
                         m_netOpen = false;
                     }
