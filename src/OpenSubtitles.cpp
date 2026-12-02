@@ -177,7 +177,14 @@ void OpenSubtitles::worker() {
             job = std::move(m_jobs.front());
             m_jobs.pop_front();
         }
-        job();
+        // An answer of OpenSubtitles (or iTunes) shaped unlike what the job expects (a field of
+        // another type, an error object instead of a list) throws in nlohmann::json's value() and
+        // get(); uncaught on this thread it would end Tolga Player. The job is dropped instead.
+        try {
+            job();
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "[opensubtitles] a job failed: %s\n", e.what());
+        }
     }
 }
 

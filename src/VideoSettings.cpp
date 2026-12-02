@@ -103,6 +103,9 @@ void VideoSettings::load() {
     if (!all.is_array()) return;
     for (const auto& j : all) {
         if (!j.is_object() || !j.contains("path")) continue;
+        // (an entry with a value of the wrong type, the file edited by hand or half written, is
+        // left out: value() and get() throw then, and that would stop Tolga Player as it starts)
+        try {
         VideoSetup s;
         s.audio = trackFrom(j.value("audio", nlohmann::json()));
         s.sub = trackFrom(j.value("sub", nlohmann::json()));
@@ -123,6 +126,9 @@ void VideoSettings::load() {
         if (const auto eq = j.find("eq"); eq != j.end() && eq->is_array())
             for (size_t i = 0; i < eq->size() && i < 10; ++i) s.eq[i] = (*eq)[i].get<float>();
         m_entries.emplace_back(j.value("path", ""), s);
+        } catch (const nlohmann::json::exception&) {
+            continue;
+        }
         if (m_entries.size() >= kMax) break;
     }
 }

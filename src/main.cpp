@@ -896,7 +896,8 @@ int main(int argc, char** argv) {
     std::string castBlocked;   // why the open video can't be sent to an Apple TV ("" = it can)
     std::string castCheckKey;  // file + track count castBlocked was worked out for
     // (worked out on a thread: for a file on a media server it asks the server, which takes a while)
-    struct CastCheck { std::mutex m; std::string key, reason; bool done = false; };
+    // (running: checks still asking the AirPlay module, which must outlive them: see the end)
+    struct CastCheck { std::mutex m; std::string key, reason; bool done = false; std::atomic<int> running{0}; };
     auto castCheck = std::make_shared<CastCheck>();
     LicenseInfo licenseInfo;
     std::string licenseError;
@@ -1268,16 +1269,21 @@ int main(int argc, char** argv) {
                     castCheck->key = key;
                     castCheck->done = false;
                 }
+                ++castCheck->running;
                 std::thread([check = castCheck, ap = airplay.get(), path = st.path, tracks = castTracksOf(st), key] {
                     std::string reason;
                     if (ap->canCast(path, tracks, reason)) reason.clear();
+                    bool current;
                     {
                         std::lock_guard<std::mutex> lock(check->m);
-                        if (check->key != key) return;  // (another file meanwhile)
-                        check->reason = reason;
-                        check->done = true;
+                        current = check->key == key;  // (else another file meanwhile)
+                        if (current) {
+                            check->reason = reason;
+                            check->done = true;
+                        }
                     }
-                    pushWake();
+                    if (current) pushWake();
+                    --check->running;
                 }).detach();
             }
             {
@@ -3112,6 +3118,9 @@ int main(int argc, char** argv) {
     }
 
     remote.closing(1500);  // (the phone's page says Tolga Player was closed)
+    // a check still asking the AirPlay module (a file on the network can take seconds): it ends
+    // before the module goes away with `airplay`, or it would ask a module that is gone
+    for (int i = 0; i < 60 && castCheck->running > 0; ++i) SDL_Delay(50);
     remote.stop();
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);
     positions.flush();
