@@ -347,7 +347,7 @@
         <tr><td>TS, M2TS, AVI</td><td>H.264 or HEVC with AAC, AC-3, E-AC-3</td><td class="result">Picture and sound as they are</td></tr>
       </tbody>
     </table>
-    <p class="note">Videos in AV1, VP9, MPEG-2 or VC-1 would have to be re-encoded, so Tolga Player plays them on your computer only.</p>
+    <p class="note">Videos in AV1, VP9, MPEG-2, VC-1 or DivX can't be copied as they are: Tolga Player converts them to H.264 while they play, at up to 1080p, so they go to the Apple TV too.</p>
 
     <div class="playall">
       <h3>On your computer, it plays almost anything.</h3>
@@ -429,9 +429,9 @@
         <p>If your TV can't show HDR, the Apple TV refuses HDR movies. Tolga Player turns the picture into regular colors for that TV and tells you so; on a Mac this keeps up even with 4K.</p>
       </div>
       <div class="feature">
-        <svg viewBox="0 0 24 24"><path d="M3 6.5v11l7-5.5zM11 6.5v11l7-5.5z"/><path d="M21 6.5v11"/></svg>
-        <h3>Media keys and Control Center</h3>
-        <p>Play, pause and skip with your keyboard's media keys. On a Mac also from Control Center, which shows the movie's poster.</p>
+        <svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.3h2"/><path d="M11 8.5v5l4-2.5z"/></svg>
+        <h3>Your phone is the remote</h3>
+        <p>Scan a code and your phone controls the movie, here or on the Apple TV: pause, skip, audio and subtitles. Nothing to install. Media keys and Control Center work too.</p>
       </div>
       <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
@@ -550,7 +550,7 @@
       <details><summary>Something doesn't work. What can I do?</summary>
         <p>The <a href="help.html">help page</a> covers an Apple TV that doesn't show up, stuttering, and how everything works underneath. If it doesn't help, write to <a data-mail="contact" href="#">us</a> or <a href="https://github.com/cctolga/tolga/issues">report it on GitHub</a>.</p></details>
       <details><summary>Does it lower the picture quality?</summary>
-        <p>No. The picture is sent exactly as it is in the file, 4K and all. Only sound the Apple TV can't play, like DTS or TrueHD, is converted, to Dolby Digital Plus with the 5.1 channels kept.</p></details>
+        <p>No. H.264 and HEVC pictures are sent exactly as they are in the file, 4K and all; only AV1, VP9 and older formats, which the Apple TV can't decode, are converted, to 1080p H.264. Only sound the Apple TV can't play, like DTS or TrueHD, is converted, to Dolby Digital Plus with the 5.1 channels kept.</p></details>
       <details><summary>Can't I just mirror my screen?</summary>
         <p>Only on a Mac: Linux and Windows PCs can't mirror to an Apple TV at all. And even on a Mac, mirroring sends a recording of your screen: the picture is compressed again, surround sound becomes stereo, and your computer has to keep the movie on screen the whole time. Tolga Player sends the movie file itself, so you get the original picture and 5.1 sound, and you can keep using your computer.</p></details>
       <details><summary>What about VLC or IINA?</summary>

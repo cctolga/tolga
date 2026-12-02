@@ -62,6 +62,7 @@ or <a href="https://github.com/cctolga/tolga/issues">report it on GitHub</a>.</p
   <li><a href="#notfound">The Apple TV isn't in the list</a></li>
   <li><a href="#stutter">The movie stops or stutters on the TV</a></li>
   <li><a href="#computer">Playback on the computer</a></li>
+  <li><a href="#remote">The phone remote</a></li>
   <li><a href="#known">Known limits</a></li>
   <li><a href="#news">What's new and what's next</a></li>
 </ul>
@@ -74,7 +75,8 @@ movie. Then, while the TV plays:</p>
 <ul>
   <li><strong>The picture is copied, not re-encoded.</strong> H.264 and HEVC video (8 or 10-bit, up to 4K) is moved
       from its container into those pieces bit for bit, so it looks exactly like the file. This is quick, which is why the
-      TV starts in about a second and a jump to another moment takes only a moment.</li>
+      TV starts in about a second and a jump to another moment takes only a moment. Video in other formats (AV1, VP9,
+      MPEG-2, VC-1) is converted to H.264 instead; see the next section.</li>
   <li><strong>Sound the TV plays is copied too:</strong> AAC (up to 5.1), Dolby Digital and Dolby Digital Plus, Atmos
       included. DTS, DTS-HD, TrueHD, multichannel FLAC and 7.1 AAC become Dolby Digital Plus 5.1 at 640 kb/s; other stereo
       sound (Opus, Vorbis, MP3, FLAC) becomes AAC. If the file also has a Dolby Digital track in the same language,
@@ -94,6 +96,9 @@ movie. Then, while the TV plays:</p>
     <tr><td>Picture</td><td>Almost none. It is copied, whatever its resolution.</td></tr>
     <tr><td>DTS, TrueHD to Dolby Digital Plus</td><td>A little. For DTS-HD only the core is decoded, which already has
         all the 5.1 sound the TV gets. A twelve-year-old laptop keeps up.</td></tr>
+    <tr><td>AV1, VP9, MPEG-2, VC-1 video</td><td>A lot: the Apple TV can't decode these, so the picture is encoded
+        again as H.264, at up to 1080p, by your graphics chip. A Mac decodes VP9 (and AV1 from the M3 on) with its graphics
+        chip too; elsewhere the processor decodes. DVD and TV recordings are deinterlaced on the way.</td></tr>
     <tr><td>HDR movie on a TV without HDR</td><td>A lot: the picture has to be converted and encoded again (see below).
         A Mac does it with its graphics chip, at 1080p, about three times faster than the movie plays. On Windows and
         Linux the colors are converted by the processor and the result is 720p.</td></tr>
@@ -105,7 +110,8 @@ movie. Then, while the TV plays:</p>
 
 <h2 id="hdr">HDR, Dolby Vision and HDR10+</h2>
 <p>When the TV connected to your Apple TV shows HDR, HDR movies go to it as they are. When it doesn't, the Apple TV
-refuses HDR video, so Tolga Player turns the picture into regular colors (SDR) and says so on the screen.</p>
+refuses HDR video, so Tolga Player turns the picture into regular colors (SDR) and says so on the screen. An HD
+(1080p) TV is known to be SDR from the start; a 4K TV without HDR is found out the first time, and remembered.</p>
 <ul>
   <li><strong>HDR10 and HLG:</strong> sent as they are to an HDR TV, converted to SDR for any other.</li>
   <li><strong>Dolby Vision profile 8</strong> (most streaming downloads): sent with its Dolby Vision information. A
@@ -178,9 +184,25 @@ refuses HDR video, so Tolga Player turns the picture into regular colors (SDR) a
       Explorer or your Linux file manager. Once it is connected, Tolga Player shows its files.</li>
 </ul>
 
+<h2 id="remote">The phone remote</h2>
+<p>Switch it on in Settings &gt; General &gt; Phone Remote and scan the code with your phone's camera. A page opens in the
+phone's browser; add it to the home screen to keep it at hand. It controls Tolga Player, and the Apple TV while a movie
+plays there.</p>
+<ul>
+  <li><strong>The page doesn't open, or says it can't reach Tolga Player:</strong> the phone has to be on the same Wi-Fi
+      as the computer, not on mobile data or a guest network. Allow Tolga Player through the firewall when it asks
+      (Windows: private networks).</li>
+  <li><strong>"This remote link no longer works":</strong> a new link was made in Settings. Scan the code again.</li>
+  <li>Only a phone with the link can use it; anyone else on the network gets nothing. Switch it off when you don't
+      need it.</li>
+</ul>
+
 <h2 id="known">Known limits</h2>
 <ul>
-  <li>AV1, VP9, MPEG-2 and VC-1 videos play on the computer, but not on the Apple TV: it would have to re-encode them.</li>
+  <li>AV1, VP9, MPEG-2 and VC-1 videos reach the Apple TV converted to H.264, at up to 1080p and in SDR; on a slow
+      computer that may not keep up, and Tolga Player tells you so.</li>
+  <li>Dolby Vision profile 5 plays on the computer in the wrong colors (green): the part of mpv that Tolga Player
+      draws with can't apply Dolby Vision yet. On the Apple TV, with a TV that shows HDR, it is right.</li>
   <li>The volume of the TV is set with its own remote, not from the computer.</li>
   <li>Audio delay and the equalizer work on the computer only, not on the TV.</li>
   <li>Dolby and DTS passthrough to a receiver is available on Windows and Linux; macOS doesn't allow it the same way,
