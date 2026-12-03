@@ -1102,7 +1102,7 @@ void App::takeScreenshot() {
     redrawFrames = std::max(redrawFrames, 1);
 }
 
-int App::run(int argc, char** argv) {
+std::optional<int> App::init(int argc, char** argv) {
     g_traceStart = SDL_GetTicksNS();
     if (const char* t = std::getenv("TOLGA_TRACE"); t && *t && *t != '0') {
         g_trace = std::fopen(utf8String(std::filesystem::temp_directory_path() / "tolga-trace.log").c_str(), "w");
@@ -1349,7 +1349,6 @@ int App::run(int argc, char** argv) {
     // A file opened while casting goes to the TV once mpv has listed its tracks: at "file
     // loaded" the list can still be empty, and with no video track in it the module took the
     // file for sound only ("Apple TV can't play this file type").
-    double castAfterLoadFrom = -1;
     // "Make Tolga Player your default video player" on the idle screen, until it is
     defaultapp::refresh();  // Linux: a default entry left pointing at a deleted AppImage
     trace("OpenSubtitles ready");
@@ -1508,9 +1507,8 @@ int App::run(int argc, char** argv) {
         redrawFrames = std::max(redrawFrames, 2);
         drawFrame();
     };
-    struct MediaHandlerOff { ~MediaHandlerOff() { g_mediaHandler = nullptr; } } mediaHandlerOff;  // (before what it uses goes)
 
-    std::function<void()> liveDraw = [&] { drawFrame(); };
+    liveDraw = [this] { drawFrame(); };
     SDL_AddEventWatch(liveResizeWatch, &liveDraw);
     trace("main loop starts");
     lastIter = SDL_GetTicksNS();
@@ -1523,6 +1521,11 @@ int App::run(int argc, char** argv) {
     // then the open dialog shows it. (mpv can't read smb:// itself without a GPL library.)
 
 
+    return std::nullopt;
+}
+
+int App::run(int argc, char** argv) {
+    if (auto code = init(argc, argv)) return *code;
     while (running) {
         if (g_trace) {
             const Uint64 now = SDL_GetTicksNS();
@@ -2760,5 +2763,6 @@ int App::run(int argc, char** argv) {
     SDL_GL_DestroyContext(gl);
     SDL_DestroyWindow(window);
     SDL_Quit();
+    g_mediaHandler = nullptr;
     return 0;
 }

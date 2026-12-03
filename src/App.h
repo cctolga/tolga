@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,7 @@ struct FolderJob { std::mutex m; std::string path; std::vector<std::string> file
 // run() still holds the body for now and is split into methods in a later phase.
 struct App {
     explicit App(std::string configDir);
+    std::optional<int> init(int argc, char** argv);
     int run(int argc, char** argv);
 
     // helpers lifted out of run() (former in-loop lambdas)
@@ -101,6 +103,7 @@ struct App {
     std::string castPath;       // the file the TV was given (its position is the TV's)
     std::string castAfterLoad;
     Uint64 castAfterLoadSince = 0;
+    double castAfterLoadFrom = -1;  // where the TV resumes a file opened while casting
     uint64_t castTrackHoldUntil = 0;
     CastStatus castStatus;
     CastStatus::Phase lastCastPhase = CastStatus::Phase::Idle;
@@ -159,6 +162,7 @@ struct App {
     struct { bool armed = false, moving = false; float mouseX = 0, mouseY = 0; int winX = 0, winY = 0; } winDrag;
     struct { bool on = false; int x = 0, y = 0, w = 0, h = 0; } pip;
     int artIndex = -1;
+    std::function<void()> liveDraw;
     Uint64 lastIter = 0;
     Uint64 tAfterDraw = 0;
 };
