@@ -14,18 +14,41 @@
 #include "VideoSettings.h"
 #include "Dlna.h"
 #include "RemoteServer.h"
+#include "DefaultApp.h"
+#include "MediaUtils.h"
 
 #include <SDL3/SDL.h>
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <vector>
+
+// A page's two streams being packaged into one HLS for the Apple TV (on a worker thread).
+struct PageStreams {
+    std::mutex m;
+    bool done = false;
+    std::string page, title, video, audio, error;
+    std::string manifest;  // the page's HLS (picture and sound together): what the Apple TV is sent
+};
+
+// Whether the open video can go to an Apple TV, worked out on a worker thread.
+struct CastCheck { std::mutex m; std::string key, reason; bool done = false; std::atomic<int> running{0}; };
+
+// The next files in a folder being listed on a worker thread.
+struct FolderJob { std::mutex m; std::string path; std::vector<std::string> files; bool done = false; };
 
 // The whole player: window, playback, casting and the UI event loop. main() constructs one and
-// calls run(). The long-lived subsystems and window are members; the rest of run()'s state is
-// still local for now and moves to members as the loop is split into methods.
+// calls run(). The long-lived subsystems, the window and the loop's own state live as members;
+// run() still holds the body for now and is split into methods in a later phase.
 struct App {
     explicit App(std::string configDir);
     int run(int argc, char** argv);
 
+    // --- long-lived subsystems and the window (built in the constructor / run) ---
     std::string configDir;
     MpvPlayer player;
     Overlay overlay;
@@ -45,4 +68,76 @@ struct App {
     Thumbnailer thumbnails;
     SubtitleOcr subtitleOcr;
     RemoteServer remote;
+
+    // --- casting state ---
+    std::vector<AirPlayTarget> airplayDevices;
+    std::string castTarget;     // selected AirPlay device ID, empty = this computer
+    std::string castBlocked;    // why the open video can't be sent to an Apple TV ("" = it can)
+    std::string castCheckKey;   // file + track count castBlocked was worked out for
+    std::shared_ptr<CastCheck> castCheck = std::make_shared<CastCheck>();
+    LicenseInfo licenseInfo;
+    std::string licenseError;
+    std::string castPath;       // the file the TV was given (its position is the TV's)
+    std::string castAfterLoad;
+    Uint64 castAfterLoadSince = 0;
+    uint64_t castTrackHoldUntil = 0;
+    CastStatus castStatus;
+    CastStatus::Phase lastCastPhase = CastStatus::Phase::Idle;
+    std::string lastCastNotice;
+    uint64_t lastCastRedraw = 0;
+    std::string castTrackSig;
+    double pendingSubDelay = 0.0;
+    uint64_t subDelayChangedAt = 0;
+    int64_t castSentAudio = -1, castSentSub = -1;
+    uint64_t castSeenSerial = 0;
+    int64_t castWantAudio = -1;        // the sound picked here, held on the TV for a moment after
+    uint64_t castWantAudioUntil = 0;   // the start (the Apple TV may switch to its own language)
+    Uint64 castMirrorUntil = 0;        // a selection from the TV is being applied here
+
+    // --- online subtitles, OCR, video-settings restore ---
+    OpenSubtitlesStatus onlineStatus;
+    OpenSubtitlesSettings onlineSettings = online.settings();
+    struct {
+        std::string path;   // being restored ("" = done)
+        VideoSetup setup;
+        bool remembered = false, basicsDone = false, subAdded = false, secondaryAdded = false;
+        Uint64 until = 0, lastTry = 0;
+    } restore;
+    Uint64 noteSettingsFrom = 0, lastNoted = 0;
+    std::string settingsOf;
+    struct { std::string doneFor; bool searching = false, downloading = false; uint64_t serial = 0; Uint64 since = 0; } autoSubs;
+    int ocrPartialSeen = 0;        // the first part of a conversion already added
+    std::string ocrPartialShown;   // ... its file (a later part replaces it)
+    std::map<int64_t, std::string> textVersions;
+    std::string textVersionsKey;
+
+    // --- the default-app offer, media servers, remote ---
+    const bool defaultAvailable = defaultapp::available();
+    bool offerDefault = defaultAvailable && !defaultapp::isDefault();
+    std::string defaultNote;
+    std::string remoteProblem;
+    std::map<std::string, float> watched;  // how far each file was watched this session (0..1)
+
+    // --- playlist / folder / next-up ---
+    bool folderNext = false;
+    std::string nextCancelledFor;
+    int nextShown = -1;   // the seconds the card shows (-1: no card)
+    int idleDrops = 0;    // files dropped (or opened from Finder) while nothing was playing
+    std::shared_ptr<FolderJob> folderJob;
+    LastPlaylist lastPlaylist;
+    std::shared_ptr<PageStreams> pageJob;
+    std::string pendingShare;        // the folder it will appear as, once connected
+    Uint64 pendingShareSince = 0;
+
+    // --- window / loop bookkeeping ---
+    bool running = true;
+    bool fullscreen = false;
+    int redrawFrames = 2;
+    int fittedW = 0, fittedH = 0;   // video size the window was last fitted to
+    int subPos = 100;               // current mpv sub-pos
+    struct { bool armed = false, moving = false; float mouseX = 0, mouseY = 0; int winX = 0, winY = 0; } winDrag;
+    struct { bool on = false; int x = 0, y = 0, w = 0, h = 0; } pip;
+    int artIndex = -1;
+    Uint64 lastIter = 0;
+    Uint64 tAfterDraw = 0;
 };

@@ -272,12 +272,6 @@ void addEmbeddedLyrics(MpvPlayer& player, const PlayerState& st) {
 
 
 
-struct PageStreams {
-    std::mutex m;
-    bool done = false;
-    std::string page, title, video, audio, error;
-    std::string manifest;  // the page's HLS (picture and sound together): what the Apple TV is sent
-};
 // the HLS address to send to the TV instead of a page video's two streams (by the video stream's address)
 std::map<std::string, std::string> g_castUrlFor;
 
@@ -753,48 +747,22 @@ int App::run(int argc, char** argv) {
     if (!airplay) airplay = std::make_unique<NoAirPlay>();
     airplay->start();
     trace("AirPlay module %s, started", hasAirPlay ? "loaded" : "absent");
-    std::vector<AirPlayTarget> airplayDevices;
-    std::string castTarget;  // selected AirPlay device ID, empty = this computer
-    std::string castBlocked;   // why the open video can't be sent to an Apple TV ("" = it can)
-    std::string castCheckKey;  // file + track count castBlocked was worked out for
     // (worked out on a thread: for a file on a media server it asks the server, which takes a while)
     // (running: checks still asking the AirPlay module, which must outlive them: see the end)
-    struct CastCheck { std::mutex m; std::string key, reason; bool done = false; std::atomic<int> running{0}; };
-    auto castCheck = std::make_shared<CastCheck>();
-    LicenseInfo licenseInfo;
-    std::string licenseError;
 
     if (!configDir.empty()) loadGivenTitles(configDir + "given-titles.txt");
     // Putting a video's settings back once it is loaded (its tracks known). Its settings are
     // noted again only after that (else the defaults of the first moments would overwrite them).
-    struct {
-        std::string path;   // being restored ("" = done)
-        VideoSetup setup;
-        bool remembered = false, basicsDone = false, subAdded = false, secondaryAdded = false;
-        Uint64 until = 0, lastTry = 0;
-    } restore;
-    Uint64 noteSettingsFrom = 0, lastNoted = 0;
     // the video whose settings were put back: only its settings are noted (mpv reports a new
     // file's tracks before it says the file is loaded; noted then, the defaults of that moment
     // overwrote what was remembered for it)
-    std::string settingsOf;
     // subtitles found on their own (Subtitles panel > Download Automatically): once per video
-    struct { std::string doneFor; bool searching = false, downloading = false; uint64_t serial = 0; Uint64 since = 0; } autoSubs;
-    int ocrPartialSeen = 0;                // the first part of a conversion already added
-    std::string ocrPartialShown;           // ... its file (a later part replaces it)
-    uint64_t castTrackHoldUntil = 0;       // track list changes wait until then (a swap in two steps)
-    std::string castPath;                  // the file the TV was given (its position is the TV's)
     // A file opened while casting goes to the TV once mpv has listed its tracks: at "file
     // loaded" the list can still be empty, and with no video track in it the module took the
     // file for sound only ("Apple TV can't play this file type").
-    std::string castAfterLoad;
     double castAfterLoadFrom = -1;
-    Uint64 castAfterLoadSince = 0;
     // "Make Tolga Player your default video player" on the idle screen, until it is
     defaultapp::refresh();  // Linux: a default entry left pointing at a deleted AppImage
-    const bool defaultAvailable = defaultapp::available();
-    bool offerDefault = defaultAvailable && !defaultapp::isDefault();
-    std::string defaultNote;
     trace("OpenSubtitles ready");
 
     {   // About window: versions, license and third-party notices (from the app bundle)
@@ -822,26 +790,11 @@ int App::run(int argc, char** argv) {
         overlay.setAbout(std::move(about));
     }
     trace("About info ready");
-    OpenSubtitlesStatus onlineStatus;
-    OpenSubtitlesSettings onlineSettings = online.settings();
     if (!configDir.empty()) thumbnails.setCacheDir(configDir + "thumbs");
     overlay.setThumbnails(&thumbnails);
-    std::map<std::string, float> watched;  // how far each file was watched this session (0..1)
-    CastStatus castStatus;
-    CastStatus::Phase lastCastPhase = CastStatus::Phase::Idle;
-    std::string lastCastNotice;
-    uint64_t lastCastRedraw = 0;
 
     // Track bookkeeping while casting: which tracks the cast was started with (a new
     // subtitle file means packaging again), and what was last sent to / heard from the TV.
-    std::string castTrackSig;
-    double   pendingSubDelay = 0.0;       // subtitle delay waiting to be sent to the TV
-    uint64_t subDelayChangedAt = 0;
-    int64_t  castSentAudio = -1, castSentSub = -1;
-    uint64_t castSeenSerial = 0;
-    int64_t castWantAudio = -1;            // the sound picked here, held on the TV for a moment after
-    uint64_t castWantAudioUntil = 0;       // the start (the Apple TV may switch to its own language)
-    Uint64   castMirrorUntil = 0;  // a selection from the TV is being applied here (see below)
 
     // Starts casting what is loaded locally, from the current position.
     // startAt < 0: from where the local player is
@@ -918,8 +871,6 @@ int App::run(int argc, char** argv) {
     // Where the text version of each picture subtitle of the open file is kept (by mpv track
     // ID), worked out once per file and track list. A picture subtitle whose text version is
     // loaded already isn't offered for converting again.
-    std::map<int64_t, std::string> textVersions;
-    std::string textVersionsKey;
     auto updateTextVersions = [&](const PlayerState& st) {
         const std::string key = st.path + "#" + std::to_string(st.tracks.size());
         if (key == textVersionsKey) return;
@@ -980,7 +931,6 @@ int App::run(int argc, char** argv) {
 
     // ---- the phone remote (Settings > General > Phone Remote): a page on the phone that sends
     // what is tapped here, where it is done as if it was clicked (see the drawn frame below)
-    std::string remoteProblem;
     auto applyRemote = [&] {
         remote.stop();
         remoteProblem.clear();
@@ -1000,34 +950,21 @@ int App::run(int argc, char** argv) {
 
     // A video opened on its own: the ones after it in its folder join the playlist once it
     // has loaded (Settings > Next Episode). Not for a playlist being opened.
-    bool folderNext = false;
     // the next-episode card was closed for this video: it stays on its last picture at the end
-    std::string nextCancelledFor;
-    int nextShown = -1;  // the seconds the card shows (-1: no card)
-    int idleDrops = 0;   // files dropped (or opened from Finder) while nothing was playing
-    struct FolderJob { std::mutex m; std::string path; std::vector<std::string> files; bool done = false; };
-    std::shared_ptr<FolderJob> folderJob;  // the folder's next files being listed
 
     // tolga a.mp4 b.mp4 ...: the first plays, the others go into the playlist
     // the last playlist: offered on the idle screen (not when a file was opened with Tolga)
-    LastPlaylist lastPlaylist = configDir.empty() ? LastPlaylist{} : loadLastPlaylist(configDir);
+    lastPlaylist = configDir.empty() ? LastPlaylist{} : loadLastPlaylist(configDir);
     if (argc > 1) player.load(argv[1]);
     folderNext = argc == 2;
     for (int i = 2; i < argc; ++i) player.append(argv[i]);
 
-    bool running = true;
-    bool fullscreen = false;
-    int  redrawFrames = 2;
-    int  fittedW = 0, fittedH = 0;  // video size the window was last fitted to
-    int  subPos = 100;              // current mpv sub-pos  // ImGui needs a couple of frames to settle after input
 
 
     // moving the window by dragging anywhere on the video (like IINA)
-    struct { bool armed = false, moving = false; float mouseX = 0, mouseY = 0; int winX = 0, winY = 0; } winDrag;
 
     // Picture in picture (the control bar, Cmd/Ctrl+Shift+P): a small window over the others in
     // the screen's bottom right corner; leaving it puts the window back where it was.
-    struct { bool on = false; int x = 0, y = 0, w = 0, h = 0; } pip;
     auto leavePip = [&] {
         if (!pip.on) return;
         pip.on = false;
@@ -1264,7 +1201,6 @@ int App::run(int argc, char** argv) {
         return act;
     };
     // Control Center's picture: the seek bar's preview nearest to `at` (sent when it changes)
-    int artIndex = -1;
     auto artworkAt = [&](double at) {
 #ifdef __APPLE__
         if (g_coverShown.load() == g_coverGen.load()) return;  // the poster found online shows
@@ -1372,13 +1308,11 @@ int App::run(int argc, char** argv) {
     std::function<void()> liveDraw = [&] { drawFrame(); };
     SDL_AddEventWatch(liveResizeWatch, &liveDraw);
     trace("main loop starts");
-    Uint64 lastIter = SDL_GetTicksNS();
+    lastIter = SDL_GetTicksNS();
 
-    Uint64 tAfterDraw = 0;
     // The picture now (with its subtitles) as a JPEG in Pictures/Tolga Player:
     // "<name> 00.12.34.jpg". Not while casting (the picture here is not the TV's).
     // ---- Open URL: a video's address goes straight to mpv; a page (YouTube...) to yt-dlp first
-    std::shared_ptr<PageStreams> pageJob;
     auto openUrlDialog = [&] {
         std::string clip;
         if (char* c = SDL_GetClipboardText()) {
@@ -1485,8 +1419,6 @@ int App::run(int argc, char** argv) {
 
     // ---- a shared folder (SMB): the system connects to it (and asks for the name and password),
     // then the open dialog shows it. (mpv can't read smb:// itself without a GPL library.)
-    std::string pendingShare;  // the folder it will appear as, once connected
-    Uint64 pendingShareSince = 0;
     auto connectShare = [&](std::string u) {
         u.erase(0, u.find_first_not_of(" \t\r\n"));
         u.erase(u.find_last_not_of(" \t\r\n") + 1);
