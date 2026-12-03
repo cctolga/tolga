@@ -178,6 +178,7 @@ add_executable(tolga
   src/Keymap.cpp
   src/Dlna.cpp
   src/MediaUtils.cpp
+  src/RemoteState.cpp
   src/SingleInstance.cpp
   src/RemoteServer.cpp
   third_party/qrcodegen/qrcodegen.cpp

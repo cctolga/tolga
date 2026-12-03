@@ -28,6 +28,7 @@
 #include "MediaUtils.h"
 #include "SingleInstance.h"
 #include "RemoteServer.h"
+#include "RemoteState.h"
 #include "GivenTitles.h"
 #include <nlohmann/json.hpp>
 
@@ -359,6 +360,41 @@ void fitWindowToVideo(SDL_Window* window, int vw, int vh) {
 
 
 
+
+// The next-episode card: in a video's last 10 seconds, offer the next one. Sets the card on
+// the overlay (or clears it) and asks for a redraw when it changes.
+static void updateNextEpisodeCard(MpvPlayer& player, Overlay& overlay, const CastStatus& castStatus,
+                                  const std::string& castPath, const std::string& nextCancelledFor,
+                                  int& nextShown, int& redrawFrames) {
+        const PlayerState& pst = player.state();
+        int secs = -1;
+        std::string nextName;
+        const bool hasNext = pst.playlistPos >= 0 &&
+                             (pst.playlistPos + 1 < int(pst.playlist.size()) || (pst.loopPlaylist && pst.playlist.size() > 1));
+        if (!pst.idle && hasNext && !pst.loopFile && overlay.nextEpisodes() && nextCancelledFor != pst.path &&
+            !isSoundFile(pst)) {
+            const bool tv = castStatus.active() && pst.path == castPath;
+            const double pos = tv ? castStatus.position : pst.timePos;
+            const double dur = tv ? castStatus.duration : pst.duration;
+            const double left = dur - pos;
+            if (dur > 90 && left > 0.3 && left <= 10.0) {
+                secs = int(std::ceil(left));
+                const size_t ni = pst.playlistPos + 1 < int(pst.playlist.size()) ? size_t(pst.playlistPos + 1) : 0;
+                const PlaylistEntry& ne = pst.playlist[ni];
+                const std::string given = givenTitle(ne.path);  // (a media server's file: its name there)
+                nextName = !ne.title.empty() ? ne.title : !given.empty() ? given : ne.path.substr(ne.path.find_last_of("/\\") + 1);
+                if (ne.title.empty() && given.empty()) {
+                    const size_t dot = nextName.find_last_of('.');
+                    if (dot != std::string::npos && dot > 0) nextName.erase(dot);
+                }
+            }
+        }
+        if (secs != nextShown) {
+            nextShown = secs;
+            overlay.setNextUp(nextName, secs);
+            redrawFrames = std::max(redrawFrames, 1);
+        }
+}
 
 int main(int argc, char** argv) {
     g_traceStart = SDL_GetTicksNS();
@@ -869,7 +905,6 @@ int main(int argc, char** argv) {
     // what is tapped here, where it is done as if it was clicked (see the drawn frame below)
     RemoteServer remote;
     std::string remoteProblem;
-    uint64_t remoteStatedAt = 0;
     auto applyRemote = [&] {
         remote.stop();
         remoteProblem.clear();
@@ -2354,37 +2389,7 @@ int main(int argc, char** argv) {
             }
         }
         castStatus = airplay->status();
-        // ---- the next episode: a card in the last 10 seconds of a video ("Play Now" / "Cancel")
-        {
-            const PlayerState& pst = player.state();
-            int secs = -1;
-            std::string nextName;
-            const bool hasNext = pst.playlistPos >= 0 &&
-                                 (pst.playlistPos + 1 < int(pst.playlist.size()) || (pst.loopPlaylist && pst.playlist.size() > 1));
-            if (!pst.idle && hasNext && !pst.loopFile && overlay.nextEpisodes() && nextCancelledFor != pst.path &&
-                !isSoundFile(pst)) {
-                const bool tv = castStatus.active() && pst.path == castPath;
-                const double pos = tv ? castStatus.position : pst.timePos;
-                const double dur = tv ? castStatus.duration : pst.duration;
-                const double left = dur - pos;
-                if (dur > 90 && left > 0.3 && left <= 10.0) {
-                    secs = int(std::ceil(left));
-                    const size_t ni = pst.playlistPos + 1 < int(pst.playlist.size()) ? size_t(pst.playlistPos + 1) : 0;
-                    const PlaylistEntry& ne = pst.playlist[ni];
-                    const std::string given = givenTitle(ne.path);  // (a media server's file: its name there)
-                    nextName = !ne.title.empty() ? ne.title : !given.empty() ? given : ne.path.substr(ne.path.find_last_of("/\\") + 1);
-                    if (ne.title.empty() && given.empty()) {
-                        const size_t dot = nextName.find_last_of('.');
-                        if (dot != std::string::npos && dot > 0) nextName.erase(dot);
-                    }
-                }
-            }
-            if (secs != nextShown) {
-                nextShown = secs;
-                overlay.setNextUp(nextName, secs);
-                redrawFrames = std::max(redrawFrames, 1);
-            }
-        }
+        updateNextEpisodeCard(player, overlay, castStatus, castPath, nextCancelledFor, nextShown, redrawFrames);
         // where the video is now (on the TV while casting), to continue from there next time
         if (const PlayerState& pst = player.state(); !pst.idle && pst.duration > 0) {
             if (!castStatus.active()) positions.update(pst.path, pst.timePos, pst.duration);
@@ -2792,77 +2797,9 @@ int main(int argc, char** argv) {
             if (st.muted) player.setMute(false);
         }
 
-        // ---- the phone remote: its address for the QR code, and the state for its page (a few
-        // times a second at most; the page moves the time on by itself in between)
-        {
-            std::string url;
-            static std::string ip;
-            static uint64_t ipAt = 0;
-            if (remote.running() && (ipAt == 0 || SDL_GetTicks() - ipAt > 5000)) {  // (Wi-Fi changes: asked again now and then)
-                ip = localNetworkAddress();
-                ipAt = SDL_GetTicks();
-            }
-            if (remote.running()) {
-                if (!ip.empty())
-                    url = "http://" + ip + ":" + std::to_string(remote.port()) + "/" + overlay.remoteToken() + "/";
-            }
-            std::string problem = remoteProblem;
-            if (remote.running() && url.empty())
-                problem = "This computer isn't on a network the phone could reach. Connect it to Wi-Fi or a cable.";
-            overlay.setRemoteInfo(url, problem, remote.phoneConnected());
-        }
-        if (remote.running() && SDL_GetTicks() - remoteStatedAt >= 300) {
-            remoteStatedAt = SDL_GetTicks();
-            const PlayerState& ps = player.state();
-            const bool tv = castActive();
-            nlohmann::json j;
-            j["idle"] = ps.idle;
-            j["title"] = ps.title;
-            j["pos"] = tv ? castStatus.position : ps.timePos;
-            j["dur"] = tv ? (castStatus.duration > 0 ? castStatus.duration : ps.duration) : ps.duration;
-            j["paused"] = tv ? castStatus.phase != CastStatus::Phase::Playing : ps.paused;
-            j["vol"] = int(std::lround(ps.volume));
-            j["muted"] = ps.muted;
-            j["tv"] = tv ? castStatus.deviceName : std::string();
-            j["where"] = tv ? TF("On {}", {castStatus.deviceName}) : std::string(T("On this computer"));
-            nlohmann::json audio = nlohmann::json::array(), subs = nlohmann::json::array(), list = nlohmann::json::array();
-            for (const Track& t : ps.tracks) {
-                if (t.type != "audio" && t.type != "sub") continue;
-                (t.type == "audio" ? audio : subs).push_back({{"id", t.id}, {"t", phoneTrackName(t)}, {"s", t.selected && (t.type == "audio" || ps.subVisible)}});
-            }
-            j["audio"] = audio;
-            j["subs"] = subs;
-            for (size_t i = 0; i < ps.playlist.size() && i < 500; ++i)
-                list.push_back({{"t", playlistEntryName(ps.playlist[i])}, {"c", int(i) == ps.playlistPos}});
-            j["list"] = list;
-            j["toast"] = {{"id", overlay.toastSerial()}, {"t", overlay.currentToast()}};
-            {  // the AirPlay list: the Apple TVs found, and why this video can't go (if it can't)
-                nlohmann::json devices = nlohmann::json::array();
-                for (const AirPlayTarget& d : airplayDevices)
-                    devices.push_back({{"id", d.deviceId}, {"n", d.name}, {"v", d.video}});
-                j["cast"] = {{"avail", hasAirPlay && !ps.idle},
-                             {"blocked", castBlocked.empty() ? std::string() : std::string(T(castBlocked.c_str()))},
-                             {"devices", devices},
-                             {"cur", tv ? castTarget : std::string()}};
-            }
-            static nlohmann::json tx;
-            static std::string txLanguage;
-            if (tx.is_null() || txLanguage != i18n::language()) {  // the page's words, in the player's language
-                txLanguage = i18n::language();
-                tx = nlohmann::json::object();
-                remote.setTexts(T("Tolga Player Remote"),
-                                T("This remote link no longer works. Scan the code in Tolga Player again: Settings > General > Phone Remote."));
-                for (const char* w : {"Tolga Player Remote", "Nothing is playing", "Audio", "Subtitles", "Off", "Playlist", "Screen", "Full Screen",
-                                      "This Computer", "Looking for Apple TVs...", "Tolga Player was closed.",
-                                      "This page comes back by itself when Tolga Player opens again.",
-                                      "The TV's volume is set with its own remote.",
-                                      "Can't reach Tolga Player. Is it open, and is this phone on the same network?"})
-                    tx[w] = T(w);
-            }
-            j["tx"] = tx;
-            j["lang"] = i18n::language();
-            remote.setState(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
-        }
+        // the phone remote: QR address, and the page state a few times a second (RemoteState.cpp)
+        updatePhoneRemote(remote, overlay, player, airplayDevices, castStatus, castActive(), castTarget,
+                          castBlocked, hasAirPlay, remoteProblem);
     }
 
     remote.closing(1500);  // (the phone's page says Tolga Player was closed)
