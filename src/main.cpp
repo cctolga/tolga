@@ -171,7 +171,7 @@ public:
         m_cv.notify_one();
         if (m_thread.joinable()) m_thread.join();
     }
-    ~Waker() { stop(); }  // also covers early returns from main
+    ~Waker() { stop(); }
     void wake() {
         if (m_pending.exchange(true)) return;  // a wake-up is already on its way
         { std::lock_guard<std::mutex> lock(m_mutex); }  // the thread is waiting or will see the flag
@@ -199,7 +199,9 @@ private:
     std::atomic<bool> m_pending{false};
     bool m_quit = false;
 };
-Waker g_waker;
+// Never destroyed: a thread still running as the program ends (a cover being read, a check of
+// a file on the network) may wake it then; stop() is called at the end of main.
+Waker& g_waker = *new Waker;
 
 void pushWake() {
     g_waker.wake();
@@ -2474,6 +2476,7 @@ int main(int argc, char** argv) {
             static std::string glowCoverFor;
             static std::mutex glowMutex;
             static std::string glowPendingFor, glowPendingImage;
+            static std::string glowWanted;  // the file whose cover is being read now (glowMutex)
             auto useCover = [&](const std::string& image) {
                 std::vector<uint8_t> px;
                 int w = 0, h = 0;
@@ -2497,9 +2500,16 @@ int main(int argc, char** argv) {
                     glowCoverFor = pst.path;
                     overlay.setGlowCover(false, 1.0f, {});
                     const std::string path = pst.path;
+                    {
+                        std::lock_guard<std::mutex> lock(glowMutex);
+                        glowWanted = path;
+                    }
                     std::thread([path] {
                         std::string png = embeddedCover(path);
                         std::lock_guard<std::mutex> lock(glowMutex);
+                        // (a song skipped quickly: its cover, read after the next one's, must not
+                        // take the place of the one now wanted)
+                        if (path != glowWanted) return;
                         glowPendingFor = path;
                         glowPendingImage = std::move(png);
                         pushWake();
