@@ -396,6 +396,97 @@ static void updateNextEpisodeCard(MpvPlayer& player, Overlay& overlay, const Cas
         }
 }
 
+// The glow (Settings > While Music Plays): lights in the cover's colors that breathe with the
+// sound. Its loudness comes from a meter mpv runs on the sound; the cover is the file's own
+// (from ffmpeg, on a thread) or the one found online.
+static void updateMusicGlow(MpvPlayer& player, Overlay& overlay, RenderThread& renderer,
+                            const CastStatus& castStatus) {
+            const PlayerState& pst = player.state();
+            const Overlay::VideoQuality q = overlay.videoQuality();
+            const bool saver = q == Overlay::VideoQuality::BatterySaver ||
+                               (q == Overlay::VideoQuality::Automatic && overlay.onBattery());
+            // (Automatic: the glow plugged in, the cover on battery; the battery saver chosen by
+            // hand shows the cover too)
+            const Overlay::MusicView mv = overlay.musicView();
+            const bool wantGlow = mv == Overlay::MusicView::Glow ? q != Overlay::VideoQuality::BatterySaver
+                                : mv == Overlay::MusicView::Automatic ? !saver && !overlay.onBattery()
+                                                                      : false;
+            const bool glow = !pst.idle && wantGlow && !castStatus.active() && isSoundFile(pst);
+            overlay.setGlow(glow);
+            player.setLevelMeter(glow);
+            if (glow) {
+                // The loudness against the song's own: mastered music sits around -10..-16 dB
+                // the whole time, so the level is how far above its recent average the sound is
+                // now (a beat, a chorus), not the plain dB.
+                const double db = player.loudnessDb();
+                static double avg = -20.0;
+                if (db > -90.0) avg += (db - avg) * 0.02;  // (about 1.5 s at 30 frames a second)
+                overlay.setGlowLevel(db > -90.0 ? float(std::clamp((db - avg + 4.0) / 9.0, 0.0, 1.0)) : 0.0f);
+            }
+            static std::string glowCoverFor;
+            static std::mutex glowMutex;
+            static std::string glowPendingFor, glowPendingImage;
+            static std::string glowWanted;  // the file whose cover is being read now (glowMutex)
+            auto useCover = [&](const std::string& image) {
+                std::vector<uint8_t> px;
+                int w = 0, h = 0;
+                if (!image.empty() &&
+                    decodeImage(reinterpret_cast<const uint8_t*>(image.data()), image.size(), px, w, h)) {
+                    renderer.setCover(w, h, px);
+                    overlay.setGlowCover(true, float(w) / float(h), coverPalette(px, w, h));
+                } else {
+                    overlay.setGlowCover(false, 1.0f, {});
+                }
+            };
+            if (glow && glowCoverFor != pst.path) {
+                bool own = false;
+                for (const Track& t : pst.tracks) own |= t.type == "video" && t.externalFile.empty();
+                std::string online;
+                {
+                    std::lock_guard<std::mutex> lock(g_musicCoverMutex);
+                    if (g_musicCover.forPath == pst.path) online = g_musicCover.file;
+                }
+                if (own) {
+                    glowCoverFor = pst.path;
+                    overlay.setGlowCover(false, 1.0f, {});
+                    const std::string path = pst.path;
+                    {
+                        std::lock_guard<std::mutex> lock(glowMutex);
+                        glowWanted = path;
+                    }
+                    std::thread([path] {
+                        std::string png = embeddedCover(path);
+                        std::lock_guard<std::mutex> lock(glowMutex);
+                        // (a song skipped quickly: its cover, read after the next one's, must not
+                        // take the place of the one now wanted)
+                        if (path != glowWanted) return;
+                        glowPendingFor = path;
+                        glowPendingImage = std::move(png);
+                        pushWake();
+                    }).detach();
+                } else if (!online.empty()) {
+                    glowCoverFor = pst.path;
+                    std::ifstream in(utf8Path(online), std::ios::binary);
+                    useCover(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+                } else {
+                    overlay.setGlowCover(false, 1.0f, {});  // (none yet: the online one may still come)
+                }
+            }
+            {
+                std::string image;
+                bool ready = false;
+                {
+                    std::lock_guard<std::mutex> lock(glowMutex);
+                    if (!glowPendingFor.empty()) {
+                        ready = glowPendingFor == pst.path;
+                        image.swap(glowPendingImage);
+                        glowPendingFor.clear();
+                    }
+                }
+                if (ready) useCover(image);
+            }
+}
+
 int main(int argc, char** argv) {
     g_traceStart = SDL_GetTicksNS();
     if (const char* t = std::getenv("TOLGA_TRACE"); t && *t && *t != '0') {
@@ -2220,95 +2311,8 @@ int main(int argc, char** argv) {
             }
         }
 
-        // ---- the glow (Settings > While Music Plays): lights in the cover's colors that breathe
-        // with the sound. Its loudness comes from a meter mpv runs on the sound; the cover is
-        // the file's own (from ffmpeg, on a thread) or the one found online.
-        {
-            const PlayerState& pst = player.state();
-            const Overlay::VideoQuality q = overlay.videoQuality();
-            const bool saver = q == Overlay::VideoQuality::BatterySaver ||
-                               (q == Overlay::VideoQuality::Automatic && overlay.onBattery());
-            // (Automatic: the glow plugged in, the cover on battery; the battery saver chosen by
-            // hand shows the cover too)
-            const Overlay::MusicView mv = overlay.musicView();
-            const bool wantGlow = mv == Overlay::MusicView::Glow ? q != Overlay::VideoQuality::BatterySaver
-                                : mv == Overlay::MusicView::Automatic ? !saver && !overlay.onBattery()
-                                                                      : false;
-            const bool glow = !pst.idle && wantGlow && !castStatus.active() && isSoundFile(pst);
-            overlay.setGlow(glow);
-            player.setLevelMeter(glow);
-            if (glow) {
-                // The loudness against the song's own: mastered music sits around -10..-16 dB
-                // the whole time, so the level is how far above its recent average the sound is
-                // now (a beat, a chorus), not the plain dB.
-                const double db = player.loudnessDb();
-                static double avg = -20.0;
-                if (db > -90.0) avg += (db - avg) * 0.02;  // (about 1.5 s at 30 frames a second)
-                overlay.setGlowLevel(db > -90.0 ? float(std::clamp((db - avg + 4.0) / 9.0, 0.0, 1.0)) : 0.0f);
-            }
-            static std::string glowCoverFor;
-            static std::mutex glowMutex;
-            static std::string glowPendingFor, glowPendingImage;
-            static std::string glowWanted;  // the file whose cover is being read now (glowMutex)
-            auto useCover = [&](const std::string& image) {
-                std::vector<uint8_t> px;
-                int w = 0, h = 0;
-                if (!image.empty() &&
-                    decodeImage(reinterpret_cast<const uint8_t*>(image.data()), image.size(), px, w, h)) {
-                    renderer.setCover(w, h, px);
-                    overlay.setGlowCover(true, float(w) / float(h), coverPalette(px, w, h));
-                } else {
-                    overlay.setGlowCover(false, 1.0f, {});
-                }
-            };
-            if (glow && glowCoverFor != pst.path) {
-                bool own = false;
-                for (const Track& t : pst.tracks) own |= t.type == "video" && t.externalFile.empty();
-                std::string online;
-                {
-                    std::lock_guard<std::mutex> lock(g_musicCoverMutex);
-                    if (g_musicCover.forPath == pst.path) online = g_musicCover.file;
-                }
-                if (own) {
-                    glowCoverFor = pst.path;
-                    overlay.setGlowCover(false, 1.0f, {});
-                    const std::string path = pst.path;
-                    {
-                        std::lock_guard<std::mutex> lock(glowMutex);
-                        glowWanted = path;
-                    }
-                    std::thread([path] {
-                        std::string png = embeddedCover(path);
-                        std::lock_guard<std::mutex> lock(glowMutex);
-                        // (a song skipped quickly: its cover, read after the next one's, must not
-                        // take the place of the one now wanted)
-                        if (path != glowWanted) return;
-                        glowPendingFor = path;
-                        glowPendingImage = std::move(png);
-                        pushWake();
-                    }).detach();
-                } else if (!online.empty()) {
-                    glowCoverFor = pst.path;
-                    std::ifstream in(utf8Path(online), std::ios::binary);
-                    useCover(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
-                } else {
-                    overlay.setGlowCover(false, 1.0f, {});  // (none yet: the online one may still come)
-                }
-            }
-            {
-                std::string image;
-                bool ready = false;
-                {
-                    std::lock_guard<std::mutex> lock(glowMutex);
-                    if (!glowPendingFor.empty()) {
-                        ready = glowPendingFor == pst.path;
-                        image.swap(glowPendingImage);
-                        glowPendingFor.clear();
-                    }
-                }
-                if (ready) useCover(image);
-            }
-        }
+        // ---- the glow (Settings > While Music Plays): cover colors breathing with the sound
+        updateMusicGlow(player, overlay, renderer, castStatus);
 
         // ---- a picture subtitle read as text: add it and show it (it then goes to the TV)
         {
