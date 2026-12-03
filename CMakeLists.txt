@@ -170,6 +170,7 @@ endif()
 # ---------------------------------------------------------------- app
 add_executable(tolga
   src/main.cpp
+  src/App.cpp
   src/OpenSubtitles.cpp
   src/DurationCache.cpp
   src/Thumbnailer.cpp
