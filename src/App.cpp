@@ -487,6 +487,18 @@ static void updateMusicGlow(MpvPlayer& player, Overlay& overlay, RenderThread& r
             }
 }
 
+App::App(std::string cfg)
+    : configDir(std::move(cfg)),
+      online(configDir, pushWake),
+      updater(configDir, pushWake),
+      dlna(pushWake),
+      recent(configDir),
+      positions(configDir),
+      videoSettings(configDir),
+      durations(pushWake),
+      thumbnails(pushWake),
+      subtitleOcr(pushWake) {}
+
 int App::run(int argc, char** argv) {
     g_traceStart = SDL_GetTicksNS();
     if (const char* t = std::getenv("TOLGA_TRACE"); t && *t && *t != '0') {
@@ -499,11 +511,6 @@ int App::run(int argc, char** argv) {
 #endif
     // name + id for the desktop: on Linux the id is the Wayland app id / X11 window class,
     // which ties the window to app.tolga.player.desktop (icon, name in the dock)
-    SDL_SetAppMetadata("Tolga Player", TOLGA_VERSION, "app.tolga.player");
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
-        return 1;
-    }
     i18n::init();  // the language of the user interface, from the system
     trace("SDL_Init done");
     g_wakeEvent = SDL_RegisterEvents(4);
@@ -559,8 +566,6 @@ int App::run(int argc, char** argv) {
                                     {3, 0, 0, 0, "#version 130"},
                                     {2, 1, 0, 0, "#version 120"}};
 #endif
-    SDL_Window* window = nullptr;
-    SDL_GLContext gl = nullptr;
     const char* glslVersion = nullptr;
     std::string glError;
     // Linux draws its own frame; a transparent window lets it round the corners. If no GL
@@ -665,7 +670,6 @@ int App::run(int argc, char** argv) {
     macBringToFront(window);
     trace("SDL_ShowWindow");
 
-    MpvPlayer player;
     if (!player.init(pushWake)) {
         // say so instead of vanishing (a windowed app on Windows has no terminal for stderr)
         trace("mpv failed: %s", player.initError().c_str());
@@ -688,7 +692,6 @@ int App::run(int argc, char** argv) {
     }
     trace("mpv ready");
 
-    Overlay overlay;
     if (!overlay.init(window, gl, glslVersion)) {
         trace("controls failed (%s)", glslVersion);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tolga Player",
@@ -703,7 +706,7 @@ int App::run(int argc, char** argv) {
     // The device the sound goes to: the one picked in Settings while it is there. When it goes
     // away (AirPods back in their case, headphones unplugged) mpv stayed on it, silent, until
     // the next file: the system's device takes over, and the picked one again when it is back.
-    std::string audioApplied = overlay.audioDevice();
+    audioApplied = overlay.audioDevice();
     auto followAudioDevice = [&](const PlayerState& st, bool force) {
         if (st.audioDevices.empty()) {  // (not listed yet)
             if (force) player.setAudioDevice(audioApplied = overlay.audioDevice());
@@ -728,7 +731,6 @@ int App::run(int argc, char** argv) {
 
     // The window is drawn on its own thread from here on (the OpenGL context goes there):
     // this one handles the user and the system and builds the controls.
-    RenderThread renderer;
     macMetalAttach(window, gl);            // (macOS: shown through Metal)
     {
         std::string why;
@@ -739,22 +741,15 @@ int App::run(int argc, char** argv) {
             return 1;
         }
     }
-    overlay.setThumbnailSink([&renderer](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setThumbnail(w, h, rgba); });
+    overlay.setThumbnailSink([this](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setThumbnail(w, h, rgba); });
 
-    // Settings live in the per-user app data folder (~/Library/Application Support/Tolga on
-    // macOS, ~/.local/share/Tolga on Linux, %APPDATA%\Tolga on Windows).
-    std::string configDir;
-    if (char* pref = SDL_GetPrefPath("", "Tolga")) {
-        configDir = pref;
-        SDL_free(pref);
-    }
     keys::load(configDir.empty() ? std::string() : configDir + "keys.txt");  // the keyboard shortcuts as set
 
     // AirPlay comes from the AirPlay module of the official app (see include/tolga/AirPlayApi.h).
     // Receivers are discovered in the background from the start, so the list is already
     // filled when the user opens the menu. Without the module the menu points to the app.
-    std::unique_ptr<AirPlay> airplay = createAirPlay(configDir, pushWake);
-    const bool hasAirPlay = airplay != nullptr;
+    airplay = createAirPlay(configDir, pushWake);
+    hasAirPlay = airplay != nullptr;
     if (!airplay) airplay = std::make_unique<NoAirPlay>();
     airplay->start();
     trace("AirPlay module %s, started", hasAirPlay ? "loaded" : "absent");
@@ -769,13 +764,7 @@ int App::run(int argc, char** argv) {
     LicenseInfo licenseInfo;
     std::string licenseError;
 
-    OpenSubtitles online(configDir, pushWake);
-    Updater updater(configDir, pushWake);
-    Dlna dlna(pushWake);  // media servers on the home network (the Network dialog)  // a newer Tolga Player (see Updater.h)
-    RecentFiles recent(configDir);
     if (!configDir.empty()) loadGivenTitles(configDir + "given-titles.txt");
-    ResumePositions positions(configDir);  // where each video was left
-    VideoSettings videoSettings(configDir); // tracks, delays, equalizer, picture: per video
     // Putting a video's settings back once it is loaded (its tracks known). Its settings are
     // noted again only after that (else the defaults of the first moments would overwrite them).
     struct {
@@ -791,7 +780,6 @@ int App::run(int argc, char** argv) {
     std::string settingsOf;
     // subtitles found on their own (Subtitles panel > Download Automatically): once per video
     struct { std::string doneFor; bool searching = false, downloading = false; uint64_t serial = 0; Uint64 since = 0; } autoSubs;
-    SubtitleOcr subtitleOcr(pushWake);     // picture subtitles read as text, for the Apple TV
     int ocrPartialSeen = 0;                // the first part of a conversion already added
     std::string ocrPartialShown;           // ... its file (a later part replaces it)
     uint64_t castTrackHoldUntil = 0;       // track list changes wait until then (a swap in two steps)
@@ -836,8 +824,6 @@ int App::run(int argc, char** argv) {
     trace("About info ready");
     OpenSubtitlesStatus onlineStatus;
     OpenSubtitlesSettings onlineSettings = online.settings();
-    DurationCache durations(pushWake);
-    Thumbnailer thumbnails(pushWake);
     if (!configDir.empty()) thumbnails.setCacheDir(configDir + "thumbs");
     overlay.setThumbnails(&thumbnails);
     std::map<std::string, float> watched;  // how far each file was watched this session (0..1)
@@ -994,7 +980,6 @@ int App::run(int argc, char** argv) {
 
     // ---- the phone remote (Settings > General > Phone Remote): a page on the phone that sends
     // what is tapped here, where it is done as if it was clicked (see the drawn frame below)
-    RemoteServer remote;
     std::string remoteProblem;
     auto applyRemote = [&] {
         remote.stop();
@@ -2237,7 +2222,7 @@ int App::run(int argc, char** argv) {
                             g_musicCover.askedFor = path;
                             g_musicCover.answered = false;
                         }
-                        online.findMusicCover(term, byAlbum, [gen, path, ownPicture, &player](std::string image, std::string file) {
+                        online.findMusicCover(term, byAlbum, [gen, path, ownPicture, this](std::string image, std::string file) {
                             if (gen != g_coverGen.load()) return;  // another file by now
                             const bool jpeg = image.size() > 2 && (unsigned char)image[0] == 0xFF;
                             {
