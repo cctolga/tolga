@@ -70,6 +70,7 @@ struct App {
     void openUrl(std::string url);
     void connectShare(std::string u);
     void takeScreenshot();
+    void perFrameUpdates();
 
     // --- long-lived subsystems and the window (built in the constructor / run) ---
     std::string configDir;
