@@ -194,6 +194,10 @@ add_executable(tolga
   src/RenderThread.cpp
   src/MpvPlayer.cpp
   src/Overlay.cpp
+  src/OverlayInternal.cpp
+  src/OverlayScreens.cpp
+  src/OverlayControls.cpp
+  src/OverlayPanels.cpp
   src/Ffmpeg.cpp
   src/DefaultApp.cpp
   src/WindowChrome.cpp
