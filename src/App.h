@@ -71,6 +71,8 @@ struct App {
     void connectShare(std::string u);
     void takeScreenshot();
     void perFrameUpdates();
+    void applyActions(const OverlayActions& act, const PlayerState& st);
+    bool handleEvent(const SDL_Event& e);
 
     // --- long-lived subsystems and the window (built in the constructor / run) ---
     std::string configDir;
