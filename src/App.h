@@ -48,6 +48,27 @@ struct App {
     explicit App(std::string configDir);
     int run(int argc, char** argv);
 
+    // helpers lifted out of run() (former in-loop lambdas)
+    void followAudioDevice(const PlayerState& st, bool force);
+    void applySubStyle();
+    void startCast(const std::string& deviceId, double startAt = -1.0);
+    void updateTextVersions(const PlayerState& st);
+    int64_t loadedTextVersion(const PlayerState& st, int64_t fromTrack);
+    void addTextSubtitle(const std::string& srt, int64_t fromTrack);
+    void stopCast(bool resume);
+    bool castActive();
+    void applyRemote();
+    void holdWhileCasting();
+    void leavePip();
+    void toggleFullscreen();
+    void togglePip();
+    OverlayActions drawFrame();
+    void artworkAt(double at);
+    void openUrlDialog();
+    void openUrl(std::string url);
+    void connectShare(std::string u);
+    void takeScreenshot();
+
     // --- long-lived subsystems and the window (built in the constructor / run) ---
     std::string configDir;
     MpvPlayer player;
