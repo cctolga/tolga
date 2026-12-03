@@ -15,6 +15,7 @@
 #else
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/resource.h>
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -159,11 +160,8 @@ public:
         }
 #else
         if (m_out < 0) return 0;
-        fd_set rs;
-        FD_ZERO(&rs);
-        FD_SET(m_out, &rs);
-        timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-        const int r = select(m_out + 1, &rs, nullptr, nullptr, &tv);
+        pollfd pfd{m_out, POLLIN, 0};
+        const int r = poll(&pfd, 1, timeoutMs);
         if (r == 0) return -1;
         if (r < 0) return errno == EINTR ? -1 : 0;
         const ssize_t n = ::read(m_out, buf, size);

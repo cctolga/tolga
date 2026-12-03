@@ -762,7 +762,7 @@ int App::run(int argc, char** argv) {
     remote.closing(1500);  // (the phone's page says Tolga Player was closed)
     // a check still asking the AirPlay module (a file on the network can take seconds): it ends
     // before the module goes away with `airplay`, or it would ask a module that is gone
-    for (int i = 0; i < 60 && castCheck->running > 0; ++i) SDL_Delay(50);
+    while (castCheck->running > 0) SDL_Delay(5);  // a fast local check; let it finish before airplay is torn down
     remote.stop();
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);
     positions.flush();
@@ -774,7 +774,7 @@ int App::run(int argc, char** argv) {
     g_waker.stop();
     SDL_GL_DestroyContext(gl);
     SDL_DestroyWindow(window);
-    SDL_Quit();
     g_mediaHandler = nullptr;
+    SDL_Quit();
     return 0;
 }

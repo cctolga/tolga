@@ -975,18 +975,6 @@ bool footerButton(const char* id, ImVec2 c, bool active, void (*draw)(ImDrawList
 // What a media server calls a series: the title up to its first digit (an episode number,
 // "S01E02", a year), letters only, lower case. "Young Sheldon S07E05" and "Young.Sheldon.7x06"
 // are both "youngsheldon". Empty for a title that starts with a digit.
-std::string seriesKey(const std::string& title) {
-    std::string k;
-    for (size_t i = 0; i < title.size(); ++i) {
-        const unsigned char c = static_cast<unsigned char>(title[i]);
-        if (std::isdigit(c)) break;
-        if ((c == 's' || c == 'S' || c == 'e' || c == 'E') && i + 1 < title.size() &&
-            std::isdigit(static_cast<unsigned char>(title[i + 1])) && (i == 0 || !std::isalpha(static_cast<unsigned char>(title[i - 1]))))
-            break;  // "S07E05", "E12"
-        if (c >= 0x80 || std::isalpha(c)) k += char(c < 0x80 ? std::tolower(c) : c);
-    }
-    return k;
-}
 
 std::string displayName(const PlaylistEntry& e) {
     if (!e.title.empty()) return e.title;

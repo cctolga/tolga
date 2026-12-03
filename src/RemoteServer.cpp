@@ -57,7 +57,8 @@ std::string formDecode(const std::string& v) {
     std::string out;
     for (size_t i = 0; i < v.size(); ++i) {
         if (v[i] == '+') out += ' ';
-        else if (v[i] == '%' && i + 2 < v.size()) {
+        else if (v[i] == '%' && i + 2 < v.size() &&
+                 std::isxdigit((unsigned char)v[i + 1]) && std::isxdigit((unsigned char)v[i + 2])) {
             out += char(std::strtol(v.substr(i + 1, 2).c_str(), nullptr, 16));
             i += 2;
         } else out += v[i];

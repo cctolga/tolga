@@ -82,7 +82,6 @@ std::string apiMessage(const std::string& body) {
 
 OpenSubtitles::OpenSubtitles(std::string configDir, std::function<void()> wake)
     : m_configDir(std::move(configDir)), m_wake(std::move(wake)) {
-    curl_global_init(CURL_GLOBAL_DEFAULT);
     m_settingsPath = m_configDir + "opensubtitles.json";
     m_settings.builtInKey = kBuiltInKey[0] != 0;
     try {
@@ -106,7 +105,6 @@ OpenSubtitles::~OpenSubtitles() {
     }
     m_jobCv.notify_all();
     if (m_thread.joinable()) m_thread.join();
-    curl_global_cleanup();
 }
 
 OpenSubtitlesSettings OpenSubtitles::settings() const {

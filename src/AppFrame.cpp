@@ -219,7 +219,8 @@ bool App::handleEvent(const SDL_Event& e) {
             redrawFrames = std::max(redrawFrames, 2);  // draw again once the size has settled
             break;
         case SDL_EVENT_DROP_FILE:
-            trace("drop/open file: %s", e.drop.data ? e.drop.data : "");
+            if (!e.drop.data) break;  // begin/complete markers carry no path
+            trace("drop/open file: %s", e.drop.data);
             macBringToFront(window);  // opened from Finder: show the window now, not seconds later
             // dropping an .srt onto a playing video adds it as a subtitle
             if (isSubtitleFile(e.drop.data) && !player.state().idle)
@@ -613,7 +614,12 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
         if (l.pos > 0) player.movePlaylistEntry(0, l.pos + 1);
         holdWhileCasting();
     }
-    if (act.clearRecent)       recent.clear();
+    if (act.clearRecent) {
+        recent.clear();
+        lastPlaylist = LastPlaylist{};  // also drop the "Continue" card
+        if (!configDir.empty()) saveLastPlaylist(configDir, lastPlaylist);
+        overlay.setContinue("", "");
+    }
     if (act.updateNow) updater.update();
     if (act.updateCheck) updater.checkNow();
     if (act.updateAutomatic) updater.setAutomatic(!updater.automatic());

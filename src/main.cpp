@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>  // WinMain -> main, with UTF-8 arguments
+#include <curl/curl.h>
 #include <cstdio>
 #include <string>
 
@@ -17,6 +18,9 @@ int main(int argc, char** argv) {
         configDir = pref;
         SDL_free(pref);
     }
+    curl_global_init(CURL_GLOBAL_DEFAULT);  // once, before any subsystem uses libcurl
     App app(configDir);
-    return app.run(argc, argv);
+    const int rc = app.run(argc, argv);
+    curl_global_cleanup();
+    return rc;
 }

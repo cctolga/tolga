@@ -14,6 +14,7 @@
 bool naturalLess(const std::string& a, const std::string& b);  // "Show 2" before "Show 10"
 int mediaKind(const std::string& path);                        // 1 video, 2 sound, 0 other
 std::vector<std::string> laterInFolder(const std::string& path);
+std::string seriesKey(const std::string& title);  // a title's show name, up to the SxxEyy / year
 bool isSubtitleFile(const std::string& path);
 
 // the player's tracks

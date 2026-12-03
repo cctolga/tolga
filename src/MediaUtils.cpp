@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -84,9 +85,10 @@ std::vector<std::string> laterInFolder(const std::string& path) {
     }
     std::sort(files.begin(), files.end(), [](const auto& x, const auto& y) { return naturalLess(x.first, y.first); });
     const std::string myName = utf8String(me.filename());
+    const std::string myKey = seriesKey(myName);  // only the same series, not the whole folder
     bool after = false;
     for (const auto& f : files) {
-        if (after) out.push_back(f.second);
+        if (after) { if (!myKey.empty() && seriesKey(f.first) == myKey) out.push_back(f.second); }
         else if (f.first == myName) after = true;
         if (out.size() >= 300) break;
     }
@@ -175,10 +177,12 @@ std::string embeddedCover(const std::string& path) {
         return {};
     std::string png;
     char buf[65536];
+    int idle = 0;
     for (;;) {
         const long n = proc.read(buf, sizeof buf, 5000);
         if (n == 0) break;
-        if (n > 0) png.append(buf, size_t(n));
+        if (n > 0) { png.append(buf, size_t(n)); idle = 0; }
+        else if (!proc.running() || ++idle > 6) { proc.terminate(); break; }  // exited or stuck
     }
     return proc.wait() == 0 ? png : std::string();
 }
@@ -289,4 +293,17 @@ int64_t tvSubtitleFor(const PlayerState& st, int64_t sid) {
     for (const Track& t : st.tracks)
         if (t.type == "sub" && isTextSubtitle(t) && t.lang == chosen->lang && t.forced == chosen->forced) return t.id;
     return -1;
+}
+
+std::string seriesKey(const std::string& title) {
+    std::string k;
+    for (size_t i = 0; i < title.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(title[i]);
+        if (std::isdigit(c)) break;
+        if ((c == 's' || c == 'S' || c == 'e' || c == 'E') && i + 1 < title.size() &&
+            std::isdigit(static_cast<unsigned char>(title[i + 1])) && (i == 0 || !std::isalpha(static_cast<unsigned char>(title[i - 1]))))
+            break;  // "S07E05", "E12"
+        if (c >= 0x80 || std::isalpha(c)) k += char(c < 0x80 ? std::tolower(c) : c);
+    }
+    return k;
 }

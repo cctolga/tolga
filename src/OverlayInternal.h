@@ -4,6 +4,7 @@
 // fonts, small widgets and per-setting file paths. Each Overlay*.cpp does `using namespace ovl;`.
 
 #include "MpvPlayer.h"   // Track, PlaylistEntry
+#include "MediaUtils.h"  // seriesKey
 #include <imgui.h>
 #include <cstddef>
 #include <cstdint>
@@ -29,7 +30,7 @@ struct RowAction {
 };
 
 struct EqPreset { const char* name; float gains[10]; };
-inline const EqPreset kEqPresets[] = {
+inline constexpr EqPreset kEqPresets[] = {
     {"Manual",         {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
     {"Flat",           {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
     {"Bass Booster",   {6, 5, 4, 2, 1, 0, 0, 0, 0, 0}},
@@ -47,8 +48,8 @@ inline const EqPreset kEqPresets[] = {
 };
 
 inline constexpr const char* kAspects[] = {"Default", "4:3", "16:9", "16:10", "21:9", "5:4"};
-constexpr const char* kCrops[]   = {"None", "4:3", "16:9", "16:10", "21:9", "5:4"};
-constexpr const char* kRotations[] = {"0\xC2\xB0", "90\xC2\xB0", "180\xC2\xB0", "270\xC2\xB0"};
+inline constexpr const char* kCrops[]   = {"None", "4:3", "16:9", "16:10", "21:9", "5:4"};
+inline constexpr const char* kRotations[] = {"0\xC2\xB0", "90\xC2\xB0", "180\xC2\xB0", "270\xC2\xB0"};
 
 ImVec4 TV(float r, float g, float b, float a);
 ImU32 TC(int r, int g, int b, int a);
@@ -113,7 +114,6 @@ void iconSort(ImDrawList* dl, ImVec2 c, ImU32 col);
 void iconTrash(ImDrawList* dl, ImVec2 c, ImU32 col);
 void iconChapters(ImDrawList* dl, ImVec2 c, ImU32 col);
 bool footerButton(const char* id, ImVec2 c, bool active, void (*draw)(ImDrawList*, ImVec2, ImU32));
-std::string seriesKey(const std::string& title);
 std::string displayName(const PlaylistEntry& e);
 std::string prettyDate(const std::string& iso);
 bool textButton(const char* label, ImVec2 rightEdge, ImU32 color, bool enabled, float* widthOut);
