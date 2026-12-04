@@ -8,3 +8,7 @@ license-public.key
 build-appimage/
 .DS_Store
 build-release-*/
+
+# scratch / debug
+build-dev/
+*.log
