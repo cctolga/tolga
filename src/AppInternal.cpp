@@ -278,9 +278,13 @@ void fitWindowToVideo(SDL_Window* window, int vw, int vh) {
     const int w = std::max(int(480 * ui), int(vw * scale));
     const int h = std::max(int(270 * ui), int(w * float(vh) / vw));
 
+    // Clear any aspect-ratio constraint left from the previous file first: with a stale
+    // constraint active the OS clamps SetWindowSize back to the old shape (a film opened
+    // after a square cover would stay square). Resize, then pin the new shape.
+    SDL_SetWindowAspectRatio(window, 0.0f, 0.0f);
     SDL_SetWindowSize(window, w, h);
-    chrome::keepAspect(window, float(vw) / vh);
     SDL_SetWindowPosition(window, usable.x + (usable.w - w) / 2, usable.y + (usable.h - h) / 2);
+    chrome::keepAspect(window, float(vw) / vh);
 }
 
 

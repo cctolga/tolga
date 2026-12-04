@@ -145,8 +145,10 @@ bool App::handleEvent(const SDL_Event& e) {
             noteSettingsFrom = restore.until;
             fittedW = fittedH = 0;  // new file: fit again once its size is known
         }
-        // dwidth/dheight can arrive a little after FILE_LOADED. Fit once per file only:
-        // aspect / crop / rotation changes keep the window and letterbox instead.
+        // dwidth/dheight can arrive a little after FILE_LOADED (and are cleared to 0 there, so
+        // the previous file's size can't leak in). Fit once per file to its own size — a music
+        // cover fits the window to the cover, a film to the film. Aspect / crop / rotation
+        // changes afterwards keep the window and letterbox instead.
         if (st.videoW > 0 && st.videoH > 0 && fittedW == 0) {
             trace("video size %dx%d known, fitting the window", st.videoW, st.videoH);
             if (!pip.on) fitWindowToVideo(window, st.videoW, st.videoH);  // (a small window stays small)

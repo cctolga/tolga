@@ -791,6 +791,10 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
             return false;
         case MPV_EVENT_FILE_LOADED:
             fileLoaded = true;
+            // Drop the previous file's size right away; dwidth/dheight for the new file arrive
+            // in a later property change. Otherwise the stale size (e.g. a 600x600 cover) would
+            // momentarily look like the new file's and the window would fit to the wrong shape.
+            m_state.videoW = m_state.videoH = 0;
             break;
         case MPV_EVENT_AUDIO_RECONFIG:
             // mpv made the audio chain again (another file or audio track) from the "af"
