@@ -332,16 +332,24 @@ void updateNextEpisodeCard(MpvPlayer& player, Overlay& overlay, const CastStatus
 void updateMusicGlow(MpvPlayer& player, Overlay& overlay, RenderThread& renderer,
                             const CastStatus& castStatus) {
             const PlayerState& pst = player.state();
-            const Overlay::VideoQuality q = overlay.videoQuality();
-            const bool saver = q == Overlay::VideoQuality::BatterySaver ||
-                               (q == Overlay::VideoQuality::Automatic && overlay.onBattery());
-            // (Automatic: the glow plugged in, the cover on battery; the battery saver chosen by
-            // hand shows the cover too)
+            // The music screen goes by its own setting, not the video quality: Automatic shows
+            // the sphere plugged in and the cover on battery; Sphere and Cover are what they say.
             const Overlay::MusicView mv = overlay.musicView();
-            const bool wantGlow = mv == Overlay::MusicView::Glow ? q != Overlay::VideoQuality::BatterySaver
-                                : mv == Overlay::MusicView::Automatic ? !saver && !overlay.onBattery()
+            const bool wantGlow = mv == Overlay::MusicView::Glow ? true
+                                : mv == Overlay::MusicView::Automatic ? !overlay.onBattery()
                                                                       : false;
             const bool glow = !pst.idle && wantGlow && !castStatus.active() && isSoundFile(pst);
+            if (!pst.idle && isSoundFile(pst)) {  // (what the music screen shows, and why: on a change)
+                static std::string said;
+                const char* view = mv == Overlay::MusicView::Glow ? "sphere" : mv == Overlay::MusicView::Cover ? "cover" : "automatic";
+                const std::string now = std::string(glow ? "sphere" : "cover") + " (setting: " + view + ", " +
+                                        (overlay.onBattery() ? "on battery" : "plugged in") +
+                                        (castStatus.active() ? ", casting" : "") + ")";
+                if (now != said) {
+                    said = now;
+                    std::fprintf(stderr, "[music] %s\n", now.c_str());
+                }
+            }
             overlay.setGlow(glow);
             player.setLevelMeter(glow);
             if (glow) {
