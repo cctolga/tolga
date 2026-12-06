@@ -657,7 +657,8 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
 
 void Overlay::drawGlow(const PlayerState& st, float dt) {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    const ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 size = io.DisplaySize;
     // the loudness followed quickly up and slowly down (a beat swells, then settles); and a
     // slower one for the overall mood
     const float up = 1.0f - std::exp(-dt / 0.03f), down = 1.0f - std::exp(-dt / 0.20f);
@@ -665,53 +666,94 @@ void Overlay::drawGlow(const PlayerState& st, float dt) {
     m_glowSlow += (m_glowTarget - m_glowSlow) * (1.0f - std::exp(-dt / 2.0f));
     const float l = st.paused ? 0.0f : m_glowLevel, slow = st.paused ? 0.0f : m_glowSlow;
 
-    static const std::vector<ImVec4> kDefault = {{0.36f, 0.88f, 0.84f, 1}, {0.91f, 0.36f, 0.29f, 1},
-                                                 {0.45f, 0.35f, 0.85f, 1}, {0.20f, 0.55f, 0.95f, 1}};
-    const std::vector<ImVec4>& pal = m_glowPalette.empty() ? kDefault : m_glowPalette;
-    const ImVec4 base = pal[0];
-    dl->AddRectFilled({0, 0}, size, ImGui::GetColorU32(ImVec4(base.x * 0.10f, base.y * 0.10f, base.z * 0.12f, 1)));
+    // a light page, a little greyer at the top
+    dl->AddRectFilledMultiColor({0, 0}, size, IM_COL32(226, 228, 232, 255), IM_COL32(226, 228, 232, 255),
+                                IM_COL32(250, 250, 252, 255), IM_COL32(250, 250, 252, 255));
 
-    const double t = ImGui::GetTime() * (1.3 + 1.0 * slow);  // (livelier music, livelier drift)
-    const float big = std::max(size.x, size.y);
-    static const float kSpeed[5][2] = {{0.11f, 0.13f}, {0.07f, 0.09f}, {0.13f, 0.05f}, {0.05f, 0.12f}, {0.09f, 0.07f}};
-    static const float kPhase[5] = {0.0f, 1.9f, 3.7f, 5.1f, 2.6f};
-    for (int i = 0; i < 5; ++i) {
-        const ImVec4 c = pal[size_t(i) % pal.size()];
-        const float cx = size.x * (0.5f + 0.38f * float(std::sin(t * kSpeed[i][0] * 6.28 + kPhase[i])));
-        const float cy = size.y * (0.5f + 0.34f * float(std::cos(t * kSpeed[i][1] * 6.28 + kPhase[i] * 1.3f)));
-        const float r = big * (0.30f + 0.06f * float(std::sin(t * 0.4 + i))) * (1.0f + 0.30f * l);
-        const float a = 0.30f + 0.35f * l;
-        constexpr int kRings = 16;
-        for (int k = 0; k < kRings; ++k) {
-            const float f = 1.0f - float(k) / kRings;  // outer -> inner
-            dl->AddCircleFilled({cx, cy}, r * f, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, a / kRings)), 64);
+    // the sphere's color: always the same blue, whatever the cover
+    const ImVec4 c(40 / 255.0f, 120 / 255.0f, 225 / 255.0f, 1.0f);
+
+    // The sphere: its folds flow while the music plays (faster when it is livelier) and rest
+    // when it is paused; a beat makes it swell a little.
+    if (!st.paused) {
+        m_sphereFlow += dt * (0.6f + 0.9f * slow) * (1.0f + 0.5f * l);
+        m_sphereRot += dt * 0.07f;
+    }
+    const float radius = std::min(size.x, size.y) * 0.36f;
+    const ImVec2 center{size.x * 0.5f, size.y * 0.47f};
+    const ImDrawCallback reset = ImGui::GetPlatformIO().DrawCallback_ResetRenderState;
+    if (m_sphereCallback && m_sphereParamsSink && reset) {
+        // on the GPU: drawn by the render thread at this point of the list, as points
+        SphereParams sp;
+        sp.flow = m_sphereFlow;
+        sp.rot = m_sphereRot;
+        sp.level = l;
+        sp.cx = center.x;
+        sp.cy = center.y;
+        sp.radius = radius * (1.0f + 0.04f * l);
+        sp.r = c.x;
+        sp.g = c.y;
+        sp.b = c.z;
+        m_sphereParamsSink(sp);
+        dl->AddCallback(m_sphereCallback, nullptr);
+        dl->AddCallback(reset, nullptr);  // ImGui's own drawing state back for what follows
+    } else {
+        // on the CPU: drawn into a picture at the screen's own resolution (at most 768 pixels)
+        const float half = radius / MusicSphere::kRadius;  // the picture's half size, in points
+        const float fbScale = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f;
+        const int px = std::clamp(int(2.0f * half * fbScale), 64, 768);
+        static float lastFlow = -1.0f, lastLevel = -1.0f;
+        static int lastPx = 0;
+        if (m_sphereFlow != lastFlow || l != lastLevel || px != lastPx) {  // (paused: drawn once)
+            m_sphere.render(px, m_sphereFlow, m_sphereRot, l, c.x, c.y, c.z);
+            if (m_sphereSink) m_sphereSink(px, px, m_sphere.pixels());
+            lastFlow = m_sphereFlow;
+            lastLevel = l;
+            lastPx = px;
         }
+        const float shown = half * (1.0f + 0.04f * l);
+        dl->AddImage(ImTextureRef(RenderThread::kSphere), {center.x - shown, center.y - shown},
+                     {center.x + shown, center.y + shown});
     }
 
-    // the cover: in the middle, a soft shadow under it, a little bigger on a beat
-    const float side = std::min(size.x, size.y) * 0.46f * (1.0f + 0.025f * l);
+    // The cover: small, in the lower right corner, breathing with the sound (a beat makes it a
+    // little bigger, around its own middle), the title under it; lifted above the controls
+    // while they show.
+    constexpr float kMargin = 28.0f, kGap = 10.0f, kTitleSize = 15.0f;
+    const float base = std::clamp(std::min(size.x, size.y) * 0.15f, 64.0f, 140.0f);
+    const float bottom = size.y - kMargin - controlsHeight() * m_alpha;
+    const float right = size.x - kMargin;
+    // the title, shortened to fit (at most about half the window)
+    ImFont* font = ImGui::GetFont();
+    std::string text = st.title;
+    ImVec2 ts{0, 0};
+    if (!text.empty()) {
+        const float room = std::max(base, size.x * 0.45f);
+        ts = font->CalcTextSizeA(kTitleSize, FLT_MAX, 0, text.c_str());
+        while (ts.x > room && text.size() > 4) {  // too long: shortened
+            text.resize(text.size() - 4);
+            text += "...";
+            ts = font->CalcTextSizeA(kTitleSize, FLT_MAX, 0, text.c_str());
+        }
+    }
+    const float titleH = text.empty() ? 0.0f : ts.y + kGap;
+    const ImVec2 mid{right - base * 0.5f, bottom - titleH - base * 0.5f};
     if (m_glowHasCover) {
+        const float side = base * (1.0f + 0.06f * l);
         const float w = m_glowAspect >= 1.0f ? side : side * m_glowAspect;
         const float h = m_glowAspect >= 1.0f ? side / m_glowAspect : side;
-        const ImVec2 p0{(size.x - w) * 0.5f, (size.y - h) * 0.5f - size.y * 0.04f}, p1{p0.x + w, p0.y + h};
-        for (int k = 8; k > 0; --k) {
-            const float g = float(k) * 4.0f;
-            dl->AddRectFilled({p0.x - g, p0.y - g + 10}, {p1.x + g, p1.y + g + 10}, IM_COL32(0, 0, 0, 10), 14.0f + g);
+        const ImVec2 p0{mid.x - w * 0.5f, mid.y - h * 0.5f}, p1{mid.x + w * 0.5f, mid.y + h * 0.5f};
+        for (int k = 5; k > 0; --k) {  // a soft shadow under it (faint: the page is light)
+            const float g = float(k) * 1.6f;
+            dl->AddRectFilled({p0.x - g, p0.y - g + 4}, {p1.x + g, p1.y + g + 4}, IM_COL32(0, 0, 0, 5), 8.0f + g);
         }
-        dl->AddImageRounded(ImTextureRef(RenderThread::kCover), p0, p1, {0, 0}, {1, 1}, IM_COL32_WHITE, 12.0f);
-        // the title under it
-        if (!st.title.empty()) {
-            ImFont* font = ImGui::GetFont();
-            const float fs = 19.0f;
-            std::string text = st.title;
-            ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0, text.c_str());
-            while (ts.x > size.x * 0.8f && text.size() > 4) {  // too long: shortened
-                text.resize(text.size() - 4);
-                text += "...";
-                ts = font->CalcTextSizeA(fs, FLT_MAX, 0, text.c_str());
-            }
-            dl->AddText(font, fs, {(size.x - ts.x) * 0.5f, p1.y + 22}, IM_COL32(255, 255, 255, 220), text.c_str());
-        }
+        dl->AddImageRounded(ImTextureRef(RenderThread::kCover), p0, p1, {0, 0}, {1, 1}, IM_COL32_WHITE, 8.0f);
+    }
+    if (!text.empty()) {
+        // centered under the cover; a title wider than it ends at the cover's right edge
+        const float x = ts.x <= base ? mid.x - ts.x * 0.5f : right - ts.x;
+        const float y = m_glowHasCover ? mid.y + base * 0.5f + kGap : bottom - ts.y;
+        dl->AddText(font, kTitleSize, {x, y}, IM_COL32(28, 30, 36, 225), text.c_str());
     }
 }
 

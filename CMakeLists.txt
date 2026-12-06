@@ -196,6 +196,8 @@ add_executable(tolga
   src/Overlay.cpp
   src/OverlayInternal.cpp
   src/OverlayScreens.cpp
+  src/MusicSphere.cpp
+  src/SphereGl.cpp
   src/OverlayControls.cpp
   src/OverlayPanels.cpp
   src/Ffmpeg.cpp

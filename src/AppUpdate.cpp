@@ -425,7 +425,9 @@ void App::perFrameUpdates() {
     {
         static Uint64 lastPowerCheck = 0;
         static bool onBattery = false;
-        if (lastPowerCheck == 0 || SDL_GetTicks() - lastPowerCheck > 5000) {
+        // (once a second: plugging in or out shows within a second; the check asks the system
+        // for its power sources, well under a millisecond)
+        if (lastPowerCheck == 0 || SDL_GetTicks() - lastPowerCheck >= 1000) {
             lastPowerCheck = SDL_GetTicks();
             onBattery = SDL_GetPowerInfo(nullptr, nullptr) == SDL_POWERSTATE_ON_BATTERY;
         }

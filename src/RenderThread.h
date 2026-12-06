@@ -12,10 +12,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "SphereGl.h"
 
 class MpvPlayer;
 
@@ -25,6 +28,8 @@ public:
     static constexpr ImTextureID kThumbnail = ImTextureID(0x7f000001);
     // Stands for a sound file's cover in the music view (see setCover).
     static constexpr ImTextureID kCover = ImTextureID(0x7f000002);
+    // Stands for the music view's sphere (see setSphere).
+    static constexpr ImTextureID kSphere = ImTextureID(0x7f000003);
 
     using TraceFn = void (*)(const char* fmt, ...);
 
@@ -43,6 +48,16 @@ public:
     void setThumbnail(int w, int h, const std::vector<uint8_t>& rgba);
     // The cover (RGBA; empty: none), shown where the controls use kCover. Waits for the render thread.
     void setCover(int w, int h, const std::vector<uint8_t>& rgba);
+    // The music view's sphere (RGBA, straight alpha), drawn anew about 30 times a second and
+    // shown where the controls use kSphere. Doesn't wait: uploaded with the next frame.
+    void setSphere(int w, int h, const std::vector<uint8_t>& rgba);
+    // The sphere on the GPU (see SphereGl): ready after start() on OpenGL 3 and newer. Then
+    // the controls put sphereCallback into their draw list (and ImGui's ResetRenderState after
+    // it), and send the sphere's place and movement for each frame here; a change redraws.
+    bool sphereOnGpu() const { return m_sphereGpuOk; }
+    const std::string& sphereGpuError() const { return m_sphereGpuWhy; }  // why not (set by start())
+    void setSphereParams(const SphereParams& p);
+    static void sphereCallback(const ImDrawList*, const ImDrawCmd* cmd);
 
     // mpv has a frame to draw (any thread).
     void wakeVideo();
@@ -91,11 +106,26 @@ private:
     bool m_thumbNew = false;
     int m_thumbW = 0, m_thumbH = 0;
     std::vector<uint8_t> m_thumbPixels;
+    // the sphere's picture waiting to be uploaded
+    bool m_sphereNew = false;
+    int m_sphereW = 0, m_sphereH = 0;
+    std::vector<uint8_t> m_spherePixels;
+    // the sphere on the GPU: its newest place and movement
+    bool m_sphereParamsNew = false;
+    SphereParams m_sphereParams;
+    std::atomic<bool> m_sphereGpuOk{false};
+    std::string m_sphereGpuWhy;
 
     // render thread only
     std::unique_ptr<Frame> m_current;
     unsigned m_thumbTex = 0;
     unsigned m_coverTex = 0;
+    unsigned m_sphereTex = 0;
+    SphereGl m_sphereGl;
+    SphereParams m_sphereDraw;          // the parameters the frame being drawn uses
+    const Frame* m_drawing = nullptr;  // (for sphereCallback: the frame's display)
+    int m_sphereTexW = 0, m_sphereTexH = 0;
+    std::vector<uint8_t> m_sphereUpload;  // (swapped with m_spherePixels: both keep their memory)
     uint64_t m_lastVideoAt = 0;  // ms, when the last video frame came
     bool m_closing = false;      // stop() freed what draws: the loop ends
 };

@@ -76,8 +76,6 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     const float pad = 20.0f;
     const float row1 = p0.y + 32.0f;
     const float rowY = p0.y + 70.0f;
-    const bool tiny = panelW < 480.0f;     // side panels open / small window: fewer things
-    const bool compact = panelW < 500.0f;  // no volume slider
     const ImU32 white = col(1, 1, 1, 0.95f, a);
     const ImU32 dimmed = col(1, 1, 1, cast ? 0.30f : 0.95f, a);
 
@@ -153,14 +151,16 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     iconPlaylist(dl, listC, 18, white, m_playlistOpen);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", T("Playlist"));
 
-    if (!tiny) {
-        const ImVec2 spk{listC.x + step, row1};
+    // (by the room there is before the transport: the speaker almost always, its slider when
+    // at least 50 points fit)
+    const ImVec2 spk{listC.x + step, row1};
+    if (spk.x + 15 < mid.x - 56 - 20) {
         ImGui::BeginDisabled(cast != nullptr);  // the TV's own remote sets the volume
         if (iconButton("##mute", spk, 15, a)) out.toggleMute = true;
         const float volX = spk.x + 22;
-        const float volW = std::min(90.0f, mid.x - 56 - 48 - volX);  // keep clear of the transport
+        const float volW = std::min(90.0f, mid.x - 56 - 32 - volX);  // keep clear of the transport
         float vol = st.muted ? 0.0f : float(st.volume / 100.0);
-        if (!compact && volW > 40 && thinSlider("##vol", {volX, row1}, volW, vol, a)) {
+        if (volW >= 50 && thinSlider("##vol", {volX, row1}, volW, vol, a)) {
             out.setVolume = true;
             out.volume = vol * 100.0;
         }

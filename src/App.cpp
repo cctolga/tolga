@@ -45,6 +45,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <sstream>
@@ -405,6 +406,15 @@ std::optional<int> App::init(int argc, char** argv) {
         }
     }
     overlay.setThumbnailSink([this](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setThumbnail(w, h, rgba); });
+    overlay.setSphereSink([this](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setSphere(w, h, rgba); });
+    // the music view's sphere: on the GPU where OpenGL can (TOLGA_SPHERE_CPU=1: on the CPU, to compare)
+    if (renderer.sphereOnGpu() && !std::getenv("TOLGA_SPHERE_CPU")) {
+        overlay.setSphereGpu(RenderThread::sphereCallback, [this](const SphereParams& p) { renderer.setSphereParams(p); });
+        std::fprintf(stderr, "[sphere] on the GPU (%s)\n", glslVersion);
+    } else {
+        std::fprintf(stderr, "[sphere] on the CPU: %s\n",
+                     renderer.sphereOnGpu() ? "TOLGA_SPHERE_CPU is set" : renderer.sphereGpuError().c_str());
+    }
 
     keys::load(configDir.empty() ? std::string() : configDir + "keys.txt");  // the keyboard shortcuts as set
 

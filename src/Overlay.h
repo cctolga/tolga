@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 #include <imgui.h>  // (ImVec4: the glow's colors)
+#include "MusicSphere.h"
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -186,6 +187,14 @@ public:
     struct ImDrawData* finish();
     // where the seek bar's preview pictures go (RenderThread::setThumbnail)
     void setThumbnailSink(std::function<void(int, int, const std::vector<uint8_t>&)> sink) { m_thumbSink = std::move(sink); }
+    // where the music view's sphere goes (RenderThread::setSphere)
+    void setSphereSink(std::function<void(int, int, const std::vector<uint8_t>&)> sink) { m_sphereSink = std::move(sink); }
+    // The sphere on the GPU instead (RenderThread::sphereOnGpu): its draw callback goes into the
+    // draw list and its place and movement to `sink` (RenderThread::setSphereParams)
+    void setSphereGpu(ImDrawCallback callback, std::function<void(const SphereParams&)> sink) {
+        m_sphereCallback = callback;
+        m_sphereParamsSink = std::move(sink);
+    }
 
     bool wantsMouse() const;
     bool overPanel(float x, float y) const;  // a window point on a panel or dialog (see Overlay.cpp)
@@ -398,6 +407,11 @@ private:
     bool  m_glowHasCover = false;
     float m_glowAspect = 1.0f;
     std::vector<ImVec4> m_glowPalette;
+    MusicSphere m_sphere;
+    float m_sphereFlow = 0.0f, m_sphereRot = 0.0f;
+    std::function<void(int, int, const std::vector<uint8_t>&)> m_sphereSink;
+    ImDrawCallback m_sphereCallback = nullptr;
+    std::function<void(const SphereParams&)> m_sphereParamsSink;
     void drawGlow(const PlayerState& st, float dt);
     float    m_alpha = 1.0f;
     float    m_targetAlpha = 1.0f;

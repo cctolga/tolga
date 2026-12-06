@@ -114,6 +114,11 @@ bool RenderThread::start(SDL_Window* window, SDL_GLContext gl, MpvPlayer& player
         }
         ImGui_ImplOpenGL3_NewFrame();  // its shaders, made now (not while the main thread uses ImGui)
         g_bindFramebuffer = reinterpret_cast<BindFramebufferFn>(SDL_GL_GetProcAddress("glBindFramebuffer"));
+        {
+            // the music view's sphere on the GPU (if this OpenGL can't: on the CPU, see Overlay)
+            m_sphereGpuOk = m_sphereGl.init(glsl.c_str(), m_sphereGpuWhy);
+            if (!m_sphereGpuOk && m_trace) m_trace("sphere on the CPU: %s", m_sphereGpuWhy.c_str());
+        }
         macGLUnlock();
         done(true, {});
         run();
@@ -149,6 +154,12 @@ void RenderThread::stop() {
             glDeleteTextures(1, &tex);
             m_coverTex = 0;
         }
+        if (m_sphereTex) {
+            GLuint tex = m_sphereTex;
+            glDeleteTextures(1, &tex);
+            m_sphereTex = 0;
+        }
+        m_sphereGl.free();
         m_player->freeRender();          // before mpv is shut down, with the context current
         macMetalFree();                  // (macOS: the surfaces)
         ImGui_ImplOpenGL3_Shutdown();   // (its textures too: they are real ones of this context)
@@ -209,6 +220,35 @@ void RenderThread::setThumbnail(int w, int h, const std::vector<uint8_t>& rgba) 
         m_thumbNew = true;
     }
     m_cv.notify_all();
+}
+
+void RenderThread::setSphere(int w, int h, const std::vector<uint8_t>& rgba) {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_sphereW = w;
+        m_sphereH = h;
+        m_spherePixels.assign(rgba.begin(), rgba.end());  // (keeps its capacity: no new memory each time)
+        m_sphereNew = true;
+    }
+    m_cv.notify_all();
+}
+
+void RenderThread::setSphereParams(const SphereParams& p) {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (p == m_sphereParams) return;  // (paused: nothing moves, nothing to redraw)
+        m_sphereParams = p;
+        m_sphereParamsNew = true;
+    }
+    m_cv.notify_all();
+}
+
+void RenderThread::sphereCallback(const ImDrawList*, const ImDrawCmd* cmd) {
+    // (UserCallbackData: this render thread, put in by drawContent)
+    auto* self = static_cast<RenderThread*>(cmd->UserCallbackData);
+    if (!self || !self->m_drawing) return;
+    const Frame& f = *self->m_drawing;
+    self->m_sphereGl.draw(self->m_sphereDraw, f.displayPos, f.displaySize, f.fbScale);
 }
 
 void RenderThread::submit(ImDrawData* dd, int fbw, int fbh, bool video, bool roundCorners, float pixelsPerPoint) {
@@ -277,7 +317,8 @@ void RenderThread::run() {
     std::unique_lock<std::mutex> lock(m_mutex);
     for (;;) {
         m_cv.wait(lock, [&] {
-            return m_quit || m_videoWake || m_next || m_thumbNew || m_jobSerial != m_jobDone;
+            return m_quit || m_videoWake || m_next || m_thumbNew || m_sphereNew || m_sphereParamsNew ||
+                   m_jobSerial != m_jobDone;
         });
         if (m_jobSerial != m_jobDone) {
             const std::function<void()> job = m_job;
@@ -315,6 +356,19 @@ void RenderThread::run() {
             tw = m_thumbW;
             th = m_thumbH;
             m_thumbNew = false;
+        }
+        const bool sphereMoved = m_sphereParamsNew;
+        if (sphereMoved) {
+            m_sphereDraw = m_sphereParams;
+            m_sphereParamsNew = false;
+        }
+        const bool sphere = m_sphereNew;
+        int sw0 = 0, sh0 = 0;
+        if (sphere) {
+            m_sphereUpload.swap(m_spherePixels);
+            sw0 = m_sphereW;
+            sh0 = m_sphereH;
+            m_sphereNew = false;
         }
         lock.unlock();
 
@@ -360,12 +414,34 @@ void RenderThread::run() {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
             glBindTexture(GL_TEXTURE_2D, 0);
         }
+        if (sphere && sw0 > 0 && sh0 > 0 && m_sphereUpload.size() >= size_t(sw0) * size_t(sh0) * 4) {
+            if (!m_sphereTex) {
+                GLuint tex = 0;
+                glGenTextures(1, &tex);
+                glBindTexture(GL_TEXTURE_2D, tex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                m_sphereTex = tex;
+            }
+            glBindTexture(GL_TEXTURE_2D, m_sphereTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            if (sw0 == m_sphereTexW && sh0 == m_sphereTexH) {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, sw0, sh0, GL_RGBA, GL_UNSIGNED_BYTE, m_sphereUpload.data());
+            } else {
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, sw0, sh0, 0, GL_RGBA, GL_UNSIGNED_BYTE, m_sphereUpload.data());
+                m_sphereTexW = sw0;
+                m_sphereTexH = sh0;
+            }
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
         // (macOS: a frame of another size than the surface has now is not drawn: the window is
         // being resized and the main thread sends the frame of the new size right away; drawn,
         // it showed the picture at the old size for a moment)
         int sw = 0, sh = 0;
         const bool stale = m_current && macSurfaceSize(&sw, &sh) && (sw != m_current->fbw || sh != m_current->fbh);
-        if (m_current && !stale && (frame || controls || thumb)) draw(*m_current, frame);
+        if (m_current && !stale && (frame || controls || thumb || sphere || sphereMoved)) draw(*m_current, frame);
         macGLUnlock();
         lock.lock();
         if (m_current && m_current->serial > m_frameDrawn) {
@@ -421,6 +497,8 @@ void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
         for (ImDrawCmd& c : l.cmds)
             if (!c.UserCallback && c.TexRef._TexID == kThumbnail) c.TexRef = ImTextureRef(ImTextureID(m_thumbTex));
             else if (!c.UserCallback && c.TexRef._TexID == kCover) c.TexRef = ImTextureRef(ImTextureID(m_coverTex));
+            else if (!c.UserCallback && c.TexRef._TexID == kSphere) c.TexRef = ImTextureRef(ImTextureID(m_sphereTex));
+            else if (c.UserCallback == sphereCallback) c.UserCallbackData = this;
         auto* dl = new ImDrawList(nullptr);
         borrow(dl->CmdBuffer, l.cmds);
         borrow(dl->VtxBuffer, l.vtx);
@@ -439,7 +517,9 @@ void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
     dd.Textures = nullptr;  // (made on this thread already, see submit())
     borrow(dd.CmdLists, lists);
     ImGui_ImplOpenGL3_NewFrame();
+    m_drawing = &f;
     ImGui_ImplOpenGL3_RenderDrawData(&dd);
+    m_drawing = nullptr;
     detach(dd.CmdLists);
     for (ImDrawList* dl : lists) {
         detach(dl->CmdBuffer);

@@ -856,12 +856,12 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
     // ---- while music plays: the cover, or a picture of the sound
     {
         const std::vector<std::string> labels{
-            m_onBattery ? std::string(T("Automatic (now: cover, on battery)")) : std::string(T("Automatic (now: glow, plugged in)")),
-            T("Cover"), T("Glow")};
+            m_onBattery ? std::string(T("Automatic (now: cover, on battery)")) : std::string(T("Automatic (now: sphere, plugged in)")),
+            T("Cover"), T("Sphere")};
         const MusicView views[] = {MusicView::Automatic, MusicView::Cover, MusicView::Glow};
         int selected = 0;
         for (int i = 0; i < 3; ++i) if (views[i] == m_musicView) selected = i;
-        const char* const shortName[] = {"Automatic", "Cover", "Glow"};
+        const char* const shortName[] = {"Automatic", "Cover", "Sphere"};
         if (fold("music", T("Music Screen"), T(shortName[selected]))) {
             int picked = -1;
             if (choiceList("##musicview", labels, selected, inner, picked) && picked != selected) {
@@ -871,7 +871,7 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             ImGui::Dummy({0, 6});
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
             ImGui::TextColored(TV(1, 1, 1, 0.55f), "%s",
-                               T("Automatic: the glow, which moves with the music, when plugged in; the cover on battery. The Apple TV shows the cover."));
+                               T("Automatic: the sphere, which moves with the music, when plugged in; the cover on battery. The Apple TV shows the cover."));
             ImGui::PopTextWrapPos();
             ImGui::Dummy({0, 12});
         }
