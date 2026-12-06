@@ -501,10 +501,12 @@ OverlayActions App::drawFrame() {
 #endif
     const Uint64 tfBeforeDraw = SDL_GetTicksNS();
     overlay.setRecentFiles(st.idle ? &recent.existing() : nullptr);
-    // ---- the playlist kept: written when it (or where it is) changes; offered when idle
+    // ---- the playlist kept: written when it (or where it is) changes; offered when idle. A
+    // single file counts too: "Continue" is always what played last (a file opened on its own
+    // after a playlist was offered the old playlist before)
     {
         static std::string savedSig;
-        if (!st.idle && st.playlist.size() >= 2 && st.playlistPos >= 0 && !configDir.empty()) {
+        if (!st.idle && !st.playlist.empty() && st.playlistPos >= 0 && !configDir.empty()) {
             LastPlaylist now;
             now.pos = st.playlistPos;
             std::string sig = std::to_string(now.pos);
@@ -524,7 +526,8 @@ OverlayActions App::drawFrame() {
             const size_t slash = cur.find_last_of("/\\");
             name = givenTitle(cur);
             if (name.empty()) name = slash == std::string::npos ? cur : cur.substr(slash + 1);
-            count = std::to_string(lastPlaylist.pos + 1) + " / " + std::to_string(lastPlaylist.paths.size());
+            if (lastPlaylist.paths.size() >= 2)  // (a single file: no "1 / 1")
+                count = std::to_string(lastPlaylist.pos + 1) + " / " + std::to_string(lastPlaylist.paths.size());
         }
         overlay.setContinue(name, count);
     }

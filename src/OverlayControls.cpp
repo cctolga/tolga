@@ -282,8 +282,21 @@ void Overlay::drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out) {
     }
 
     const size_t count = airplay.devices ? airplay.devices->size() : 0;
+    // AirPlay receivers first, then Google Cast ones under their own heading (the module gives
+    // those ids starting with "gcast:"; a TV with both shows in each list)
+    auto isCast = [](const AirPlayTarget& d) { return d.deviceId.rfind("gcast:", 0) == 0; };
+    bool castHeading = false;
+    for (int pass = 0; pass < 2; ++pass)
     for (size_t i = 0; i < count; ++i) {
         const AirPlayTarget& d = (*airplay.devices)[i];
+        if (isCast(d) != (pass == 1)) continue;
+        if (pass == 1 && !castHeading) {
+            castHeading = true;
+            ImGui::Separator();
+            const float hw = ImGui::CalcTextSize("GOOGLE CAST").x;
+            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - hw) * 0.5f));
+            ImGui::TextDisabled("GOOGLE CAST");
+        }
         ImGui::PushID(int(i));
         const bool selected = !d.deviceId.empty() && d.deviceId == airplay.castTarget;
         const bool video = d.video;

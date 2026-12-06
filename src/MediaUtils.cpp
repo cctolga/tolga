@@ -247,7 +247,7 @@ LastPlaylist loadLastPlaylist(const std::string& configDir) {
     }
     out.paths = kept;
     out.pos = out.paths.empty() ? -1 : std::clamp(pos, 0, int(out.paths.size()) - 1);
-    if (out.paths.size() < 2) out = {};
+    if (out.paths.empty()) out = {};  // (a single file is kept too: "Continue" is what played last)
     return out;
 }
 
