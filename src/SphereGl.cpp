@@ -250,7 +250,9 @@ void SphereGl::draw(const SphereParams& p, ImVec2 displayPos, ImVec2 displaySize
     // As many particles as keep the same grain at this size (30000 at a radius of 175 points:
     // the preview it was tuned on), each a translucent dot of about 1.2 points
     const float s = p.radius / 175.0f;
-    const int count = std::clamp(int(30000.0f * s * s), 20000, m_count);
+    // (TOLGA_SPHERE_POINTS: a fixed count instead, to compare)
+    static const int fixedCount = [] { const char* v = std::getenv("TOLGA_SPHERE_POINTS"); return v ? std::atoi(v) : 0; }();
+    const int count = fixedCount > 0 ? std::min(fixedCount, m_count) : std::clamp(int(30000.0f * s * s), 20000, m_count);
     glDisable(GL_SCISSOR_TEST);
     glEnable(0x8642 /* GL_PROGRAM_POINT_SIZE: the size from the vertex shader */);
     gl.UseProgram(m_prog);

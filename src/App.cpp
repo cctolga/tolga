@@ -71,6 +71,17 @@ extern char** environ;
 #include <csignal>
 #endif
 #include "AppInternal.h"
+
+// The music screen's sphere: 24 frames a second. Each frame is what costs (measured on a Mac:
+// 30 a second about 20% of a core), and 15 or 20 looked jerky. TOLGA_SPHERE_FPS: another rate.
+static int sphereFrameMs() {
+    static const int ms = [] {
+        const char* v = std::getenv("TOLGA_SPHERE_FPS");
+        const int fps = v ? std::atoi(v) : 0;
+        return fps >= 5 && fps <= 120 ? 1000 / fps : 1000 / 24;
+    }();
+    return ms;
+}
 using namespace appint;
 
 App::App(std::string cfg)
@@ -408,6 +419,7 @@ std::optional<int> App::init(int argc, char** argv) {
     overlay.setThumbnailSink([this](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setThumbnail(w, h, rgba); });
     overlay.setSphereSink([this](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setSphere(w, h, rgba); });
     // the music view's sphere: on the GPU where OpenGL can (TOLGA_SPHERE_CPU=1: on the CPU, to compare)
+    overlay.setSphereFrameTime(float(sphereFrameMs()) / 1000.0f);
     if (renderer.sphereOnGpu() && !std::getenv("TOLGA_SPHERE_CPU")) {
         overlay.setSphereGpu(RenderThread::sphereCallback, [this](const SphereParams& p) { renderer.setSphereParams(p); });
         std::fprintf(stderr, "[sphere] on the GPU (%s)\n", glslVersion);
@@ -660,7 +672,7 @@ int App::run(int argc, char** argv) {
             static Uint64 lastBusyTurn = 0;
             const Uint64 nowMs = SDL_GetTicks();
             const int wait = busy ? int(std::max<Sint64>(0, 8 - Sint64(nowMs - lastBusyTurn)))
-                                  : (castScreen || glowing ? 33 : barsMoving ? 50 : 100);
+                                  : (castScreen ? 33 : glowing ? sphereFrameMs() : barsMoving ? 50 : 100);
             if (wait > 0) {
                 macWaitForEvents(wait);
                 gotEvent = SDL_PollEvent(&e);
@@ -668,7 +680,8 @@ int App::run(int argc, char** argv) {
             lastBusyTurn = SDL_GetTicks();
         }
 #else
-        bool gotEvent = busy ? SDL_PollEvent(&e) : SDL_WaitEventTimeout(&e, castScreen || glowing ? 33 : barsMoving ? 50 : 100);
+        bool gotEvent = busy ? SDL_PollEvent(&e)
+                             : SDL_WaitEventTimeout(&e, castScreen ? 33 : glowing ? sphereFrameMs() : barsMoving ? 50 : 100);
 #endif
         if (g_trace && SDL_GetTicksNS() - tWait > 120000000ull)
             trace("waiting for an event took %.0f ms", (SDL_GetTicksNS() - tWait) / 1e6);
@@ -699,7 +712,8 @@ int App::run(int argc, char** argv) {
         }
         // the control bar's playing bars, about 20 times a second while they show
         static Uint64 lastBarsRedraw = 0;
-        if ((barsMoving && SDL_GetTicks() - lastBarsRedraw >= 50) || (glowing && SDL_GetTicks() - lastBarsRedraw >= 33)) {
+        if ((barsMoving && SDL_GetTicks() - lastBarsRedraw >= 50) ||
+            (glowing && SDL_GetTicks() - lastBarsRedraw >= Uint64(sphereFrameMs()))) {
             lastBarsRedraw = SDL_GetTicks();
             redrawFrames = std::max(redrawFrames, 1);
         }

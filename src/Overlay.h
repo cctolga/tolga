@@ -191,6 +191,7 @@ public:
     void setSphereSink(std::function<void(int, int, const std::vector<uint8_t>&)> sink) { m_sphereSink = std::move(sink); }
     // The sphere on the GPU instead (RenderThread::sphereOnGpu): its draw callback goes into the
     // draw list and its place and movement to `sink` (RenderThread::setSphereParams)
+    void setSphereFrameTime(float seconds) { m_sphereEvery = seconds; }
     void setSphereGpu(ImDrawCallback callback, std::function<void(const SphereParams&)> sink) {
         m_sphereCallback = callback;
         m_sphereParamsSink = std::move(sink);
@@ -409,6 +410,9 @@ private:
     std::vector<ImVec4> m_glowPalette;
     MusicSphere m_sphere;
     float m_sphereFlow = 0.0f, m_sphereRot = 0.0f;
+    // The sphere moves on only every m_sphereEvery seconds: in between (mpv wakes the loop
+    // about 20 times a second) the frame stays the same, and the render thread skips it
+    float m_sphereEvery = 1.0f / 24.0f, m_sphereAccum = 1.0f;
     std::function<void(int, int, const std::vector<uint8_t>&)> m_sphereSink;
     ImDrawCallback m_sphereCallback = nullptr;
     std::function<void(const SphereParams&)> m_sphereParamsSink;

@@ -659,11 +659,24 @@ void Overlay::drawGlow(const PlayerState& st, float dt) {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const ImGuiIO& io = ImGui::GetIO();
     const ImVec2 size = io.DisplaySize;
-    // the loudness followed quickly up and slowly down (a beat swells, then settles); and a
-    // slower one for the overall mood
-    const float up = 1.0f - std::exp(-dt / 0.03f), down = 1.0f - std::exp(-dt / 0.20f);
-    m_glowLevel += (m_glowTarget - m_glowLevel) * (m_glowTarget > m_glowLevel ? up : down);
-    m_glowSlow += (m_glowTarget - m_glowSlow) * (1.0f - std::exp(-dt / 2.0f));
+    // Everything here moves on in steps of m_sphereEvery (24 a second): the loop also turns
+    // for mpv's news (the time, about 20 times a second), and a frame that changed every time
+    // was drawn every time. In between, the same frame: the render thread doesn't draw it.
+    // (on an even grid: a step moves by whole steps and the rest waits for the next, so the
+    // motion between two shown frames is always the same, whenever the loop happened to turn)
+    m_sphereAccum += dt;
+    const bool step = m_sphereAccum >= m_sphereEvery;
+    float stepDt = 0.0f;
+    if (step) {
+        stepDt = m_sphereEvery * std::floor(m_sphereAccum / m_sphereEvery);
+        m_sphereAccum = std::min(m_sphereAccum - stepDt, m_sphereEvery);
+        stepDt = std::min(stepDt, 0.5f);
+        // the loudness followed quickly up and slowly down (a beat swells, then settles); and a
+        // slower one for the overall mood
+        const float up = 1.0f - std::exp(-stepDt / 0.03f), down = 1.0f - std::exp(-stepDt / 0.20f);
+        m_glowLevel += (m_glowTarget - m_glowLevel) * (m_glowTarget > m_glowLevel ? up : down);
+        m_glowSlow += (m_glowTarget - m_glowSlow) * (1.0f - std::exp(-stepDt / 2.0f));
+    }
     const float l = st.paused ? 0.0f : m_glowLevel, slow = st.paused ? 0.0f : m_glowSlow;
 
     // a light page, a little greyer at the top
@@ -675,9 +688,9 @@ void Overlay::drawGlow(const PlayerState& st, float dt) {
 
     // The sphere: its folds flow while the music plays (faster when it is livelier) and rest
     // when it is paused; a beat makes it swell a little.
-    if (!st.paused) {
-        m_sphereFlow += dt * (0.6f + 0.9f * slow) * (1.0f + 0.5f * l);
-        m_sphereRot += dt * 0.07f;
+    if (!st.paused && step) {
+        m_sphereFlow += stepDt * (0.6f + 0.9f * slow) * (1.0f + 0.5f * l);
+        m_sphereRot += stepDt * 0.07f;
     }
     const float radius = std::min(size.x, size.y) * 0.36f;
     const ImVec2 center{size.x * 0.5f, size.y * 0.47f};

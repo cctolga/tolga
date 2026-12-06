@@ -382,7 +382,9 @@ std::vector<std::pair<std::string, std::string>> MpvPlayer::metadata() const {
 }
 
 // the glow's meter: measures only (all of astats' numbers: older ffmpegs refuse a choice of them)
-static const char* const kLevelMeter = "@tolgalevel:lavfi=[astats=metadata=1:reset=1]";
+// (only the one figure read, the overall RMS level: astats works out dozens per channel otherwise)
+static const char* const kLevelMeter =
+    "@tolgalevel:lavfi=[astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level]";
 
 void MpvPlayer::setLevelMeter(bool on) {
     if (!m_mpv || on == m_levelMeter) return;

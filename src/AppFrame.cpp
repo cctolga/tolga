@@ -543,7 +543,11 @@ OverlayActions App::drawFrame() {
     macSetTitlebarAlpha(window, overlay.controlsAlpha());
     macSetAppearance(window, overlay.lightTheme());
     const Uint64 tfBeforeImgui = SDL_GetTicksNS();
-    renderer.submit(overlay.finish(), fbw, fbh, !st.idle, chrome::wantsRoundCorners(window, fullscreen),
+    // (the music screen's sphere covers mpv's picture, the cover as a one-frame video: mpv isn't
+    // asked to draw it 30 times a second for nothing. TOLGA_SPHERE_MPV=1: it is, to compare.)
+    static const bool mpvUnderSphere = [] { const char* v = std::getenv("TOLGA_SPHERE_MPV"); return v && *v == '1'; }();
+    const bool drawVideo = !st.idle && (mpvUnderSphere || !overlay.glowTick());
+    renderer.submit(overlay.finish(), fbw, fbh, drawVideo, chrome::wantsRoundCorners(window, fullscreen),
                     winW > 0 ? float(fbw) / float(winW) : 1.0f);
     tfImgui = SDL_GetTicksNS() - tfBeforeImgui;
     {
