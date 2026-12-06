@@ -3,6 +3,8 @@
 
 #import <Cocoa/Cocoa.h>
 #import <OpenGL/OpenGL.h>
+#import <CoreVideo/CoreVideo.h>
+#import <objc/runtime.h>
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -126,7 +128,29 @@ bool macSurfaceSize(int* w, int* h) {
     return *w > 0 && *h > 0;
 }
 
-void macSetGLContext(void* sdlGlContext) { g_gl = (NSOpenGLContext*)sdlGlContext; }
+// SDL starts a display link for every OpenGL context it makes: it wakes at each refresh of the
+// screen (120 times a second on a ProMotion one) for the vsync wait in SDL_GL_SwapWindow. Tolga
+// never calls that on macOS (Metal shows the picture, or CGLFlushDrawable), so it only cost
+// time: a quarter of the app's busy time while a video played (measured with `sample`). SDL has
+// no call for it: stopped through its context's own field (another SDL without that field:
+// left as it is). TOLGA_MAC_DISPLAYLINK=1 leaves it running, to compare.
+static void stopSdlDisplayLink(NSOpenGLContext* ctx) {
+    const char* keep = getenv("TOLGA_MAC_DISPLAYLINK");
+    if (!ctx || (keep && *keep == '1')) return;
+    Ivar iv = class_getInstanceVariable([ctx class], "displayLink");
+    const char* type = iv ? ivar_getTypeEncoding(iv) : nullptr;
+    if (!type || type[0] != '^') return;  // (a pointer: CVDisplayLinkRef)
+    CVDisplayLinkRef link = *(CVDisplayLinkRef*)((char*)(void*)ctx + ivar_getOffset(iv));
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    if (link && CVDisplayLinkIsRunning(link)) CVDisplayLinkStop(link);
+#pragma clang diagnostic pop
+}
+
+void macSetGLContext(void* sdlGlContext) {
+    g_gl = (NSOpenGLContext*)sdlGlContext;
+    stopSdlDisplayLink(g_gl);
+}
 
 bool macGLMakeCurrent(int swapInterval) {
     if (!g_gl) return false;
