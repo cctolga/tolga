@@ -59,7 +59,7 @@ or <a href="https://github.com/cctolga/tolga/issues">report it on GitHub</a>.</p
   <li><a href="#load">When your computer works harder</a></li>
   <li><a href="#hdr">HDR, Dolby Vision and HDR10+</a></li>
   <li><a href="#network">What your network needs</a></li>
-  <li><a href="#notfound">The Apple TV isn't in the list</a></li>
+  <li><a href="#notfound">The TV isn't in the list</a></li>
   <li><a href="#stutter">The movie stops or stutters on the TV</a></li>
   <li><a href="#computer">Playback on the computer</a></li>
   <li><a href="#remote">The phone remote</a></li>
@@ -143,7 +143,7 @@ refuses HDR video, so Tolga Player turns the picture into regular colors (SDR) a
   <li>With a mesh Wi-Fi system, both devices are best on the same unit, or the Apple TV on a cable.</li>
 </ul>
 
-<h2 id="notfound">The Apple TV isn't in the list</h2>
+<h2 id="notfound">The TV isn't in the list</h2>
 <ul>
   <li><strong>Mac:</strong> allow <em>Local Network</em> access when macOS asks. If you said no, turn it on under System
       Settings &gt; Privacy &amp; Security &gt; Local Network.</li>
@@ -154,6 +154,10 @@ refuses HDR video, so Tolga Player turns the picture into regular colors (SDR) a
       Tolga Player from your home network.</li>
   <li><strong>Apple TV:</strong> in Settings &gt; AirPlay and HomeKit, AirPlay must be on. If <em>Allow Access</em> is
       <em>Only People Sharing This Home</em>, set it to <em>Everyone</em> or <em>Anyone on the Same Network</em>.</li>
+  <li><strong>Chromecast, Google TV or a TV with Google Cast:</strong> it has to be on and on the same network as the
+      computer. On a TV with Google Cast built in, check that it is switched on in the TV's settings (often called
+      <em>Chromecast built-in</em> or <em>Google Cast</em>); some TVs turn it off in standby to save power. Speaker
+      groups aren't listed, since they play sound only.</li>
   <li>Tolga Player is tested with tvOS 26 and 27. Every Apple TV HD and Apple TV 4K can update to tvOS 26 for free
       (Settings &gt; System &gt; Software Updates).</li>
   <li>Still nothing: restart the Apple TV (Settings &gt; System &gt; Restart) and check the points under
@@ -204,6 +208,8 @@ plays there.</p>
   <li>Dolby Vision profile 5 plays on the computer in the wrong colors (green): the part of mpv that Tolga Player
       draws with can't apply Dolby Vision yet. On the Apple TV, with a TV that shows HDR, it is right.</li>
   <li>The volume of the TV is set with its own remote, not from the computer.</li>
+  <li>Over Google Cast the sound arrives in stereo: Dolby, DTS and other surround sound is mixed down, since not every
+      Cast device can play it. Over AirPlay, 5.1 stays 5.1.</li>
   <li>Audio delay and the equalizer work on the computer only, not on the TV.</li>
   <li>Dolby and DTS passthrough to a receiver is available on Windows and Linux; macOS doesn't allow it the same way,
       so a Mac sends multichannel sound instead.</li>
@@ -221,7 +227,7 @@ Player tells you when a new one is out and installs it with one click. Ideas and
     <a href="./">Home</a><a href="terms.html">Terms</a><a href="help.html">Help</a><a href="privacy.html">Privacy</a><a href="refund.html">Refunds</a>
     <a href="mailto:cctolga@gmail.com">cctolga@gmail.com</a>
   </div>
-  <p>Apple, Apple TV, AirPlay, Mac and macOS are trademarks of Apple Inc. Tolga Player is not affiliated with or endorsed by Apple Inc. Linux is a registered trademark of Linus Torvalds. Windows is a trademark of Microsoft Corporation.</p>
+  <p>Apple, Apple TV, AirPlay, Mac and macOS are trademarks of Apple Inc. Tolga Player is not affiliated with or endorsed by Apple Inc. Google Cast, Chromecast, Google TV and Android TV are trademarks of Google LLC; Tolga Player is not affiliated with or endorsed by Google LLC. Linux is a registered trademark of Linus Torvalds. Windows is a trademark of Microsoft Corporation.</p>
 </footer>
 </div>
 </body>
