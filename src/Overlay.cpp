@@ -355,10 +355,15 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     return out;
 }
 
+// Only what really moves: the controls fading, a panel sliding, a notice fading out (its last
+// 0.3 s; the loop wakes at least every 100 ms, so it starts in time). A notice standing still or
+// an open dialog don't: they were redrawn 125 times a second for as long as they showed.
 bool Overlay::isAnimating() const {
     const bool panelMoving = (m_panelOpen ? m_panelAnim < 1.0f : m_panelAnim > 0.0f) ||
                              (m_playlistOpen ? m_playlistAnim < 1.0f : m_playlistAnim > 0.0f);
-    return m_alpha != m_targetAlpha || m_pinOpen || m_licenseOpen || m_aboutOpen || panelMoving || SDL_GetTicks() < m_toastUntil;
+    const uint64_t now = SDL_GetTicks();
+    const bool toastFading = now < m_toastUntil && (now + 400 >= m_toastUntil || now < m_toastShownAt + 150);  // (and shown at once)
+    return m_alpha != m_targetAlpha || panelMoving || toastFading;
 }
 
 void Overlay::togglePanel(PanelTab tab) {
@@ -370,6 +375,7 @@ void Overlay::togglePanel(PanelTab tab) {
 void Overlay::showToast(const std::string& text) {
     m_toast = text;
     ++m_toastSerial;
+    m_toastShownAt = SDL_GetTicks();
     // long messages (a reason with what to do) stay longer: about 15 characters a second
     m_toastUntil = SDL_GetTicks() + std::clamp<uint64_t>(uint64_t(text.size()) * 65, 5000, 14000);
 }

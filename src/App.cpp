@@ -712,6 +712,11 @@ int App::run(int argc, char** argv) {
         }
         // the control bar's playing bars, about 20 times a second while they show
         static Uint64 lastBarsRedraw = 0;
+        static Uint64 lastBlink = 0;  // (a dialog's text cursor: about twice a second)
+        if (overlay.wantsBlink() && SDL_GetTicks() - lastBlink >= 500) {
+            lastBlink = SDL_GetTicks();
+            redrawFrames = std::max(redrawFrames, 1);
+        }
         if ((barsMoving && SDL_GetTicks() - lastBarsRedraw >= 50) ||
             (glowing && SDL_GetTicks() - lastBarsRedraw >= Uint64(sphereFrameMs()))) {
             lastBarsRedraw = SDL_GetTicks();

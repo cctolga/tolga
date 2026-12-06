@@ -201,6 +201,8 @@ public:
     bool overPanel(float x, float y) const;  // a window point on a panel or dialog (see Overlay.cpp)
     bool wantsKeyboard() const;
     bool isAnimating() const;
+    // a text field's cursor blinking (the PIN, the license key): a frame now and then
+    bool wantsBlink() const { return m_pinOpen || m_licenseOpen; }
     // the "playing" bars in the control bar move: draw again every ~50 ms (not every screen frame)
     bool barsTick() const { return m_barsShown && m_alpha > 0.0f; }
     // Short message shown at the top of the window for a few seconds.
@@ -507,6 +509,7 @@ private:
     std::string m_toast;
     uint64_t m_toastSerial = 0;
     uint64_t    m_toastUntil = 0;
+    uint64_t    m_toastShownAt = 0;
     char        m_pinBuf[8] = {};
     bool        m_pinOpen = false;
     bool        m_pinChecking = false;
