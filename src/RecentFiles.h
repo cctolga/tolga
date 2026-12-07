@@ -3,6 +3,11 @@
 // (one path per line). On macOS they also go to the system's list, which the Dock
 // menu of the app shows.
 
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -10,12 +15,15 @@ class RecentFiles {
 public:
     static constexpr size_t kMax = 8;
 
-    explicit RecentFiles(std::string configDir);
+    // `wake`: called (from another thread) when a file was found to be there or gone
+    explicit RecentFiles(std::string configDir, std::function<void()> wake = nullptr);
 
     void add(const std::string& path);  // local files only; moves an existing entry to the top
     void clear();
     // Entries whose file still exists (moved or deleted files are left out, not forgotten:
-    // they come back if the drive is connected again).
+    // they come back if the drive is connected again). Whether a file is there is checked on
+    // threads of their own: on a network share that can't be reached Windows waited 31 s for
+    // one answer, with the window frozen at start-up. A file not checked yet isn't listed.
     const std::vector<std::string>& existing();
 
 private:
@@ -25,5 +33,12 @@ private:
     std::string m_file;
     std::vector<std::string> m_paths;
     std::vector<std::string> m_existing;
-    unsigned long long m_checkedAt = 0;  // when m_existing was last refreshed (ms)
+    unsigned long long m_checkedAt = 0;  // when the files were last checked (ms)
+    std::function<void()> m_wake;
+    struct Checks {  // shared with the checking threads (which may outlive this object)
+        std::mutex mutex;
+        std::map<std::string, bool> there;  // path -> found there at the last check
+        std::set<std::string> pending;      // being checked now
+    };
+    std::shared_ptr<Checks> m_checks = std::make_shared<Checks>();
 };

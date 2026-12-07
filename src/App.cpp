@@ -89,7 +89,7 @@ App::App(std::string cfg)
       online(configDir, pushWake),
       updater(configDir, pushWake),
       dlna(pushWake),
-      recent(configDir),
+      recent(configDir, pushWake),
       positions(configDir),
       videoSettings(configDir),
       durations(pushWake),

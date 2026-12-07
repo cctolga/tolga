@@ -7,8 +7,9 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
-RecentFiles::RecentFiles(std::string configDir) {
+RecentFiles::RecentFiles(std::string configDir, std::function<void()> wake) : m_wake(std::move(wake)) {
     if (!configDir.empty()) m_file = configDir + "recent.txt";
     load();
 }
@@ -41,6 +42,10 @@ void RecentFiles::add(const std::string& path) {
     m_paths.erase(std::remove(m_paths.begin(), m_paths.end(), path), m_paths.end());
     m_paths.insert(m_paths.begin(), path);
     if (m_paths.size() > kMax) m_paths.resize(kMax);
+    {   // just opened: it is there
+        std::lock_guard<std::mutex> lock(m_checks->mutex);
+        m_checks->there[path] = true;
+    }
     m_checkedAt = 0;
     save();
     macNoteRecentFile(path);
@@ -58,10 +63,32 @@ const std::vector<std::string>& RecentFiles::existing() {
     const unsigned long long now = SDL_GetTicks();
     if (m_checkedAt == 0 || now - m_checkedAt > 3000) {
         m_checkedAt = now ? now : 1;
-        m_existing.clear();
+        std::lock_guard<std::mutex> lock(m_checks->mutex);
         for (const std::string& p : m_paths) {
-            std::error_code ec;
-            if (std::filesystem::is_regular_file(utf8Path(p), ec)) m_existing.push_back(p);
+            if (!m_checks->pending.insert(p).second) continue;  // (still waiting for its answer)
+            // one thread per file, detached: a file on a share that doesn't answer holds up
+            // neither the window nor the other files, nor quitting
+            std::thread([checks = m_checks, wake = m_wake, p] {
+                std::error_code ec;
+                const bool there = std::filesystem::is_regular_file(utf8Path(p), ec);
+                bool changed;
+                {
+                    std::lock_guard<std::mutex> lock(checks->mutex);
+                    auto it = checks->there.find(p);
+                    changed = it == checks->there.end() || it->second != there;
+                    checks->there[p] = there;
+                    checks->pending.erase(p);
+                }
+                if (changed && wake) wake();
+            }).detach();
+        }
+    }
+    m_existing.clear();
+    {
+        std::lock_guard<std::mutex> lock(m_checks->mutex);
+        for (const std::string& p : m_paths) {
+            auto it = m_checks->there.find(p);
+            if (it != m_checks->there.end() && it->second) m_existing.push_back(p);
         }
     }
     return m_existing;
