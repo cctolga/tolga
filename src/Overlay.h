@@ -104,6 +104,7 @@ struct OverlayActions {
     bool        onlineSearch = false;
     std::string onlineQuery, onlineLanguages;
     int         onlineDownload = -1;   // index into the results
+    int         onlineSave = -1;       // index into the results: save that downloaded one as a file
     bool        onlineSaveSettings = false;
     std::string onlineApiKey, onlineUser, onlinePassword;
 
@@ -504,6 +505,7 @@ private:
     std::string m_defaultNote;
     std::function<void(int, int, const std::vector<uint8_t>&)> m_thumbSink;
     int         m_thumbIndex = -1;    // which preview was sent to the texture
+    uint64_t    m_thumbGen = 0;       // ... of which file's previews (Thumbnailer::frameAt)
     std::vector<uint8_t> m_thumbPixels;
 
     std::string m_toast;

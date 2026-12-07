@@ -60,7 +60,7 @@ void Thumbnailer::start(const std::string& path, double duration, int displayW, 
     m_thread = std::thread([this, path, duration, gen] { run(path, duration, gen); });
 }
 
-int Thumbnailer::frameAt(double seconds, std::vector<uint8_t>& rgba, int& width, int& height) const {
+int Thumbnailer::frameAt(double seconds, std::vector<uint8_t>& rgba, int& width, int& height, uint64_t* gen) const {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_frames.empty() || m_interval <= 0) return -1;
     const int n = int(m_frames.size());
@@ -73,6 +73,7 @@ int Thumbnailer::frameAt(double seconds, std::vector<uint8_t>& rgba, int& width,
             rgba = m_frames[size_t(i)];
             width = m_width;
             height = m_height;
+            if (gen) *gen = m_gen;
             return i;
         }
     }

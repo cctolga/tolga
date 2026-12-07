@@ -114,6 +114,9 @@ bool musicCoverPending(const PlayerState& st);
 void addEmbeddedLyrics(MpvPlayer& player, const PlayerState& st);
 std::vector<CastTrack> castTracksOf(const PlayerState& st);
 void showSubtitleDialog(SDL_Window* window);
+// "Save As" for a subtitle downloaded from OpenSubtitles: `file` is the copy kept in the config
+// folder, `suggested` the path offered (beside the video, "" for none). Done with a toast.
+void showSaveSubtitleDialog(SDL_Window* window, const std::string& file, const std::string& suggested);
 void showOpenDialog(SDL_Window* window, bool add = false, const char* folder = nullptr);
 float uiScale(SDL_Window* window);
 void fitWindowToVideo(SDL_Window* window, int vw, int vh);

@@ -179,6 +179,7 @@ bool App::handleEvent(const SDL_Event& e) {
             if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(window);
             SDL_RaiseWindow(window);
         }
+        else if (e.user.code == 4) overlay.showToast(path);  // (a note, e.g. a subtitle saved)
         else if (e.user.code == 1) player.addSubtitle(path);
         else if (e.user.code == 2) player.append(path);
         else                       { player.load(path); holdWhileCasting(); folderNext = true; }
@@ -334,14 +335,16 @@ bool App::handleEvent(const SDL_Event& e) {
             case keys::VolumeDown:      player.setVolume(std::max(0.0, player.state().volume - 5)); break;
             case keys::Mute:            player.toggleMute(); break;
             case keys::FullScreen:      toggleFullscreen(); break;
-            case keys::SubtitlesToggle: player.toggleSubVisibility(); break;
-            case keys::SubtitleCycle:   player.cycleSubtitle(); break;
+            case keys::SubtitlesToggle: if (!isSoundFile(player.state())) player.toggleSubVisibility(); break;
+            case keys::SubtitleCycle:   if (!isSoundFile(player.state())) player.cycleSubtitle(); break;
             case keys::OpenFile:        showOpenDialog(window); break;
             case keys::OpenUrl:         openUrlDialog(); break;
             case keys::Network:         overlay.openNetworkDialog(); dlna.discover(); break;
             case keys::Quit:            running = false; break;
             case keys::Screenshot:      takeScreenshot(); break;
-            case keys::SubtitlesPanel:  overlay.togglePanel(Overlay::PanelTab::Subtitles); break;
+            case keys::SubtitlesPanel:  // (a song has none: the key does nothing)
+                if (!isSoundFile(player.state())) overlay.togglePanel(Overlay::PanelTab::Subtitles);
+                break;
             case keys::AudioPanel:      overlay.togglePanel(Overlay::PanelTab::Audio); break;
             case keys::PictureInPicture: togglePip(); break;
             case keys::Playlist:        overlay.togglePlaylist(); break;
@@ -477,6 +480,9 @@ OverlayActions App::drawFrame() {
     if (st.path != thumbsFor) {
         thumbsFor = st.path;
         openedAt = SDL_GetTicks();
+        // the last file's previews go at once: a song (no previews), or a video whose own
+        // aren't started yet, showed the previous film's pictures on the seek bar
+        thumbnails.clear();
     }
     const bool network = st.path.find("://") != std::string::npos || st.path.rfind("\\\\", 0) == 0 ||
                          st.path.rfind("//", 0) == 0 || st.path.find("/gvfs/") != std::string::npos;
@@ -739,6 +745,22 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
     }
     if (act.onlineDownload >= 0 && act.onlineDownload < int(onlineStatus.results.size()))
         online.download(onlineStatus.results[size_t(act.onlineDownload)]);
+    // save a downloaded one as a file: offered beside the video as "<video>.<language>.srt"
+    if (act.onlineSave >= 0 && act.onlineSave < int(onlineStatus.results.size())) {
+        const OnlineSubtitle& r = onlineStatus.results[size_t(act.onlineSave)];
+        const std::string kept = r.localPath.empty() ? online.localFile(r.fileId) : r.localPath;
+        if (!kept.empty()) {
+            std::string suggested;
+            if (st.path.find("://") == std::string::npos && !st.path.empty()) {
+                std::filesystem::path v = utf8Path(st.path);
+                std::string name = utf8String(v.stem());
+                if (!r.language.empty()) name += "." + r.language;
+                name += utf8String(utf8Path(kept).extension());
+                suggested = utf8String(v.parent_path() / utf8Path(name));
+            }
+            showSaveSubtitleDialog(window, kept, suggested);
+        }
+    }
 
     // Lift subtitles above the control bar while it is shown, like IINA does.
     int wantPos = 100;

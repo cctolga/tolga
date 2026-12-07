@@ -7,6 +7,7 @@
 #include "tolga/AirPlayApi.h"
 #include "MpvPlayer.h"
 #include "OpenSubtitles.h"
+#include "MediaUtils.h"
 #include "Thumbnailer.h"
 #include "RenderThread.h"
 #include "RemoteServer.h"  // newRemoteToken
@@ -222,11 +223,13 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
         ImDrawList* fg = ImGui::GetForegroundDrawList();
         float bubbleY = rowY - 24.0f;
         int tw = 0, th = 0;
-        const int idx = m_thumbs ? m_thumbs->frameAt(hoverTime, m_thumbPixels, tw, th) : -1;
+        uint64_t gen = 0;
+        const int idx = m_thumbs ? m_thumbs->frameAt(hoverTime, m_thumbPixels, tw, th, &gen) : -1;
         if (idx >= 0 && tw > 0 && th > 0) {
-            if (idx != m_thumbIndex) {  // the render thread puts it in its texture
+            if (idx != m_thumbIndex || gen != m_thumbGen) {  // the render thread puts it in its texture
                 if (m_thumbSink) m_thumbSink(tw, th, m_thumbPixels);
                 m_thumbIndex = idx;
+                m_thumbGen = gen;
             }
             const float iw = 200.0f, ih = iw * th / tw;
             const float cx = std::clamp(barX + barW * hoverFrac, p0.x + iw * 0.5f + 6, p1.x - iw * 0.5f - 6);
@@ -391,6 +394,14 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
     }
 #endif
 
+    // A song has no subtitles: their tab is dimmed and can't be picked (open on it: Audio instead)
+    const bool sound = !st.idle && isSoundFile(st);
+    if (sound && m_panelTab == PanelTab::Subtitles) {
+        m_panelTab = PanelTab::Audio;
+        m_accountOpen = false;
+        m_resultsOpen = false;
+    }
+
     struct Tab { PanelTab tab; const char* label; };
     const Tab tabs[] = {{PanelTab::Video, T("Video")}, {PanelTab::Audio, T("Audio")}, {PanelTab::Subtitles, T("Subtitles")},
                          {PanelTab::General, T("General")}};
@@ -414,21 +425,23 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
     tx += 4;
     for (const Tab& t : tabs) {
         const bool sel = t.tab == m_panelTab;
+        const bool off = sound && t.tab == PanelTab::Subtitles;
         const float tw = sel && withLabel ? tabW + selLabelW : tabW;
         ImGui::SetCursorScreenPos({tx, top.y + 4});
         ImGui::PushID(t.label);
-        if (ImGui::InvisibleButton("##tab", {tw, 28})) m_panelTab = t.tab;
+        if (ImGui::InvisibleButton("##tab", {tw, 28}) && !off) m_panelTab = t.tab;
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
-        if (sel || hov) dl->AddRectFilled({tx, top.y + 4}, {tx + tw, top.y + 32}, TC(255, 255, 255, sel ? 34 : 16), 14.0f);
+        if (sel || (hov && !off)) dl->AddRectFilled({tx, top.y + 4}, {tx + tw, top.y + 32}, TC(255, 255, 255, sel ? 34 : 16), 14.0f);
         const ImVec2 ic{tx + tabW * 0.5f, top.y + 18};
-        const ImU32 c = TC(255, 255, 255, 235);
+        const ImU32 c = TC(255, 255, 255, off ? 70 : 235);
         if (t.tab == PanelTab::Video)      iconPicture(dl, ic, c);
         else if (t.tab == PanelTab::Audio) iconWaveform(dl, ic, c);
         else if (t.tab == PanelTab::General) iconGear(dl, ic, 15.0f, c, false);
         else                               iconBubble(dl, ic, c);
         if (sel && withLabel) dl->AddText({tx + 38, top.y + 18 - ImGui::GetTextLineHeight() * 0.5f}, c, t.label);
-        if (!(sel && withLabel) && hov) ImGui::SetTooltip("%s", t.label);
+        if (off && hov) ImGui::SetTooltip("%s", T("Music has no subtitles"));
+        else if (!(sel && withLabel) && hov) ImGui::SetTooltip("%s", t.label);
         tx += tw;
     }
     ImGui::SetCursorScreenPos({top.x, top.y + 58});

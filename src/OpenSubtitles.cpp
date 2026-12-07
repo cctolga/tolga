@@ -615,6 +615,7 @@ void OpenSubtitles::search(const std::string& videoPath, const std::string& quer
             auto it = std::find(langs.begin(), langs.end(), code);
             return it == langs.end() ? 99 : int(it - langs.begin());
         };
+        for (OnlineSubtitle& r : results) r.localPath = localFile(r.fileId);
         std::stable_sort(results.begin(), results.end(), [&](const OnlineSubtitle& a, const OnlineSubtitle& b) {
             if (a.hashMatch != b.hashMatch) return a.hashMatch;
             if (langRank(a.language) != langRank(b.language)) return langRank(a.language) < langRank(b.language);
@@ -636,7 +637,29 @@ void OpenSubtitles::search(const std::string& videoPath, const std::string& quer
 
 // ================================================================== download
 
+std::string OpenSubtitles::localFile(int64_t fileId) const {
+    if (fileId <= 0) return {};
+    std::error_code ec;
+    const fs::path dir = utf8Path(m_configDir) / "Subtitles" / std::to_string(fileId);
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && it->file_size(ec) > 0) return utf8String(it->path());
+    return {};
+}
+
 void OpenSubtitles::download(const OnlineSubtitle& sub) {
+    // downloaded before: added from the copy kept here, without asking OpenSubtitles again
+    if (const std::string kept = localFile(sub.fileId); !kept.empty()) {
+        setStatus([&](OpenSubtitlesStatus& s) {
+            s.busy = false;
+            s.downloadingId = 0;
+            s.error = false;
+            s.limitReached = false;
+            s.message = TF("Added {}", {utf8String(utf8Path(kept).filename())});
+            s.downloadedPath = kept;
+            s.downloadedLanguage = sub.language;
+        });
+        return;
+    }
     setStatus([&](OpenSubtitlesStatus& s) {
         s.busy = true;
         s.error = false;
@@ -655,6 +678,8 @@ void OpenSubtitles::download(const OnlineSubtitle& sub) {
                 if (ok) {
                     s.downloadedPath = path;
                     s.downloadedLanguage = sub.language;
+                    for (OnlineSubtitle& r : s.results)
+                        if (r.fileId == sub.fileId) r.localPath = path;  // marked "Downloaded" in the list
                 }
             });
         };

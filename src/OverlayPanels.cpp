@@ -734,6 +734,12 @@ void Overlay::drawResultsDialog(const OnlineView& online, OverlayActions& out) {
                 ld->AddText(ImGui::GetFont(), 13.0f, {x + 5, y1}, TC(255, 255, 255, 255), T("Exact match"));
                 x += ts.x + 18;
             }
+            if (!r.localPath.empty()) {  // downloaded before: added again without a download
+                const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(13.0f, FLT_MAX, 0, T("Downloaded"));
+                ld->AddRectFilled({x, y1 - 1}, {x + ts.x + 10, y1 + 16}, TC(34, 150, 142, 220), 4.0f);
+                ld->AddText(ImGui::GetFont(), 13.0f, {x + 5, y1}, TC(255, 255, 255, 255), T("Downloaded"));
+                x += ts.x + 18;
+            }
             if (r.hearingImpaired) small("HI");
             const std::string date = st->downloadingId == r.fileId ? T("Downloading...") : prettyDate(r.uploadDate);
             const float dw = ImGui::GetFont()->CalcTextSizeA(14.0f, FLT_MAX, 0, date.c_str()).x;
@@ -750,17 +756,26 @@ void Overlay::drawResultsDialog(const OnlineView& online, OverlayActions& out) {
     }
     ImGui::EndChild();
 
-    // ---- footer: Account... on the left, CANCEL / DOWNLOAD on the right
+    // ---- footer: Account... on the left, SAVE... / CANCEL / DOWNLOAD on the right
+    // (one downloaded before: ADD, as it comes from the copy kept here, and SAVE... to keep it
+    // as a file of your own)
     const ImVec2 f{p.x, ImGui::GetCursorScreenPos().y + 14};
     float tw = 0;
-    const bool canDownload = m_selectedResult >= 0 && hasResults && !downloading && !searching;
-    if (textButton(downloading ? T("DOWNLOADING...") : T("DOWNLOAD"), {f.x + inner, f.y}, TC(110, 165, 255, 255),
-                   canDownload, &tw))
+    const bool picked = m_selectedResult >= 0 && hasResults && size_t(m_selectedResult) < st->results.size();
+    const bool kept = picked && !st->results[size_t(m_selectedResult)].localPath.empty();
+    const bool canDownload = picked && !downloading && !searching;
+    if (textButton(downloading ? T("DOWNLOADING...") : kept ? T("ADD") : T("DOWNLOAD"), {f.x + inner, f.y},
+                   TC(110, 165, 255, 255), canDownload, &tw))
         out.onlineDownload = m_selectedResult;
     float cw = 0;
     if (textButton(T("CANCEL"), {f.x + inner - tw - 28, f.y}, TC(255, 255, 255, 190), true, &cw) ||
         ImGui::IsKeyPressed(ImGuiKey_Escape))
         m_resultsOpen = false;
+    if (kept) {
+        float sw = 0;
+        if (textButton(T("SAVE..."), {f.x + inner - tw - 28 - cw - 28, f.y}, TC(255, 255, 255, 190), !downloading, &sw))
+            out.onlineSave = m_selectedResult;
+    }
     // After the daily limit without an account, the way out stands out: logging in gives more
     const bool loginForMore = st && st->limitReached && online.settings && online.settings->username.empty();
     const char* acct = loginForMore ? T("Log in for more...") : T("Account...");

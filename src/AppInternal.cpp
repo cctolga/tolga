@@ -236,6 +236,35 @@ void showSubtitleDialog(SDL_Window* window) {
     SDL_ShowOpenFileDialog(onFileDialog, reinterpret_cast<void*>(intptr_t(1)), window, filters, 2, nullptr, false);
 }
 
+namespace {
+void onSaveSubtitle(void* user, const char* const* files, int) {
+    std::unique_ptr<std::string> from(static_cast<std::string*>(user));
+    if (!files || !files[0]) return;  // cancelled or error
+    namespace fs = std::filesystem;
+    fs::path to = utf8Path(files[0]);
+    if (!to.has_extension()) to += utf8Path(*from).extension();
+    std::error_code ec;
+    fs::copy_file(utf8Path(*from), to, fs::copy_options::overwrite_existing, ec);
+    const std::string note = ec ? TF("Couldn't save the subtitle: {}", {ec.message()})
+                                : TF("Saved {}", {utf8String(to.filename())});
+    SDL_Event e{};
+    e.type = g_openEvent;
+    e.user.code = 4;  // a note to show
+    e.user.data1 = SDL_strdup(note.c_str());
+    SDL_PushEvent(&e);
+    macWakeMain();
+}
+}  // namespace
+
+void showSaveSubtitleDialog(SDL_Window* window, const std::string& file, const std::string& suggested) {
+    static const SDL_DialogFileFilter filters[] = {
+        {T("Subtitles"), "srt;ass;ssa;vtt;sub"},
+        {T("All files"), "*"},
+    };
+    SDL_ShowSaveFileDialog(onSaveSubtitle, new std::string(file), window, filters, 2,
+                           suggested.empty() ? nullptr : suggested.c_str());
+}
+
 void showOpenDialog(SDL_Window* window, bool add, const char* folder) {
     static const SDL_DialogFileFilter filters[] = {
         {T("Videos, music and playlists"),

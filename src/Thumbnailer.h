@@ -28,8 +28,10 @@ public:
     void pause(bool on) { m_paused = on; }
 
     // Copies the preview nearest to `seconds` into `rgba` (width x height, 4 bytes per
-    // pixel). Returns its index, or -1 if none is ready yet.
-    int frameAt(double seconds, std::vector<uint8_t>& rgba, int& width, int& height) const;
+    // pixel). Returns its index, or -1 if none is ready yet. `gen` (optional) gets which file's
+    // previews these are: it changes with every new file, so index 5 of the next film isn't
+    // taken for index 5 of the last one.
+    int frameAt(double seconds, std::vector<uint8_t>& rgba, int& width, int& height, uint64_t* gen = nullptr) const;
     int width() const { return m_width; }
     int height() const { return m_height; }
 

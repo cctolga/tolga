@@ -38,6 +38,7 @@ struct OnlineSubtitle {
     double      fps = 0;
     int         year = 0;          // of the movie / episode
     std::string uploadDate;        // "2016-07-09"
+    std::string localPath;         // downloaded before: the copy kept on this computer ("" if not)
 };
 
 struct OpenSubtitlesStatus {
@@ -67,6 +68,9 @@ public:
     OpenSubtitlesStatus status() const;
     // Returns the path of a subtitle that finished downloading since the last call ("" if none).
     std::string takeDownloaded(std::string* language = nullptr);
+    // The copy of an OpenSubtitles file downloaded before ("" if it never was). Adding it again
+    // needs no download (and doesn't use up one of the day's downloads).
+    std::string localFile(int64_t fileId) const;
 
     // The movie's / show's poster (as OpenSubtitles has it): found by the file's hash, else by
     // its name; `done` gets the image file's bytes (JPEG / PNG), or nothing, on the worker thread.
