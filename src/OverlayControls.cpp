@@ -679,6 +679,27 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                     names.push_back(d.first);
                     labels.push_back(d.second);
                 }
+#ifdef __linux__
+            // PipeWire offers one profile of a sound card at a time: with the laptop's speakers on,
+            // its HDMI output isn't listed at all (the system's settings switch the profile). ALSA
+            // still has it, named after the screen on it ("HDA Intel MID, DELL S2725DSM"), so the
+            // HDMI outputs a screen is plugged into are offered from there (alsa/hdmi:CARD=..,DEV=n;
+            // an empty one is called just "HDMI 1"). Opened directly, past PipeWire: what a receiver needs for
+            // Dolby / DTS too.
+            if (kind != "alsa")
+                for (const auto& d : st.audioDevices) {
+                    if (d.first.rfind("alsa/hdmi:", 0) != 0) continue;
+                    // ("HDA Intel MID, DELL S2725DSM/HDMI Audio Output": mpv joins ALSA's two lines with "/")
+                    std::string first = d.second.substr(0, d.second.find_first_of("\n/"));
+                    const auto comma = first.find(", ");
+                    std::string screen = comma == std::string::npos ? first : first.substr(comma + 2);
+                    const bool empty = screen.size() >= 6 && screen.compare(0, 5, "HDMI ") == 0 &&
+                                       std::isdigit(static_cast<unsigned char>(screen[5]));
+                    if (empty || screen.empty()) continue;
+                    names.push_back(d.first);
+                    labels.push_back("HDMI - " + screen);
+                }
+#endif
             int selected = 0;
             for (size_t i = 0; i < names.size(); ++i)
                 if (names[i] == m_audioDevice) selected = int(i);

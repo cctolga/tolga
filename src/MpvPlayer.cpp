@@ -882,6 +882,15 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
                     }
                     if (!name.empty()) m_state.audioDevices.emplace_back(name, desc.empty() ? name : desc);
                 }
+                // (TOLGA_AUDIO_DEBUG=1: the list as mpv gives it, each time it changes)
+                if (const char* dbg = std::getenv("TOLGA_AUDIO_DEBUG"); dbg && *dbg == '1') {
+                    std::fprintf(stderr, "[audio] devices:\n");
+                    for (const auto& d : m_state.audioDevices) {
+                        std::string desc = d.second;
+                        for (char& c : desc) if (c == '\n') c = '|';
+                        std::fprintf(stderr, "  %s  =  %s\n", d.first.c_str(), desc.c_str());
+                    }
+                }
                 break;
             }
             case kSecondaryVisible: m_state.secondarySubVisible = !has || *static_cast<int*>(prop->data); break;
