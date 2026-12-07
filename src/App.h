@@ -52,6 +52,9 @@ struct App {
 
     // helpers lifted out of run() (former in-loop lambdas)
     void followAudioDevice(const PlayerState& st, bool force);
+    // mpv drops the audio track when the sound device fails (a Mac's lid closed with the TV on
+    // HDMI: the device goes away while asleep); the track the user had is selected again.
+    void keepAudioTrack(const PlayerState& st);
     void applySubStyle();
     void startCast(const std::string& deviceId, double startAt = -1.0);
     void updateTextVersions(const PlayerState& st);
@@ -82,6 +85,11 @@ struct App {
     std::unique_ptr<AirPlay> airplay;
     bool hasAirPlay = false;
     std::string audioApplied;
+    int64_t audioKept = 0;        // the audio track playing (-1: the user picked none, 0: not known)
+    std::string audioKeptFor;     // ... in this file
+    Uint64 audioRetryAt = 0;      // when to select it again (0: nothing dropped)
+    int audioRetries = 0;
+    Uint64 audioListedSince = 0;  // since when the picked sound device is listed (0: it isn't)
     SDL_Window* window = nullptr;
     SDL_GLContext gl = nullptr;
     OpenSubtitles online;

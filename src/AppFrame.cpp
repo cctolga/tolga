@@ -384,6 +384,7 @@ OverlayActions App::drawFrame() {
     // (the video is drawn by the render thread, with the controls built here on top)
     const PlayerState& st = player.state();
     followAudioDevice(st, false);
+    keepAudioTrack(st);
     // Dolby Vision profile 5 has no HDR10 picture underneath: shown here without its Dolby
     // Vision step (libmpv's render API draws with mpv's older renderer, which can't apply
     // it), it comes out green. Said once per file; on the Apple TV it is right.
@@ -690,7 +691,11 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
                 }
             }
     }
-    if (act.selectAudio)       player.selectAudio(act.audioId);
+    if (act.selectAudio) {
+        player.selectAudio(act.audioId);
+        audioKept = act.audioId < 0 ? -1 : act.audioId;  // (none on purpose: left alone)
+        audioRetryAt = 0;
+    }
     if (act.selectSecondarySub)  player.selectSecondarySubtitle(act.secondarySubId);
     if (act.setSubVisible)       player.setSubVisibility(act.subVisible);
     if (act.setSecondaryVisible) player.setSecondarySubVisibility(act.secondaryVisible);

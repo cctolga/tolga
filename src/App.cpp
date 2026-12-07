@@ -101,16 +101,73 @@ void App::followAudioDevice(const PlayerState& st, bool force) {
         if (force) player.setAudioDevice(audioApplied = overlay.audioDevice());
         return;
     }
-    const std::string& want = overlay.audioDevice();
-    bool there = want == "auto" || want.empty();
-    for (const auto& d : st.audioDevices) there |= d.first == want;
-    const std::string use = there ? want : std::string("auto");
+    const std::string want = overlay.audioDevice().empty() ? std::string("auto") : overlay.audioDevice();
+    bool listed = false;
+    for (const auto& d : st.audioDevices) listed |= d.first == want;
+    // The picked device coming back (an HDMI TV after the Mac's lid was opened) is listed a
+    // moment before it works, and goes away once more meanwhile: opened at once, it failed and
+    // the sound dropped again. So until it has stayed listed for 3 seconds the system's is used
+    // (unless it is the one in use, or was just picked in the settings).
+    const Uint64 now = SDL_GetTicks();
+    if (!listed) audioListedSince = 0;
+    else if (!audioListedSince) audioListedSince = now;
+    std::string use = "auto";
+    if (want != "auto" && listed &&
+        (audioApplied == want || audioApplied.empty() || now - audioListedSince >= 3000))
+        use = want;
     if (use == audioApplied && !force) return;
-    if (use != audioApplied)
-        trace("sound device: %s", there ? "the picked one is back" : "the picked one went away, the system's");
+    if (use != audioApplied && !audioApplied.empty())
+        std::fprintf(stderr, "[audio] sound device: %s\n",
+                     use == want ? ("the picked one, " + use).c_str()
+                                 : (listed ? "the system's until the picked one settles" : "the system's, the picked one went away"));
     audioApplied = use;
     player.setAudioDevice(use);
     player.reloadAudio();
+}
+
+void App::keepAudioTrack(const PlayerState& st) {
+    if (st.idle || st.tracks.empty()) return;
+    if (st.path != audioKeptFor) {
+        audioKeptFor = st.path;
+        audioKept = 0;
+        audioRetryAt = 0;
+        audioRetries = 0;
+    }
+    int64_t selected = 0;
+    bool any = false;
+    for (const Track& t : st.tracks)
+        if (t.type == "audio") {
+            any = true;
+            if (t.selected) selected = t.id;
+        }
+    if (!any) return;
+    if (selected > 0) {
+        if (audioRetryAt)
+            std::fprintf(stderr, "[audio] track %lld plays again (device %s, after %d tries)\n",
+                         (long long)selected, st.audioDevice.c_str(), audioRetries);
+        audioKept = selected;
+        audioRetryAt = 0;
+        audioRetries = 0;
+        return;
+    }
+    if (audioKept <= 0) return;  // none picked by the user, or none playing yet
+    const Uint64 now = SDL_GetTicks();
+    if (!audioRetryAt) {
+        std::string devices;
+        for (const auto& d : st.audioDevices) devices += (devices.empty() ? "" : ", ") + d.first;
+        std::fprintf(stderr, "[audio] track %lld was dropped (device %s, sound out: %s; devices: %s)\n",
+                     (long long)audioKept, st.audioDevice.c_str(), st.soundOut ? "yes" : "no", devices.c_str());
+        audioRetryAt = now + 500;  // (give the device list a moment to settle)
+        return;
+    }
+    if (now < audioRetryAt) return;
+    ++audioRetries;
+    // the picked device, or the system's while that one is away; then the track again
+    if (audioRetries == 1 || audioRetries % 10 == 0)
+        std::fprintf(stderr, "[audio] selecting track %lld again (try %d)\n", (long long)audioKept, audioRetries);
+    followAudioDevice(st, true);
+    player.selectAudio(audioKept);
+    audioRetryAt = now + (audioRetries < 5 ? 1000 : 3000);
 }
 
 void App::applySubStyle() {
