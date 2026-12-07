@@ -82,6 +82,7 @@
   "Reset to Defaults": "Przywróć domyślne",
   "\"{}\" no longer has a key.": "„{}” nie ma już klawisza.",
   "Output": "Wyjście",
+  "Speakers": "Głośniki",
   "System Default": "Domyślne systemowe",
   "Passthrough (Dolby, DTS)": "Passthrough (Dolby, DTS)",
   "Dolby Digital, DTS and TrueHD go untouched to a receiver or soundbar (HDMI, optical), which decodes them. Only for a device that can: otherwise there is no sound. The volume is then set on the receiver.": "Dolby Digital, DTS i TrueHD trafiają bez zmian do amplitunera lub soundbara (HDMI, optyczne), który je dekoduje. Tylko dla urządzenia, które to potrafi: inaczej nie będzie dźwięku. Głośność ustawia się wtedy na amplitunerze.",

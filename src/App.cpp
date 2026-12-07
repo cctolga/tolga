@@ -104,6 +104,16 @@ void App::followAudioDevice(const PlayerState& st, bool force) {
     const std::string want = overlay.audioDevice().empty() ? std::string("auto") : overlay.audioDevice();
     bool listed = false;
     for (const auto& d : st.audioDevices) listed |= d.first == want;
+#ifdef __linux__
+    // An ALSA output offered beside PipeWire (Linux: see the Output list in OverlayControls) is
+    // PipeWire's again once the system's settings switch the card to it: PipeWire holds it then
+    // and opening it directly fails, so the system's (which is that output now) is used.
+    for (const auto& d : st.audioDevices) {
+        const bool pw = d.first.rfind("pipewire/", 0) == 0 || d.first.rfind("pulse/", 0) == 0;
+        if (pw && want.rfind("alsa/hdmi:", 0) == 0 && d.first.find(".hdmi-") != std::string::npos) listed = false;
+        if (pw && want.rfind("alsa/sysdefault:", 0) == 0 && d.first.find(".analog-") != std::string::npos) listed = false;
+    }
+#endif
     // The picked device coming back (an HDMI TV after the Mac's lid was opened) is listed a
     // moment before it works, and goes away once more meanwhile: opened at once, it failed and
     // the sound dropped again. So until it has stayed listed for 3 seconds the system's is used

@@ -681,24 +681,38 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                 }
 #ifdef __linux__
             // PipeWire offers one profile of a sound card at a time: with the laptop's speakers on,
-            // its HDMI output isn't listed at all (the system's settings switch the profile). ALSA
-            // still has it, named after the screen on it ("HDA Intel MID, DELL S2725DSM"), so the
-            // HDMI outputs a screen is plugged into are offered from there (alsa/hdmi:CARD=..,DEV=n;
-            // an empty one is called just "HDMI 1"). Opened directly, past PipeWire: what a receiver needs for
-            // Dolby / DTS too.
-            if (kind != "alsa")
-                for (const auto& d : st.audioDevices) {
-                    if (d.first.rfind("alsa/hdmi:", 0) != 0) continue;
-                    // ("HDA Intel MID, DELL S2725DSM/HDMI Audio Output": mpv joins ALSA's two lines with "/")
-                    std::string first = d.second.substr(0, d.second.find_first_of("\n/"));
-                    const auto comma = first.find(", ");
-                    std::string screen = comma == std::string::npos ? first : first.substr(comma + 2);
-                    const bool empty = screen.size() >= 6 && screen.compare(0, 5, "HDMI ") == 0 &&
-                                       std::isdigit(static_cast<unsigned char>(screen[5]));
-                    if (empty || screen.empty()) continue;
-                    names.push_back(d.first);
-                    labels.push_back("HDMI - " + screen);
+            // its HDMI output isn't listed at all, and with HDMI on, the speakers aren't (the
+            // system's settings switch the profile). ALSA still has both, so what PipeWire leaves
+            // out is offered from there, opened directly past PipeWire (what a receiver needs for
+            // Dolby / DTS too). mpv's ALSA names: "alsa/hdmi:CARD=MID,DEV=0" described as
+            // "HDA Intel MID, DELL S2725DSM/HDMI Audio Output" (the screen on it; an empty one is
+            // just "HDMI 1"), and "alsa/sysdefault:CARD=MID" as "HDA Intel MID, ALC269VB Analog/...".
+            if (kind != "alsa") {
+                bool pwHdmi = false, pwAnalog = false;  // what PipeWire / Pulse lists now
+                for (const std::string& n : names) {
+                    pwHdmi |= n.find(".hdmi-") != std::string::npos;
+                    pwAnalog |= n.find(".analog-") != std::string::npos;
                 }
+                auto part = [](const std::string& desc) {  // "DELL S2725DSM" from the description
+                    std::string first = desc.substr(0, desc.find_first_of("\n/"));
+                    const auto comma = first.find(", ");
+                    return comma == std::string::npos ? first : first.substr(comma + 2);
+                };
+                for (const auto& d : st.audioDevices) {
+                    if (!pwHdmi && d.first.rfind("alsa/hdmi:", 0) == 0) {
+                        const std::string screen = part(d.second);
+                        const bool empty = screen.size() >= 6 && screen.compare(0, 5, "HDMI ") == 0 &&
+                                           std::isdigit(static_cast<unsigned char>(screen[5]));
+                        if (empty || screen.empty()) continue;
+                        names.push_back(d.first);
+                        labels.push_back("HDMI - " + screen);
+                    } else if (!pwAnalog && d.first.rfind("alsa/sysdefault:", 0) == 0 &&
+                               d.second.find("Analog") != std::string::npos) {
+                        names.push_back(d.first);
+                        labels.push_back(std::string(T("Speakers")) + " - " + part(d.second));
+                    }
+                }
+            }
 #endif
             int selected = 0;
             for (size_t i = 0; i < names.size(); ++i)

@@ -82,6 +82,7 @@
   "Reset to Defaults": "デフォルトに戻す",
   "\"{}\" no longer has a key.": "「{}」にはキーがなくなりました。",
   "Output": "出力",
+  "Speakers": "スピーカー",
   "System Default": "システムのデフォルト",
   "Passthrough (Dolby, DTS)": "パススルー（Dolby、DTS）",
   "Dolby Digital, DTS and TrueHD go untouched to a receiver or soundbar (HDMI, optical), which decodes them. Only for a device that can: otherwise there is no sound. The volume is then set on the receiver.": "Dolby Digital、DTS、TrueHD をそのまま AV レシーバーやサウンドバー（HDMI、光）に送り、そちらでデコードします。対応する機器でのみ使ってください。そうでないと音が出ません。音量はレシーバー側で調整します。",

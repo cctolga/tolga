@@ -82,6 +82,7 @@
   "Reset to Defaults": "Сбросить",
   "\"{}\" no longer has a key.": "У «{}» больше нет клавиши.",
   "Output": "Вывод",
+  "Speakers": "Динамики",
   "System Default": "Системный по умолчанию",
   "Passthrough (Dolby, DTS)": "Сквозной вывод (Dolby, DTS)",
   "Dolby Digital, DTS and TrueHD go untouched to a receiver or soundbar (HDMI, optical), which decodes them. Only for a device that can: otherwise there is no sound. The volume is then set on the receiver.": "Dolby Digital, DTS и TrueHD без изменений идут на ресивер или саундбар (HDMI, оптика), который их декодирует. Только для устройства, которое это умеет: иначе звука не будет. Громкость тогда регулируется на ресивере.",
