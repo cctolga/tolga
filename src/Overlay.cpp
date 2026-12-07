@@ -1,3 +1,4 @@
+#include "SlowTrace.h"
 #include "Overlay.h"
 #include "Keymap.h"
 #include <cstdlib>
@@ -261,7 +262,10 @@ bool Overlay::wantsKeyboard() const { return ImGui::GetIO().WantCaptureKeyboard;
 
 OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPlayView& airplay,
                              const OnlineView& online, const PlaylistView& playlist) {
-    ImGui_ImplSDL3_NewFrame();
+    {
+        SlowTrace t("ImGui_ImplSDL3_NewFrame");
+        ImGui_ImplSDL3_NewFrame();
+    }
     if (m_fbW > 0 && m_fbH > 0) {  // same size as the video below, even mid-resize
         ImGuiIO& io = ImGui::GetIO();
         const float k = m_fbScale * m_uiScale;
@@ -275,7 +279,10 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
         g_light = light;
         applyThemeColors();
     }
-    ImGui::NewFrame();
+    {
+        SlowTrace t("ImGui::NewFrame (fonts)");
+        ImGui::NewFrame();
+    }
 
     const uint64_t now = SDL_GetTicks();
     const float dt = std::min(0.1f, (now - m_lastFrame) / 1000.0f);
@@ -327,10 +334,12 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     if (m_glowOn && !st.idle && !cast) drawGlow(st, dt);
     if (cast && !st.idle) drawCastScreen(st, *cast);
     if (st.idle) {
+        SlowTrace t("idle screen");
         drawIdleScreen(out);
     } else if (m_alpha > 0.0f) {
         m_menuOpen = false;  // set again below by whichever popup is open
         if (fullscreen) drawTitleBar(st);
+        SlowTrace t("control bar");
         drawControls(st, fullscreen, airplay, out);
     } else {
         m_hoveringPanel = false;

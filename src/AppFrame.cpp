@@ -1,5 +1,6 @@
 // Tolga — a small, good-looking video player.
 // libmpv does the playback, SDL3 gives us a window + GL context, Dear ImGui draws the controls.
+#include "SlowTrace.h"
 #include "App.h"
 
 #include "tolga/AirPlayApi.h"
@@ -507,7 +508,10 @@ OverlayActions App::drawFrame() {
     overlay.setTitlebarOverlay(true, fullscreen);
 #endif
     const Uint64 tfBeforeDraw = SDL_GetTicksNS();
-    overlay.setRecentFiles(st.idle ? &recent.existing() : nullptr);
+    {
+        SlowTrace t("recent files checked");
+        overlay.setRecentFiles(st.idle ? &recent.existing() : nullptr);
+    }
     // ---- the playlist kept: written when it (or where it is) changes; offered when idle. A
     // single file counts too: "Continue" is always what played last (a file opened on its own
     // after a playlist was offered the old playlist before)
@@ -538,11 +542,18 @@ OverlayActions App::drawFrame() {
         }
         overlay.setContinue(name, count);
     }
-    overlay.setDefaultPlayer(defaultAvailable, offerDefault, defaultNote);
-    overlay.setUpdate(updater.status(), updater.automatic(), Updater::storeBuild());
-    if (overlay.networkOpen()) overlay.setNetwork({dlna.servers(), dlna.searching(), dlna.listing()});
-    overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
-    OverlayActions act = overlay.draw(st, fullscreen, apView, onlineView, playlistView);
+    {
+        SlowTrace t("default player, update, network, title bar");
+        overlay.setDefaultPlayer(defaultAvailable, offerDefault, defaultNote);
+        overlay.setUpdate(updater.status(), updater.automatic(), Updater::storeBuild());
+        if (overlay.networkOpen()) overlay.setNetwork({dlna.servers(), dlna.searching(), dlna.listing()});
+        overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
+    }
+    OverlayActions act;
+    {
+        SlowTrace t("overlay.draw");
+        act = overlay.draw(st, fullscreen, apView, onlineView, playlistView);
+    }
     int winW = 0, winH = 0;
     SDL_GetWindowSize(window, &winW, &winH);
     if (const float uiW = ImGui::GetIO().DisplaySize.x; uiW > 0 && winW > 0)
