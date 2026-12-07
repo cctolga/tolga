@@ -73,6 +73,13 @@ extern char** environ;
 using namespace appint;
 
 void App::perFrameUpdates() {
+    // The recent files are checked again every few seconds while the idle screen shows (a NAS
+    // or a disk mounted after the app started), from here: the screen itself is drawn only
+    // when something changes. When an answer changes the list (the checks run on threads of
+    // their own), it is drawn again: at start-up the files on a NAS showed up only at the next
+    // mouse move.
+    if (player.state().idle) recent.existing();
+    if (recent.takeChanged()) redrawFrames = std::max(redrawFrames, 2);
     // ---- the folder's next files, once listed: into the playlist (if that video still plays)
     if (folderJob) {
         std::vector<std::string> files;

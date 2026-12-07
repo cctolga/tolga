@@ -467,10 +467,24 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     size_t rows = m_recent ? m_recent->size() : 0;
     constexpr float kContinueH = 66.0f;  // "Continue" row under the button, with its gap
     const float continueH = m_continueName.empty() ? 0.0f : kContinueH;
-    const float room = size.y - 280.0f - continueH;  // title, hint, button, margins and the line at the bottom
+    // The block (title 70 above c, the buttons 58 below it, then the list) is centred when it
+    // fits; when it doesn't, it moves up under the title bar and uses the room below too, before
+    // rows are left out. (It was always centred, and kept 280 points free for that: a window
+    // 540 high showed 2 recent files of 6, with empty room above and below.)
+    using US = UpdateStatus::State;
+    const bool updateLine = m_update.state == US::Available || m_update.state == US::Downloading ||
+                            m_update.state == US::Ready;
+    const bool defaultLine = !m_defaultNote.empty() || m_offerDefault;
+    const float top = topInset() + 24.0f;                                     // under the title bar
+    const float bottom = updateLine ? 96.0f : defaultLine ? 52.0f : 20.0f;  // the lines at the bottom
+    constexpr float kAbove = 70.0f, kButtons = 58.0f;
+    const float room = size.y - top - bottom - kAbove - kButtons - continueH;
     while (rows > 0 && kListGap + kHeaderH + rows * kRowH + kClearH > room) --rows;
     const float listH = continueH + (rows ? kListGap + kHeaderH + rows * kRowH + kClearH : 0.0f);
-    const ImVec2 c{size.x * 0.5f, size.y * 0.5f - listH * 0.5f};
+    float cy = size.y * 0.5f - listH * 0.5f;                  // centred
+    cy = std::min(cy, size.y - bottom - kButtons - listH);    // clear of the lines at the bottom
+    cy = std::max(cy, top + kAbove);                          // and of the title bar
+    const ImVec2 c{size.x * 0.5f, cy};
 
     const char* title = "Tolga Player";
     const float titleSize = 40.0f;

@@ -25,6 +25,9 @@ public:
     // threads of their own: on a network share that can't be reached Windows waited 31 s for
     // one answer, with the window frozen at start-up. A file not checked yet isn't listed.
     const std::vector<std::string>& existing();
+    // True once after a check found a file there or gone since the last call: the idle screen
+    // is drawn only when something changes, so it has to be told.
+    bool takeChanged();
 
 private:
     void load();
@@ -39,6 +42,7 @@ private:
         std::mutex mutex;
         std::map<std::string, bool> there;  // path -> found there at the last check
         std::set<std::string> pending;      // being checked now
+        bool changed = false;               // an answer changed the list (see takeChanged)
     };
     std::shared_ptr<Checks> m_checks = std::make_shared<Checks>();
 };

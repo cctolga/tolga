@@ -58,6 +58,13 @@ void RecentFiles::clear() {
     macClearRecentFiles();
 }
 
+bool RecentFiles::takeChanged() {
+    std::lock_guard<std::mutex> lock(m_checks->mutex);
+    const bool c = m_checks->changed;
+    m_checks->changed = false;
+    return c;
+}
+
 const std::vector<std::string>& RecentFiles::existing() {
     // checked at most every few seconds: the idle screen asks every frame
     const unsigned long long now = SDL_GetTicks();
@@ -78,6 +85,7 @@ const std::vector<std::string>& RecentFiles::existing() {
                     changed = it == checks->there.end() || it->second != there;
                     checks->there[p] = there;
                     checks->pending.erase(p);
+                    if (changed) checks->changed = true;
                 }
                 if (changed && wake) wake();
             }).detach();
