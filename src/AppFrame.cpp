@@ -341,7 +341,7 @@ bool App::handleEvent(const SDL_Event& e) {
             case keys::OpenUrl:         openUrlDialog(); break;
             case keys::Network:         overlay.openNetworkDialog(); dlna.discover(); break;
             case keys::Quit:            running = false; break;
-            case keys::Screenshot:      takeScreenshot(); break;
+            case keys::Screenshot:      if (!isSoundFile(player.state())) takeScreenshot(); break;
             case keys::SubtitlesPanel:  // (a song has none: the key does nothing)
                 if (!isSoundFile(player.state())) overlay.togglePanel(Overlay::PanelTab::Subtitles);
                 break;

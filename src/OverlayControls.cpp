@@ -708,21 +708,31 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         });
         ImGui::Dummy({0, 24});
     } else {
+        // a song: the cover is its only "video", and the music screen draws it: dimmed
         section(casting, notOnTv.c_str(), [&] {
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::BeginDisabled(sound);
             sectionHeader(nullptr, T("Video Track"), inner, nullptr);
             if (trackList("##video", videos, vid, true, inner, picked)) { out.selectVideo = true; out.videoId = picked; }
+            ImGui::EndDisabled();
+            if (sound) dimSince(at, inner);
         });
         ImGui::Dummy({0, 18});
-        section(casting, notOnTv.c_str(), [&] { videoCards(st, inner, out); });
+        section(casting, notOnTv.c_str(), [&] { videoCards(st, inner, out, sound); });
         ImGui::Dummy({0, 18});
         if (!casting) {
             const ImVec2 bp = ImGui::GetCursorScreenPos();
+            ImGui::BeginDisabled(sound);
             if (pillButton(T("Take Screenshot"), bp)) out.screenshot = true;
+            ImGui::EndDisabled();
             // its keys, next to it
             const float bw = ImGui::CalcTextSize(T("Take Screenshot")).x + 40.0f;
             const std::string shot = keys::text(keys::get(keys::Screenshot));
             ImGui::GetWindowDrawList()->AddText({bp.x + bw + 12, bp.y + (34 - ImGui::GetFontSize()) * 0.5f},
                                                 TC(255, 255, 255, 120), shot.c_str());
+            if (sound)  // (the button and its keys, dimmed)
+                ImGui::GetWindowDrawList()->AddRectFilled({bp.x - 2, bp.y - 2}, {bp.x + inner, bp.y + 36},
+                                                          TC(30, 30, 35, 165), 10.0f);
             ImGui::Dummy({0, 40});
         }
         ImGui::Dummy({0, 24});

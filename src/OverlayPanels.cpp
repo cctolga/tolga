@@ -259,8 +259,11 @@ void Overlay::equalizerCard(float inner, OverlayActions& out) {
     ImGui::Dummy({inner, 0});
 }
 
-void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out) {
+void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out, bool sound) {
     const ImU32 white = TC(255, 255, 255, 240), grey = TC(255, 255, 255, 140);
+    // A song: its picture is the cover the music screen draws itself, so shape, decoding and
+    // picture settings change nothing. They stay in view, dimmed, closed; speed still works.
+    if (sound && (m_panelFold == "shape" || m_panelFold == "adjust")) m_panelFold.clear();
 
     // ---- aspect / crop / rotation
     const int rotNow = ((st.rotate % 360) + 360) % 360 / 90;
@@ -271,7 +274,12 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         if (m_cropIdx != 0) add(TF("crop {}", {kCrops[m_cropIdx]}));
         if (rotNow != 0) add(kRotations[rotNow]);
     }
-    if (panelGroup("shape", T("Picture Shape"), shape, inner)) {
+    const ImVec2 shapeAt = ImGui::GetCursorScreenPos();
+    ImGui::BeginDisabled(sound);
+    const bool shapeOpen = panelGroup("shape", T("Picture Shape"), shape, inner);
+    ImGui::EndDisabled();
+    if (sound) dimSince(shapeAt, inner);
+    if (shapeOpen) {
         // (aspect, crop and rotation each keep their name inside the group)
         const float h = 236.0f;
         const ImVec2 p = card(inner, h);
@@ -356,6 +364,8 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
 
     // ---- hardware decoding
     {
+        const ImVec2 hwAt = ImGui::GetCursorScreenPos();
+        ImGui::BeginDisabled(sound);
         const float h = 52.0f;
         const ImVec2 p = card(inner, h);
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -367,12 +377,19 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         }
         ImGui::SetCursorScreenPos({p.x, p.y + h});
         ImGui::Dummy({inner, 0});
+        ImGui::EndDisabled();
+        if (sound) dimSince(hwAt, inner);
     }
     ImGui::Dummy({0, 8});
 
     // ---- picture adjustments, -100..100 with a reset button each
     const bool adjusted = st.brightness || st.contrast || st.saturation || st.gamma || st.hue;
-    if (panelGroup("adjust", T("Picture Adjustments"), adjusted ? T("Changed") : T("Default"), inner)) {
+    const ImVec2 adjustAt = ImGui::GetCursorScreenPos();
+    ImGui::BeginDisabled(sound);
+    const bool adjustOpen = panelGroup("adjust", T("Picture Adjustments"), adjusted ? T("Changed") : T("Default"), inner);
+    ImGui::EndDisabled();
+    if (sound) dimSince(adjustAt, inner);
+    if (adjustOpen) {
         struct Row { const char* label; const char* prop; int value; };
         const Row rows[] = {{T("Brightness"), "brightness", st.brightness}, {T("Contrast"), "contrast", st.contrast},
                             {T("Saturation"), "saturation", st.saturation}, {T("Gamma"), "gamma", st.gamma},

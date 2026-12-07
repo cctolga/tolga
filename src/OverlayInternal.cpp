@@ -59,6 +59,12 @@ ImU32 TC(int r, int g, int b, int a) {
     return ImGui::ColorConvertFloat4ToU32(TV(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f));
 }
 
+void dimSince(ImVec2 from, float w) {
+    const float y = ImGui::GetCursorScreenPos().y;
+    if (y <= from.y) return;
+    ImGui::GetWindowDrawList()->AddRectFilled(from, {from.x + w, y}, TC(30, 30, 35, 165), 10.0f);
+}
+
 // Colours are always multiplied by the overlay alpha so everything fades together.
 ImU32 col(float r, float g, float b, float a, float alpha) {
     return ImGui::GetColorU32(TV(r, g, b, a * alpha));

@@ -379,7 +379,8 @@ private:
     std::string m_panelFold;   // the group open in the side panel ("" none)
     bool m_bareCards = false;  // drawing inside an open group: no card titles
     void equalizerCard(float inner, OverlayActions& out);
-    void videoCards(const PlayerState& st, float inner, OverlayActions& out);
+    void videoCards(const PlayerState& st, float inner, OverlayActions& out, bool sound = false);
+    // (sound: a song plays; what only changes a picture is dimmed and can't be used)
     void drawPlaylist(const PlayerState& st, const PlaylistView& pl, OverlayActions& out);
     void openAccountForm(const OnlineView& online);
     void drawAccountForm(const OnlineView& online, float inner, OverlayActions& out);

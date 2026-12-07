@@ -53,6 +53,9 @@ inline constexpr const char* kRotations[] = {"0\xC2\xB0", "90\xC2\xB0", "180\xC2
 
 ImVec4 TV(float r, float g, float b, float a);
 ImU32 TC(int r, int g, int b, int a);
+// Dims what was drawn since `from` (to the cursor's line, `w` wide): for a part that can't be
+// used now (ImGui::BeginDisabled alone doesn't dim our own drawing)
+void dimSince(ImVec2 from, float w);
 ImU32 col(float r, float g, float b, float a, float alpha);
 std::string formatTime(double t);
 void iconPlay(ImDrawList* dl, ImVec2 c, float s, ImU32 color);
