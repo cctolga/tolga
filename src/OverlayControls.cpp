@@ -43,8 +43,11 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
 
     // A fixed width, like IINA and QuickTime: the bar keeps its size while the window is
     // resized and only gets narrower when the window itself is too narrow for it.
+    // It stops getting narrower where the volume slider would no longer fit beside the playlist
+    // button, the speaker and the transport (kBarMinW): the window can't be made narrower than
+    // that either (App: SDL_SetWindowMinimumSize), so nothing is dropped from the bar.
     constexpr float kBarW = 540.0f;
-    const float panelW = std::max(340.0f, std::min(kBarW, size.x - 32.0f));
+    const float panelW = std::max(kBarMinW, std::min(kBarW, size.x - 32.0f));
     const float panelH = kPanelH;
     const ImVec2 p0{m_leftVisibleW + (size.x - panelW) * 0.5f, size.y - panelH - kPanelBottom};
     const ImVec2 p1{p0.x + panelW, p0.y + panelH};

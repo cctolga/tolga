@@ -205,8 +205,8 @@ void App::togglePip() {
     if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &area)) return;
     const float ui = uiScale(window);
     const float aspect = pst.videoW > 0 && pst.videoH > 0 ? float(pst.videoW) / pst.videoH : 16.0f / 9.0f;
-    // a quarter of the screen's width, at least the smallest window (480 x 270)
-    int w = std::clamp(area.w / 4, int(480 * ui), int(720 * ui));
+    // a quarter of the screen's width, at least the smallest window (Overlay::kWindowMinW x 270)
+    int w = std::clamp(area.w / 4, int(Overlay::kWindowMinW * ui), int(720 * ui));
     int h = int(w / aspect);
     if (h < int(270 * ui)) { h = int(270 * ui); w = int(h * aspect); }
     pip.on = true;
@@ -401,7 +401,10 @@ std::optional<int> App::init(int argc, char** argv) {
     }
     chrome::setup(window, Overlay::kChromeH, 3 * Overlay::kChromeButtonW + 4);  // + the gap at the right edge
     trace("window + OpenGL context ready (%s)", glslVersion);
-    SDL_SetWindowMinimumSize(window, 480, 270);
+    {   // (in UI units: pixels on Windows / X11 at 150 %, 200 % are that much more)
+        const float ui = uiScale(window);
+        SDL_SetWindowMinimumSize(window, int(Overlay::kWindowMinW * ui), int(270 * ui));
+    }
     macSetupWindow(window);  // transparent title bar over the video (macOS only)
     macHookAboutMenu([] {
         SDL_Event ev{};
