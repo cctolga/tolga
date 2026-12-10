@@ -1,13 +1,16 @@
 # Tolga Player
 
 A small, good-looking video player for macOS, Windows and Linux that also sends any movie
-to an Apple TV over AirPlay (MKV, DTS, every audio language and subtitle).
+to your TV: an Apple TV over AirPlay, or a Chromecast, Google TV or smart TV over Google Cast
+(MKV, DTS, every audio language and subtitle).
 libmpv (playback) + SDL3 (window, GL context, file dialog) + Dear ImGui (controls).
 
 **Download:** [Mac (Apple Silicon and Intel)](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg) ·
 [Windows 10/11](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Win.exe) ·
 [Linux (AppImage)](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Linux.AppImage) ·
 [website](https://cctolga.github.io/tolga/) · [help](https://cctolga.github.io/tolga/help.html)
+
+![Tolga Player sending a film to a TV: drop it in, pick the TV, switch subtitles from the computer](docs/screenshots/demo.gif)
 
 ![Tolga Player casting to an Apple TV over AirPlay](docs/screenshots/airplay.png)
 
@@ -25,7 +28,9 @@ libmpv (playback) + SDL3 (window, GL context, file dialog) + Dear ImGui (control
 - Remembers each video: position, audio and subtitle tracks, delays, equalizer, picture settings.
 - AirPlay to an Apple TV from macOS, Windows and Linux: MKV, DTS/TrueHD (converted), every
   audio track and subtitle, Blu-ray/DVD picture subtitles read into text, HDR tone-mapped for
-  SDR TVs, music with its cover.
+  SDR TVs, music with its cover. TVs with AirPlay built in (LG) work too.
+- Google Cast to a Chromecast, Google TV / Android TV box or a TV with Google Cast built in,
+  from the same cast menu (sound in stereo over Google Cast).
 - Network: DLNA/UPnP media servers (Plex, Jellyfin, Emby, Kodi, minidlna, NAS boxes) found on
   the local network, and SMB shares connected through the system (Cmd/Ctrl+K).
 - Open URL (Cmd/Ctrl+U): direct video links and HLS streams; YouTube and similar pages through
