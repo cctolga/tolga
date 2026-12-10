@@ -10,6 +10,7 @@
 // say that there is one and open its page.
 #include <condition_variable>
 #include <cstdint>
+#include <chrono>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -52,6 +53,8 @@ private:
     std::function<void()> m_wake;
     bool m_automatic = true;
     uint64_t m_lastCheck = 0;         // seconds since 1970
+    uint64_t m_started = 0;           // when this Updater was made (seconds since 1970)
+    std::chrono::steady_clock::time_point m_lastProgressWake{};  // (the download's progress, 4 times a second)
     mutable std::mutex m_mutex;
     UpdateStatus m_status;
     std::string m_assetUrl, m_assetName, m_downloaded;

@@ -134,6 +134,7 @@ bool Updater::storeBuild() { return defaultapp::packaged(); }
 
 Updater::Updater(std::string configDir, std::function<void()> wake)
     : m_configDir(std::move(configDir)), m_wake(std::move(wake)) {
+    m_started = now();
     std::ifstream in(utf8Path(m_configDir + "updates.txt"));
     int automatic = 1;
     unsigned long long last = 0;
@@ -196,8 +197,7 @@ UpdateStatus Updater::status() const {
 
 void Updater::poll() {
     if (storeBuild() || !m_automatic || m_configDir.empty()) return;
-    static uint64_t started = now();
-    if (now() - started < 15) return;  // (not while Tolga is starting)
+    if (now() - m_started < 15) return;  // (not while Tolga is starting)
     if (now() - m_lastCheck < kDay) return;
     const UpdateStatus::State s = status().state;
     if (s != UpdateStatus::State::None && s != UpdateStatus::State::Failed) return;
@@ -302,9 +302,9 @@ void Updater::download() {
                                      std::lock_guard<std::mutex> lock(u->m_mutex);
                                      u->m_status.progress = double(got) / double(total);
                                  }
-                                 static auto last = std::chrono::steady_clock::now();
-                                 if (std::chrono::steady_clock::now() - last > std::chrono::milliseconds(250)) {
-                                     last = std::chrono::steady_clock::now();
+                                 const auto t = std::chrono::steady_clock::now();
+                                 if (t - u->m_lastProgressWake > std::chrono::milliseconds(250)) {
+                                     u->m_lastProgressWake = t;
                                      if (u->m_wake) u->m_wake();
                                  }
                                  std::lock_guard<std::mutex> lock(u->m_jobMutex);

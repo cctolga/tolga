@@ -175,16 +175,16 @@ std::string embeddedCover(const std::string& path) {
                      "-frames:v", "1", "-vf", "scale='min(800,iw)':-2", "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe",
                      "-"}))
         return {};
-    std::string png;
+    std::string jpeg;
     char buf[65536];
     int idle = 0;
     for (;;) {
         const long n = proc.read(buf, sizeof buf, 5000);
         if (n == 0) break;
-        if (n > 0) { png.append(buf, size_t(n)); idle = 0; }
+        if (n > 0) { jpeg.append(buf, size_t(n)); idle = 0; }
         else if (!proc.running() || ++idle > 6) { proc.terminate(); break; }  // exited or stuck
     }
-    return proc.wait() == 0 ? png : std::string();
+    return proc.wait() == 0 ? jpeg : std::string();
 }
 
 // ---- web pages with a video (YouTube...): yt-dlp, when it is installed, finds the streams

@@ -98,6 +98,10 @@ void clearCorners(int fbw, int fbh, float pixelsPerPoint) {
     if (r <= 0 || fbw < 2 * r || fbh < 2 * r) return;
     GLfloat clear[4];
     glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+    // (the scissor state is put back as it was: the last thing drawn now, but not necessarily later)
+    const GLboolean scissorWas = glIsEnabled(GL_SCISSOR_TEST);
+    GLint box[4];
+    glGetIntegerv(GL_SCISSOR_BOX, box);
     glEnable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 0);
     for (int y = 0; y < r; ++y) {
@@ -110,7 +114,8 @@ void clearCorners(int fbw, int fbh, float pixelsPerPoint) {
         glScissor(0, y, cut, 1);                 glClear(GL_COLOR_BUFFER_BIT);  // bottom left
         glScissor(fbw - cut, y, cut, 1);         glClear(GL_COLOR_BUFFER_BIT);  // bottom right
     }
-    glDisable(GL_SCISSOR_TEST);
+    if (!scissorWas) glDisable(GL_SCISSOR_TEST);
+    glScissor(box[0], box[1], box[2], box[3]);
     glClearColor(clear[0], clear[1], clear[2], clear[3]);
 }
 

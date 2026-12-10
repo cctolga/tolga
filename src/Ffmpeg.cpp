@@ -94,6 +94,7 @@ double probeDuration(const std::string& path) {
         if (n == 0) break;
         if (n < 0) { ++idle; continue; }
         out.append(buf, size_t(n));
+        idle = 0;  // (20 s without output, not 20 s in all)
     }
     if (proc.running()) proc.terminate();
     if (proc.wait() != 0 || out.empty()) return -1;
