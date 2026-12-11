@@ -89,6 +89,12 @@ void App::startCast(const std::string& deviceId, double startAt) {
         // (the two separate streams played here would reach it without the sound)
         const auto page = g_castUrlFor.find(st.path);
         const std::string media = page != g_castUrlFor.end() ? page->second : st.path;
+        // and its two HLS streams, for a TV that isn't an Apple TV (packaged by the module; one
+        // that doesn't know these track types skips them)
+        if (const auto streams = g_pageAudioFor.find(st.path); streams != g_pageAudioFor.end()) {
+            tracks.push_back({0, "page-video", -1, "h264", "", st.title, st.path, false});
+            tracks.push_back({0, "page-audio", -1, "aac", "", "", streams->second, false});
+        }
         // (the answer worked out on a thread when the file opened, when it is there; asking
         // again here would hold the window while a file on a network share is read)
         bool castable = true;
@@ -264,12 +270,16 @@ void App::openUrl(std::string url) {
     std::thread([job, ytdlp, url, wake = pushWake] {
         tolga_sub::Process proc;
         // H.264 up to 1080p first (decoded by the graphics chip everywhere, and the Apple TV
-        // takes it as it is), then whatever is best
+        // takes it as it is), from the page's HLS when it has it: its addresses work without the
+        // "n" signature yt-dlp has to work out for the plain ones (which got 403 when the yt-dlp
+        // here was too old for YouTube's latest player), and a TV other than an Apple TV gets
+        // these two streams packaged by the AirPlay module. Then whatever is best.
         // -j: everything about it as JSON (the chosen streams, and the page's HLS manifest)
         // --encoding utf-8: on Windows its output would otherwise be in the system's code page,
         // which isn't valid JSON text for anything outside it (Turkish titles...)
         const std::string errFile = utf8String(std::filesystem::temp_directory_path() / "tolga-yt-dlp.log");
         const bool ok = proc.start({ytdlp, "--no-playlist", "--no-warnings", "--encoding", "utf-8", "-f",
+                                    "bv*[height<=1080][vcodec^=avc1][protocol^=m3u8]+ba[protocol^=m3u8]/"
                                     "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
                                     "-j", url},
                                    errFile);
@@ -285,14 +295,18 @@ void App::openUrl(std::string url) {
         const int code = ok ? proc.wait() : -1;
         const nlohmann::json j = nlohmann::json::parse(out, nullptr, false);
         std::string title, video, audio, manifest;
+        bool hls = false;  // both streams are HLS playlists
         if (code == 0 && j.is_object()) {
             title = j.value("title", std::string());
             if (j.contains("requested_formats") && j["requested_formats"].is_array()) {
+                hls = true;
                 for (const auto& f : j["requested_formats"]) {
                     const std::string u = f.value("url", std::string());
                     if (f.value("vcodec", std::string("none")) != "none") video = u;
                     else audio = u;
+                    hls &= f.value("protocol", std::string()).rfind("m3u8", 0) == 0;
                 }
+                hls &= !video.empty() && !audio.empty();
             } else {
                 video = j.value("url", std::string());
             }
@@ -312,6 +326,7 @@ void App::openUrl(std::string url) {
             job->video = video;
             job->audio = audio;
             job->manifest = manifest;
+            job->hls = hls;
         } else {
             // yt-dlp's own reason, its last line ("ERROR: ... Sign in to confirm ...")
             std::ifstream ef(utf8Path(errFile));

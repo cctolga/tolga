@@ -30,6 +30,8 @@ extern std::atomic<uint64_t> g_coverGen, g_coverShown;
 extern std::mutex g_musicCoverMutex;
 extern std::function<void(int, double)> g_mediaHandler;
 extern std::map<std::string, std::string> g_castUrlFor;
+// A page's HLS video (the loaded path) -> its HLS sound, for TVs other than an Apple TV
+extern std::map<std::string, std::string> g_pageAudioFor;
 
 struct MusicCover { std::string forPath, file, codec; std::string askedFor; bool answered = false; };
 extern MusicCover g_musicCover;

@@ -34,6 +34,7 @@ struct PageStreams {
     bool done = false;
     std::string page, title, video, audio, error;
     std::string manifest;  // the page's HLS (picture and sound together): what the Apple TV is sent
+    bool hls = false;      // video and audio are HLS playlists (other TVs get them packaged)
 };
 
 // Whether the open video can go to an Apple TV, worked out on a worker thread.

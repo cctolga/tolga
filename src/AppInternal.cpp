@@ -207,6 +207,7 @@ void addEmbeddedLyrics(MpvPlayer& player, const PlayerState& st) {
 
 // the HLS address to send to the TV instead of a page video's two streams (by the video stream's address)
 std::map<std::string, std::string> g_castUrlFor;
+std::map<std::string, std::string> g_pageAudioFor;
 
 
 // The tracks as the AirPlay module gets them. A sound file without a picture of its own gets the

@@ -117,10 +117,15 @@ void App::perFrameUpdates() {
         finished = pageJob->done;
         if (pageJob->done) {
             if (pageJob->error.empty()) {
-                trace("yt-dlp: %s (%s HLS for the TV)", pageJob->title.c_str(), pageJob->manifest.empty() ? "no" : "with");
+                trace("yt-dlp: %s (%s HLS for the TV, %s streams)", pageJob->title.c_str(),
+                      pageJob->manifest.empty() ? "no" : "with", pageJob->hls ? "HLS" : "plain");
                 if (!pageJob->manifest.empty()) {
                     if (g_castUrlFor.size() > 64) g_castUrlFor.clear();  // don't grow without bound
                     g_castUrlFor[pageJob->video] = pageJob->manifest;
+                }
+                if (pageJob->hls) {
+                    if (g_pageAudioFor.size() > 64) g_pageAudioFor.clear();
+                    g_pageAudioFor[pageJob->video] = pageJob->audio;
                 }
                 player.loadStreams(pageJob->video, pageJob->audio, pageJob->title);
                 holdWhileCasting();
