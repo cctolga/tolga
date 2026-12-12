@@ -551,9 +551,11 @@ void App::perFrameUpdates() {
     if (castStatus.phase != lastCastPhase) {
         using P = CastStatus::Phase;
         if (castStatus.phase == P::Failed) {
+            std::fprintf(stderr, "[cast] failed at %.1f s: %s\n", castStatus.position, castStatus.error.c_str());
             overlay.showToast(T(castStatus.error.c_str()));  // the module's English, translated when known
             stopCast(false);
         } else if (castStatus.phase == P::Ended) {
+            std::fprintf(stderr, "[cast] ended at %.1f s of %.1f s\n", castStatus.position, castStatus.duration);
             const std::string name = castStatus.deviceName;
             if (nextCancelledFor != castPath && player.playNext()) {
                 player.setPause(true);  // the file-loaded handler sends it to the TV

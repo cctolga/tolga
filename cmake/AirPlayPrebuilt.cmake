@@ -1,9 +1,9 @@
 # The prebuilt, closed-source AirPlay modules that builds from source download, one per platform.
 # Written by tolga-airplay/scripts/package-prebuilt.sh --publish; don't edit by hand.
-set(TOLGA_AIRPLAY_PREBUILT_macos_VERSION "1.0.34")
+set(TOLGA_AIRPLAY_PREBUILT_macos_VERSION "1.0.35")
 set(TOLGA_AIRPLAY_PREBUILT_macos_API 2)
-set(TOLGA_AIRPLAY_PREBUILT_macos_URL "https://github.com/cctolga/tolga/releases/download/airplay-1.0.34/tolga-airplay-1.0.34-api2-macos.tar.gz")
-set(TOLGA_AIRPLAY_PREBUILT_macos_SHA256 "3720dfd3d2ef9578aa94a0f5a9ef999c00201076081fd229ca7aafad1a7c57a5")
+set(TOLGA_AIRPLAY_PREBUILT_macos_URL "https://github.com/cctolga/tolga/releases/download/airplay-1.0.35/tolga-airplay-1.0.35-api2-macos.tar.gz")
+set(TOLGA_AIRPLAY_PREBUILT_macos_SHA256 "f09199baec0a2321ded87462721e9a6d4c8b6ca88a5c167529c7be9ec100e053")
 set(TOLGA_AIRPLAY_PREBUILT_linux_x86_64_VERSION "1.0.35")
 set(TOLGA_AIRPLAY_PREBUILT_linux_x86_64_API 2)
 set(TOLGA_AIRPLAY_PREBUILT_linux_x86_64_URL "https://github.com/cctolga/tolga/releases/download/airplay-1.0.35/tolga-airplay-1.0.35-api2-linux-x86_64.tar.gz")
