@@ -301,7 +301,6 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     m_lastFrame = now;
 
     const CastStatus* cast = airplay.cast && airplay.cast->active() ? airplay.cast : nullptr;
-    if (m_transition) return OverlayActions{};  // (see setTransition)
 
     // Controls stay visible while idle, paused, casting, hovered, dragging or recently active.
     bool visible = st.idle || st.paused || cast || m_hoveringPanel || m_dragging || m_menuOpen || m_panelOpen ||
@@ -328,6 +327,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     const float step = dt / kFadeSeconds;
     if (m_alpha < m_targetAlpha) m_alpha = std::min(m_targetAlpha, m_alpha + step);
     else                         m_alpha = std::max(m_targetAlpha, m_alpha - step);
+    if (m_transition) m_alpha = m_targetAlpha = 0.0f;  // (see setTransition: the rest, the music's sphere too, as always)
 
     // side panel slides in over ~0.18 s; the control bar moves into the space left of it
     if (st.idle) m_panelOpen = false;

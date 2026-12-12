@@ -218,8 +218,8 @@ public:
     static float controlsHeight();
     void poke();  // mark user activity (e.g. a key press)
     // macOS' full screen animation: it scales a picture of the window taken as it starts, and
-    // the controls in it grew and shrank with it. Nothing is drawn over the video meanwhile;
-    // after it the controls fade in again.
+    // the controls in it grew and shrank with it. They are hidden meanwhile (what isn't controls,
+    // the music's sphere, the cast and idle screens, is drawn as always); after it they fade in.
     void setTransition(bool on) { m_transition = on; if (on) { m_alpha = 0.0f; m_targetAlpha = 0.0f; } }
     bool inTransition() const { return m_transition; }
     // The title bar (macOS' over the video, and the name shown in full screen) kept hidden until
