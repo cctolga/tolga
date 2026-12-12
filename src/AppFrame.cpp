@@ -196,6 +196,15 @@ bool App::handleEvent(const SDL_Event& e) {
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             fullscreen = false;
             macSetupWindow(window);  // SDL rebuilds the window style after fullscreen
+#ifdef __APPLE__
+            if (windowedW > 0 && windowedH > 0 && !pip.on) {  // the size and place it had before
+                int w = 0, h = 0;  // (normally given back already: macOnFullscreenTransition)
+                SDL_GetWindowSize(window, &w, &h);
+                if (w != windowedW || h != windowedH) SDL_SetWindowSize(window, windowedW, windowedH);
+                SDL_SetWindowPosition(window, windowedX, windowedY);
+            }
+            windowedNoteAfter = SDL_GetTicks() + 500;
+#endif
             break;
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
             fullscreen = true;
@@ -372,7 +381,30 @@ bool App::handleEvent(const SDL_Event& e) {
     return frame;
 }
 
+void App::fullscreenTransition(bool starting) {
+    overlay.setTransition(starting);
+    if (starting) {
+        // the controls off the screen before macOS takes the window's picture for its animation
+        drawFrame();
+        renderer.waitShown(100);
+    } else {
+        overlay.poke();          // the controls fade in again
+        overlay.holdTitlebar();  // the title bar only when the mouse moves
+        redrawFrames = std::max(redrawFrames, 2);
+    }
+}
+
 OverlayActions App::drawFrame() {
+#ifdef __APPLE__
+    // the window's size and place as a window (given back after full screen; see App.h)
+    if (!fullscreen && !pip.on && !overlay.inTransition() &&
+        SDL_GetTicks() >= windowedNoteAfter &&
+        !(SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) {
+        SDL_GetWindowPosition(window, &windowedX, &windowedY);
+        SDL_GetWindowSize(window, &windowedW, &windowedH);
+        macNoteWindowedFrame(window);
+    }
+#endif
     const Uint64 tf0 = SDL_GetTicksNS();
     Uint64 tfDraw = 0, tfImgui = 0;
     int fbw = 0, fbh = 0;
@@ -561,7 +593,7 @@ OverlayActions App::drawFrame() {
     chrome::setDarkTitlebar(window, !overlay.lightTheme());
     tfDraw = SDL_GetTicksNS() - tfBeforeDraw;
     // the title bar buttons fade together with the controls
-    macSetTitlebarAlpha(window, overlay.controlsAlpha());
+    macSetTitlebarAlpha(window, overlay.titlebarHeld() ? 0.0f : overlay.controlsAlpha());
     macSetAppearance(window, overlay.lightTheme());
     const Uint64 tfBeforeImgui = SDL_GetTicksNS();
     // (the music screen's sphere covers mpv's picture, the cover as a one-frame video: mpv isn't

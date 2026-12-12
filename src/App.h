@@ -67,6 +67,14 @@ struct App {
     void holdWhileCasting();
     void leavePip();
     void toggleFullscreen();
+    // macOS: its full screen animation starts (true) / has ended (false); see Overlay::setTransition
+    void fullscreenTransition(bool starting);
+    // the window's size and place before full screen, given back after it (macOS: SDL made it the
+    // title bar's height, 32 points, smaller each time, and narrower with it by the video's shape)
+    // Noted while the window is a window and settled (when the full screen animation starts, SDL
+    // already gives the screen's size); not for half a second after leaving full screen.
+    int windowedX = 0, windowedY = 0, windowedW = 0, windowedH = 0;
+    uint64_t windowedNoteAfter = 0;  // (SDL_GetTicks)
     void togglePip();
     OverlayActions drawFrame();
     void artworkAt(double at);

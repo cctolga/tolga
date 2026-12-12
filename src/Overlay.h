@@ -217,6 +217,15 @@ public:
     // Height (in window points) covered by the control bar, so subtitles can move above it.
     static float controlsHeight();
     void poke();  // mark user activity (e.g. a key press)
+    // macOS' full screen animation: it scales a picture of the window taken as it starts, and
+    // the controls in it grew and shrank with it. Nothing is drawn over the video meanwhile;
+    // after it the controls fade in again.
+    void setTransition(bool on) { m_transition = on; if (on) { m_alpha = 0.0f; m_targetAlpha = 0.0f; } }
+    bool inTransition() const { return m_transition; }
+    // The title bar (macOS' over the video, and the name shown in full screen) kept hidden until
+    // the mouse moves or clicks, while the controls show as usual (after a full screen animation).
+    void holdTitlebar() { m_titlebarHeld = true; }
+    bool titlebarHeld() const { return m_titlebarHeld; }
     // macOS: the native title bar sits transparently over the video (see MacWindow.h).
     void setTitlebarOverlay(bool on, bool fullscreen) { m_titlebarOverlay = on; m_fullscreen = fullscreen; }
     // Linux: the window has no system frame; Tolga draws the title, the window buttons and
@@ -428,6 +437,9 @@ private:
     void drawGlow(const PlayerState& st, float dt);
     float    m_alpha = 1.0f;
     float    m_targetAlpha = 1.0f;
+    bool     m_transition = false;  // (setTransition)
+    float    m_pointerX = -1.0f, m_pointerY = -1.0f;
+    bool     m_titlebarHeld = false;  // (holdTitlebar)  // where the pointer was on the screen (motion events)
     uint64_t m_lastActivity = 0;
     uint64_t m_lastFrame = 0;
     bool     m_hoveringPanel = false;

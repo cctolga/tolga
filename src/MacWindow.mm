@@ -73,6 +73,62 @@ static void addTitlebarMaterial(NSWindow* win) {
     [fx release];
 }
 
+// ---- Full screen. macOS' animation scales a picture of the window taken as it starts: the
+// controls in it grew and shrank with it, so they are hidden for it (App::fullscreenTransition).
+// (Tolga's own animation, the window resized step by step, was tried: entering, each step waited
+// for the window server, busy moving the window to its space, and it moved in jerks.)
+
+// The video under the title bar. SDL's style for leaving full screen drops it: the view was the
+// title bar's height (32 points) shorter, the video's shape made the window narrower with it,
+// and each time out of full screen the window was smaller.
+static void keepContentUnderTitlebar(NSWindow* win) {
+    if (!(win.styleMask & NSWindowStyleMaskFullSizeContentView)) win.styleMask |= NSWindowStyleMaskFullSizeContentView;
+    win.titlebarAppearsTransparent = YES;
+}
+
+static NSRect g_windowedFrame = NSZeroRect;  // (macNoteWindowedFrame)
+void macNoteWindowedFrame(SDL_Window* window) {
+    NSWindow* win = nsWindowOf(window);
+    if (win && !(win.styleMask & NSWindowStyleMaskFullScreen)) g_windowedFrame = win.frame;
+}
+
+void macOnFullscreenTransition(SDL_Window* window, void (*handler)(bool starting)) {
+    NSWindow* win = nsWindowOf(window);
+    if (!win || !handler) return;
+    static bool added = false;
+    if (added) return;
+    added = true;
+    NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
+    static int transitions = 0, ended = 0;  // (a transition that failed sends no "did" notification)
+    for (NSNotificationName name in @[ NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification ])
+        [nc addObserverForName:name object:win queue:nil usingBlock:^(NSNotification* n) {
+            // (out of full screen: before macOS works out where its animation ends)
+            if ([n.name isEqualToString:NSWindowWillExitFullScreenNotification]) keepContentUnderTitlebar(n.object);
+            const int mine = ++transitions;
+            handler(true);
+            // not ended within 3 s (it failed): the controls come back all the same
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                if (ended < mine) {
+                    ended = mine;
+                    handler(false);
+                }
+            });
+        }];
+    [nc addObserverForName:NSWindowDidEnterFullScreenNotification object:win queue:nil usingBlock:^(NSNotification*) {
+        ended = transitions;
+        handler(false);
+    }];
+    [nc addObserverForName:NSWindowDidExitFullScreenNotification object:win queue:nil usingBlock:^(NSNotification* n) {
+        ended = transitions;
+        // (after SDL's own handling, its delegate being registered first) the frame it had as a window
+        NSWindow* w = n.object;
+        keepContentUnderTitlebar(w);
+        if (!NSIsEmptyRect(g_windowedFrame) && !NSEqualRects(w.frame, g_windowedFrame))
+            [w setFrame:g_windowedFrame display:YES];
+        handler(false);
+    }];
+}
+
 void macSetupWindow(SDL_Window* window) {
     NSWindow* win = nsWindowOf(window);
     if (!win) return;
@@ -179,7 +235,14 @@ bool macDrawableSize(SDL_Window* window, int* w, int* h, float* scale) {
         lastH = ph;
         lastScreen = win.screen;
         macMetalResize(pw, ph, win.backingScaleFactor);
-        if (g_gl) {
+        if (g_gl && macMetalActive()) {
+            // Metal shows the picture: the render thread draws into its own surfaces, never the
+            // view's, so the context needn't follow the view, nor its lock be taken here (the
+            // render thread holds it while it waits for a free drawable, up to 35 ms, and the
+            // window's steps while it changed size waited that long)
+            g_surfaceW = pw;
+            g_surfaceH = ph;
+        } else if (g_gl) {
             CGLContextObj c = [g_gl CGLContextObj];
             CGLLockContext(c);  // (the render thread doesn't draw meanwhile)
             [g_gl update];

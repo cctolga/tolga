@@ -44,6 +44,8 @@ public:
     // Main thread, after ImGui::Render(): the controls as they are now, drawn over the video
     // (`video`: there is a video to draw) on the next frame.
     void submit(ImDrawData* dd, int fbw, int fbh, bool video, bool roundCorners, float pixelsPerPoint);
+    // Main thread: waits (at most `ms`) until the controls last submitted are on the screen.
+    bool waitShown(int ms);
     // The seek bar's preview picture (RGBA), shown where the controls use kThumbnail.
     void setThumbnail(int w, int h, const std::vector<uint8_t>& rgba);
     // The cover (RGBA; empty: none), shown where the controls use kCover. Waits for the render thread.

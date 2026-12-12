@@ -312,6 +312,13 @@ void RenderThread::submit(ImDrawData* dd, int fbw, int fbh, bool video, bool rou
     }
 }
 
+bool RenderThread::waitShown(int ms) {
+    if (!m_thread.joinable()) return false;
+    std::unique_lock<std::mutex> lock(m_mutex);
+    const uint64_t mine = m_frameSerial;
+    return m_done.wait_for(lock, std::chrono::milliseconds(ms), [&] { return m_frameDrawn >= mine; });
+}
+
 void RenderThread::run() {
     using namespace std::chrono_literals;
     std::unique_lock<std::mutex> lock(m_mutex);
@@ -340,7 +347,12 @@ void RenderThread::run() {
         const bool playing = m_current && m_current->video && SDL_GetTicks() - m_lastVideoAt < 200;
         const bool resized = m_next && m_current && (m_next->fbw != m_current->fbw || m_next->fbh != m_current->fbh);
         if (!m_videoWake && playing && !resized && (m_next || m_thumbNew)) {
-            m_cv.wait_for(lock, 50ms, [&] { return m_quit || m_videoWake || m_jobSerial != m_jobDone; });
+            // (new controls of another size end it too: the main thread waits for those while the
+            // window changes size, and this wait held it up to a video frame's time each step)
+            m_cv.wait_for(lock, 50ms, [&] {
+                return m_quit || m_videoWake || m_jobSerial != m_jobDone ||
+                       (m_next && m_current && (m_next->fbw != m_current->fbw || m_next->fbh != m_current->fbh));
+            });
             if (m_quit) break;
             if (m_jobSerial != m_jobDone) continue;
         }
@@ -377,8 +389,11 @@ void RenderThread::run() {
             // Until the frame is due: waited here, without the context (mpv's own wait in its
             // render call held it, and the main thread couldn't follow a window being resized
             // meanwhile). New controls of another size end the wait: drawn at once.
+            // Not for controls of a new size: the main thread waits for those to be drawn (sending
+            // no newer ones meanwhile), so this wait held each step of a resize up to a video
+            // frame's time (~40 ms). The frame goes up that much early instead, unseen while it moves.
             const int64_t dueUs = m_player->frameDueInUs();
-            if (dueUs > 1000 && dueUs < 250000) {
+            if (dueUs > 1000 && dueUs < 250000 && !resized) {
                 lock.lock();
                 m_cv.wait_for(lock, std::chrono::microseconds(dueUs), [&] {
                     return m_quit || m_jobSerial != m_jobDone ||

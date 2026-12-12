@@ -12,6 +12,11 @@ enum MediaCommand { MediaTogglePause = 1, MediaPlay, MediaPause, MediaNext, Medi
 
 #ifdef __APPLE__
 void macSetupWindow(SDL_Window* window);                 // call again after leaving fullscreen
+// `handler(true)` as macOS' full screen animation (in or out) starts, before it takes the window's
+// picture; `handler(false)` when it has ended (or failed). Main thread.
+void macOnFullscreenTransition(SDL_Window* window, void (*handler)(bool starting));
+// main thread, while the window is a window and settled: its frame, given back after full screen
+void macNoteWindowedFrame(SDL_Window* window);
 void macSetTitlebarAlpha(SDL_Window* window, float alpha);  // 0 = hidden (and not clickable), 1 = shown
 void macSetAppearance(SDL_Window* window, bool light);     // the title bar in Tolga's light or dark look
 // The size of the OpenGL drawable in pixels and its pixels per point, read from the view
@@ -67,6 +72,8 @@ inline void macClearRecentFiles() {}
 inline void macBringToFront(SDL_Window*) {}
 inline void macHookAboutMenu(void (*)()) {}
 inline void macSetupWindow(SDL_Window*) {}
+inline void macOnFullscreenTransition(SDL_Window*, void (*)(bool)) {}
+inline void macNoteWindowedFrame(SDL_Window*) {}
 inline void macSetTitlebarAlpha(SDL_Window*, float) {}
 inline void macSetAppearance(SDL_Window*, bool) {}
 inline bool macDrawableSize(SDL_Window*, int*, int*, float*) { return false; }

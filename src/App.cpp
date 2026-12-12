@@ -416,6 +416,11 @@ std::optional<int> App::init(int argc, char** argv) {
         SDL_SetWindowMinimumSize(window, int(Overlay::kWindowMinW * ui), int(270 * ui));
     }
     macSetupWindow(window);  // transparent title bar over the video (macOS only)
+    static App* fsApp = nullptr;  // (macOS' full screen animation: see fullscreenTransition)
+    fsApp = this;
+    macOnFullscreenTransition(window, [](bool starting) {
+        if (fsApp) fsApp->fullscreenTransition(starting);
+    });
     macHookAboutMenu([] {
         SDL_Event ev{};
         ev.type = g_aboutEvent;

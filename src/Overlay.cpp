@@ -231,9 +231,21 @@ void Overlay::processEvent(const SDL_Event& e) {
     } else {
         ImGui_ImplSDL3_ProcessEvent(&e);
     }
-    if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
-        e.type == SDL_EVENT_MOUSE_WHEEL)
+    if (e.type == SDL_EVENT_MOUSE_MOTION) {
+        // only when the pointer really moved on the screen: a window changing size under a still
+        // pointer (full screen in or out) sends motion too, and brought the controls back
+        float gx = 0, gy = 0;
+        SDL_GetGlobalMouseState(&gx, &gy);
+        if (std::fabs(gx - m_pointerX) > 0.5f || std::fabs(gy - m_pointerY) > 0.5f) {
+            poke();
+            m_titlebarHeld = false;
+        }
+        m_pointerX = gx;
+        m_pointerY = gy;
+    } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) {
         poke();
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) m_titlebarHeld = false;
+    }
 }
 
 float Overlay::controlsHeight() { return kPanelH + kPanelBottom; }
@@ -289,6 +301,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     m_lastFrame = now;
 
     const CastStatus* cast = airplay.cast && airplay.cast->active() ? airplay.cast : nullptr;
+    if (m_transition) return OverlayActions{};  // (see setTransition)
 
     // Controls stay visible while idle, paused, casting, hovered, dragging or recently active.
     bool visible = st.idle || st.paused || cast || m_hoveringPanel || m_dragging || m_menuOpen || m_panelOpen ||
@@ -338,7 +351,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
         drawIdleScreen(out);
     } else if (m_alpha > 0.0f) {
         m_menuOpen = false;  // set again below by whichever popup is open
-        if (fullscreen) drawTitleBar(st);
+        if (fullscreen && !m_titlebarHeld) drawTitleBar(st);
         SlowTrace t("control bar");
         drawControls(st, fullscreen, airplay, out);
     } else {
