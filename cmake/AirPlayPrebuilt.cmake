@@ -1,9 +1,5 @@
 # The prebuilt, closed-source AirPlay modules that builds from source download, one per platform.
 # Written by tolga-airplay/scripts/package-prebuilt.sh --publish; don't edit by hand.
-set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_VERSION "1.0.35")
-set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_API 2)
-set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_URL "https://github.com/cctolga/tolga/releases/download/airplay-1.0.35/tolga-airplay-1.0.35-api2-windows-x86_64.tar.gz")
-set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_SHA256 "3e5542d7b75932dd1fe4bc5dec4387369b658296beb75b197d2e86eaa107b6cf")
 set(TOLGA_AIRPLAY_PREBUILT_macos_VERSION "1.0.36")
 set(TOLGA_AIRPLAY_PREBUILT_macos_API 2)
 set(TOLGA_AIRPLAY_PREBUILT_macos_URL "https://github.com/cctolga/tolga/releases/download/airplay-1.0.36/tolga-airplay-1.0.36-api2-macos.tar.gz")
@@ -12,3 +8,7 @@ set(TOLGA_AIRPLAY_PREBUILT_linux_x86_64_VERSION "1.0.36")
 set(TOLGA_AIRPLAY_PREBUILT_linux_x86_64_API 2)
 set(TOLGA_AIRPLAY_PREBUILT_linux_x86_64_URL "https://github.com/cctolga/tolga/releases/download/airplay-1.0.36/tolga-airplay-1.0.36-api2-linux-x86_64.tar.gz")
 set(TOLGA_AIRPLAY_PREBUILT_linux_x86_64_SHA256 "f9efd29b39c9303f4f3d29009d95ad6bdb40d07bbb65d3e598f24b53932ac418")
+set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_VERSION "1.0.36")
+set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_API 2)
+set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_URL "https://github.com/cctolga/tolga/releases/download/airplay-1.0.36/tolga-airplay-1.0.36-api2-windows-x86_64.tar.gz")
+set(TOLGA_AIRPLAY_PREBUILT_windows_x86_64_SHA256 "9970bab9b41989eabe00adff2dfd9f4fad452e85542c97a2b9635a9f43d4b2e0")
