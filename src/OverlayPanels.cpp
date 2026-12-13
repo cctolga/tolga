@@ -167,7 +167,11 @@ void Overlay::equalizerCard(float inner, OverlayActions& out) {
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, TV(1, 1, 1, 0.13f));
     ImGui::PushStyleColor(ImGuiCol_Button, TV(1, 1, 1, 0.0f));
     ImGui::SetNextItemWidth(inner - 36 - 70);
-    if (ImGui::BeginCombo("##preset", T(kEqPresets[m_eqPreset].name), ImGuiComboFlags_HeightLargest)) {
+    if (glassOn()) ImGui::PushStyleColor(ImGuiCol_PopupBg, TV(0, 0, 0, 0));
+    const bool presetOpen = ImGui::BeginCombo("##preset", T(kEqPresets[m_eqPreset].name), ImGuiComboFlags_HeightLargest);
+    if (glassOn()) ImGui::PopStyleColor();
+    if (presetOpen) {
+        glassBehind(3, 8.0f, true, 1.0f);
         m_menuOpen = true;
         for (int i = 1; i < int(std::size(kEqPresets)); ++i) {
             if (ImGui::Selectable(T(kEqPresets[i].name), i == m_eqPreset)) {
@@ -223,7 +227,7 @@ void Overlay::equalizerCard(float inner, OverlayActions& out) {
         }
         if (ImGui::IsItemHovered()) {
             if (ImGui::IsMouseDoubleClicked(0)) { m_eqGains[b] = 0; m_eqPreset = 0; changed = true; }
-            ImGui::SetTooltip("%s Hz: %+.1f dB",
+            tooltip("%s Hz: %+.1f dB",
                               b < 5 ? std::to_string(int(MpvPlayer::kEqFrequencies[b])).c_str()
                                     : (std::to_string(int(MpvPlayer::kEqFrequencies[b] / 1000)) + "k").c_str(),
                               m_eqGains[b]);
@@ -362,6 +366,27 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         endGroup();
     }
 
+    // ---- sleep timer: the video (and the TV) pauses after a while, or at the end of the video
+    {
+        std::string value = T("Off");
+        if (m_sleepChoice == kSleepEndOfVideo) value = T("End of video");
+        else if (m_sleepChoice > 0) value = TF("{} min left", {std::to_string(std::max(1, (m_sleepLeft + 59) / 60))});
+        if (panelGroup("sleep", T("Sleep Timer"), value, inner)) {
+            const float h = 96.0f;
+            ImVec2 p = card(inner, h - kBareTop);
+            p.y -= kBareTop;  // (the card's first kBareTop points are the header's, as for Speed)
+            const char* labels[6] = {"Off", "15", "30", "60", "90", "End"};  // (segmented translates them)
+            const int c = segmented("sleep", labels, 6, m_sleepChoice, {p.x + 18, p.y + kBareTop + 15}, inner - 36);
+            if (c >= 0 && c != m_sleepChoice) {
+                out.setSleep = true;
+                out.sleepChoice = c;
+            }
+            ImGui::SetCursorScreenPos({p.x, p.y + h});
+            ImGui::Dummy({inner, 0});
+            endGroup();
+        }
+    }
+
     // ---- hardware decoding
     {
         const ImVec2 hwAt = ImGui::GetCursorScreenPos();
@@ -416,7 +441,7 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
                 if (v != r.value) { out.pictureProperty = r.prop; out.pictureValue = v; }
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%d", v);
+                tooltip("%d", v);
                 if (ImGui::IsMouseDoubleClicked(0)) { out.pictureProperty = r.prop; out.pictureValue = 0; }
             }
             const float kx = x0 + (x1 - x0) * (v + 100) / 200.0f;
@@ -445,13 +470,14 @@ void Overlay::drawPlaylist(const PlayerState& st, const PlaylistView& pl, Overla
 
     ImGui::SetNextWindowPos({x, 0});
     ImGui::SetNextWindowSize({w, size.y});
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.12f, 0.12f, 0.14f, 0.99f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, glassOn() ? TV(0, 0, 0, 0) : TV(0.12f, 0.12f, 0.14f, 0.99f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::Begin("##playlist", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
+    glassBehind(2, 0.0f, true, 1.0f);
     m_menuOpen = true;
     const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     if (hovered) m_hoveringPanel = true;
@@ -590,11 +616,11 @@ void Overlay::drawPlaylist(const PlayerState& st, const PlaylistView& pl, Overla
                                  : +[](ImDrawList* d, ImVec2 c, ImU32 col) { iconRepeat(d, c, col, false); }))
         out.cycleRepeat = true;
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", st.loopFile ? T("Repeat: this video") : st.loopPlaylist ? T("Repeat: playlist") : T("Repeat: off"));
+        tooltip("%s", st.loopFile ? T("Repeat: this video") : st.loopPlaylist ? T("Repeat: playlist") : T("Repeat: off"));
     if (footerButton("##shuffle", {x + 62, fy}, st.shuffled, iconShuffle)) out.toggleShuffle = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Shuffle"));
+    if (ImGui::IsItemHovered()) tooltip("%s", T("Shuffle"));
     if (footerButton("##sort", {x + 94, fy}, false, iconSort)) out.playlistSort = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Sort by name"));
+    if (ImGui::IsItemHovered()) tooltip("%s", T("Sort by name"));
 
     double total = 0;
     for (size_t i = 0; i < st.playlist.size() && i < pl.durations.size(); ++i)
@@ -608,16 +634,16 @@ void Overlay::drawPlaylist(const PlayerState& st, const PlaylistView& pl, Overla
             d->AddLine({c.x, c.y - 7}, {c.x, c.y + 7}, col, 1.6f);
         }))
         out.playlistAdd = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Add files..."));
+    if (ImGui::IsItemHovered()) tooltip("%s", T("Add files..."));
     if (footerButton("##remove", {x + w - 62, fy}, false, [](ImDrawList* d, ImVec2 c, ImU32 col) {
             d->AddLine({c.x - 7, c.y}, {c.x + 7, c.y}, col, 1.6f);
         }) && m_playlistSelected >= 0 && m_playlistSelected < int(st.playlist.size())) {
         out.playlistRemove = m_playlistSelected;
         m_playlistSelected = -1;
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Remove selected"));
+    if (ImGui::IsItemHovered()) tooltip("%s", T("Remove selected"));
     if (footerButton("##clear", {x + w - 30, fy}, false, iconTrash)) out.playlistClear = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Clear playlist (keeps the playing video)"));
+    if (ImGui::IsItemHovered()) tooltip("%s", T("Clear playlist (keeps the playing video)"));
 
     ImGui::End();
 

@@ -72,6 +72,7 @@ struct PlayerState {
     // where the sound goes: mpv's device names ("auto", "coreaudio/...") with their descriptions
     std::vector<std::pair<std::string, std::string>> audioDevices;
     std::string audioDevice = "auto";
+    uint64_t    soundStartFailed = 0;  // goes up each time the system refuses to start the sound device
     int64_t secondarySid = -1;      // second subtitle shown at the top, -1 = none
     bool   secondarySubVisible = true;
     std::vector<Track> tracks;
@@ -144,7 +145,7 @@ public:
     bool playNext();                            // false if this was the last one
     void seekChapter(int index);
     void setPause(bool paused);
-    void seekRelative(double seconds);
+    void seekRelative(double seconds, bool exact = false);  // exact: to that very point, not the keyframe before it
     // the time shown until mpv reports it (a seek asked for elsewhere, drawn right away)
     void noteTimePos(double seconds) { m_state.timePos = seconds; }
     void notePaused(bool paused) { m_state.paused = paused; }

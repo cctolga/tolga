@@ -1,5 +1,6 @@
 #include "Overlay.h"
 #include "Keymap.h"
+#include <cstdarg>
 #include <cstdlib>
 #include <limits>
 #include "I18n.h"
@@ -51,7 +52,10 @@ ImVec4 TV(float r, float g, float b, float a) {
         return lum > 0.55f ? ImVec4(r * 0.78f, g * 0.78f, b * 0.78f, a) : ImVec4(r, g, b, a);
     }
     const float v = (r + g + b) / 3.0f;
-    const float l = v >= 0.5f ? 1.0f - v * 0.906f : 1.0f - v * 0.35f;  // white -> ink, black -> paper
+    const float l = v >= 0.5f ? 1.0f - v * 0.96f : 1.0f - v * 0.35f;  // white -> ink, black -> paper
+    // Text and other ink meant to be read (not the faint fills of cards and tracks, under 0.4)
+    // goes stronger: through the clear glass, greyed text didn't stand out from the picture.
+    if (v >= 0.5f && a >= 0.4f) a = a + (1.0f - a) * 0.6f;
     return ImVec4(l, l, l, a);
 }
 
@@ -68,6 +72,26 @@ void dimSince(ImVec2 from, float w) {
 // Colours are always multiplied by the overlay alpha so everything fades together.
 ImU32 col(float r, float g, float b, float a, float alpha) {
     return ImGui::GetColorU32(TV(r, g, b, a * alpha));
+}
+
+void tooltip(const char* fmt, ...) {
+    const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+    // above it, but below for what is near the top (the panels' tab icons): there the window's
+    // title bar hid it
+    const bool above = r0.y > ImGui::GetMainViewport()->Pos.y + ImGui::GetMainViewport()->Size.y * 0.3f;
+    ImGui::SetNextWindowPos({(r0.x + r1.x) * 0.5f, above ? r0.y - 8.0f : r1.y + 8.0f}, ImGuiCond_Always,
+                            {0.5f, above ? 1.0f : 0.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {9, 5});
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, TV(0.10f, 0.10f, 0.12f, 0.92f));
+    ImGui::PushStyleColor(ImGuiCol_Text, TV(1, 1, 1, 0.92f));
+    va_list args;
+    va_start(args, fmt);
+    ImGui::SetTooltipV(fmt, args);
+    va_end(args);
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
 }
 
 std::string formatTime(double t) {

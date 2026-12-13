@@ -57,6 +57,9 @@ ImU32 TC(int r, int g, int b, int a);
 // used now (ImGui::BeginDisabled alone doesn't dim our own drawing)
 void dimSince(ImVec2 from, float w);
 ImU32 col(float r, float g, float b, float a, float alpha);
+// A small label for the hovered item: centred above it, with room around the text and round
+// corners, in the look's colors (ImGui's own sat on the pointer, tight and unpadded)
+void tooltip(const char* fmt, ...) IM_FMTARGS(1);
 std::string formatTime(double t);
 void iconPlay(ImDrawList* dl, ImVec2 c, float s, ImU32 color);
 void iconPause(ImDrawList* dl, ImVec2 c, float s, ImU32 color);

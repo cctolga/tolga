@@ -381,6 +381,46 @@ bool App::handleEvent(const SDL_Event& e) {
     return frame;
 }
 
+// The sleep timer: pauses the video (on the TV too, while casting) when its time comes, or at
+// the end of the video (before the playlist's next one starts), then switches itself off.
+void App::sleepTimerTick() {
+    int left = 0;
+    if (sleepChoice > 0) {
+        bool due = false;
+        const uint64_t now = SDL_GetTicks();
+        if (sleepAt > 0) {
+            due = now >= sleepAt;
+            left = due ? 0 : int((sleepAt - now + 999) / 1000);
+        } else if (sleepChoice == Overlay::kSleepEndOfVideo) {
+            const bool tv = castActive();
+            const PlayerState& pst = player.state();
+            const double pos = tv ? castStatus.position : pst.timePos;
+            const double dur = tv ? castStatus.duration : pst.duration;
+            due = !pst.idle && dur > 0 && pos >= dur - 1.5;
+        }
+        if (due) {
+            if (castActive()) airplay->setPaused(true);
+            else              player.setPause(true);
+            sleepChoice = 0;
+            sleepAt = 0;
+            overlay.showToast(T("Sleep timer: paused"));
+            overlay.poke();
+            redrawFrames = std::max(redrawFrames, 2);
+            trace("sleep timer: paused");
+        }
+    }
+    overlay.setSleepState(sleepChoice, left);
+
+    // "Skip Intro" comes and goes with the chapter, the controls hidden too: drawn then
+    static const char* lastSkip = nullptr;
+    const PlayerState& pst = player.state();
+    const char* skip = pst.idle ? nullptr : Overlay::skipIntroLabel(pst, castActive() ? castStatus.position : pst.timePos);
+    if (skip != lastSkip) {
+        lastSkip = skip;
+        redrawFrames = std::max(redrawFrames, 2);
+    }
+}
+
 void App::fullscreenTransition(bool starting) {
     overlay.setTransition(starting);
     if (starting) {
@@ -689,7 +729,7 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
     }
     if (act.seekRelative != 0) {
         if (castActive()) airplay->seek(castStatus.position + act.seekRelative);
-        else              player.seekRelative(act.seekRelative);
+        else              player.seekRelative(act.seekRelative, act.seekRelativeExact);
     }
     if (act.seekAbsolute) {
         // the TV gets one seek when the bar is released, not a stream while dragging
@@ -745,6 +785,12 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
     if (act.selectVideo)         player.selectVideo(act.videoId);
     if (act.setAudioDelay)       player.setAudioDelay(act.audioDelay);
     if (act.setSpeed)            player.setSpeed(act.speed);
+    if (act.setSleep) {
+        sleepChoice = act.sleepChoice;
+        const int minutes = Overlay::kSleepMinutes[std::clamp(sleepChoice, 0, 5)];
+        sleepAt = minutes > 0 ? SDL_GetTicks() + uint64_t(minutes) * 60000 : 0;
+        sleepTimerTick();
+    }
     if (act.setAspect)           player.setAspect(act.aspect);
     if (act.setCrop)             player.setCrop(act.crop);
     if (act.setRotate)           player.setRotate(act.rotate);

@@ -495,6 +495,8 @@ std::optional<int> App::init(int argc, char** argv) {
     overlay.setSphereSink([this](int w, int h, const std::vector<uint8_t>& rgba) { renderer.setSphere(w, h, rgba); });
     // the music view's sphere: on the GPU where OpenGL can (TOLGA_SPHERE_CPU=1: on the CPU, to compare)
     overlay.setSphereFrameTime(float(sphereFrameMs()) / 1000.0f);
+    // the control bar's glass (TOLGA_GLASS_OFF=1: its plain background, to compare)
+    if (renderer.glassOnGpu() && !std::getenv("TOLGA_GLASS_OFF")) overlay.setGlass(RenderThread::glassCallback);
     if (renderer.sphereOnGpu() && !std::getenv("TOLGA_SPHERE_CPU")) {
         overlay.setSphereGpu(RenderThread::sphereCallback, [this](const SphereParams& p) { renderer.setSphereParams(p); });
         std::fprintf(stderr, "[sphere] on the GPU (%s)\n", glslVersion);
@@ -812,7 +814,7 @@ int App::run(int argc, char** argv) {
             for (const RemoteCommand& c : remote.takeCommands()) {
                 const double v = std::atof(c.value.c_str());
                 if (c.name == "toggle")          act.togglePause = !act.togglePause;
-                else if (c.name == "seek")       act.seekRelative += v;
+                else if (c.name == "seek")       { act.seekRelative += v; act.seekRelativeExact = true; }
                 else if (c.name == "seekto")     { act.seekAbsolute = true; act.seekExact = true; act.seekTo = std::max(0.0, v); }
                 else if (c.name == "volume")     { act.setVolume = true; act.volume = std::clamp(v, 0.0, 100.0); }
                 else if (c.name == "mute")       act.toggleMute = true;
@@ -826,6 +828,8 @@ int App::run(int argc, char** argv) {
                 else if (c.name == "next" && rs.playlistPos + 1 < int(rs.playlist.size())) act.playlistPlay = rs.playlistPos + 1;
                 else if (c.name == "prev")       act.playlistPlay = std::max(0, rs.playlistPos - 1);
                 else if (c.name == "fullscreen") act.toggleFullscreen = true;
+                else if (c.name == "speed")      { act.setSpeed = true; act.speed = std::clamp(v, 0.25, 4.0); }
+                else if (c.name == "sleep")      { act.setSleep = true; act.sleepChoice = std::clamp(int(v), 0, 5); }
                 else if (c.name == "castmenu")   act.airplayMenuOpened = true;  // (the list found again)
                 else if (c.name == "cast" && hasAirPlay) {  // an Apple TV's ID, or "" for this computer
                     act.selectCastTarget = true;

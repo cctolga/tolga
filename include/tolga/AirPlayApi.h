@@ -38,6 +38,27 @@ struct CastTrack {
     int         channels = 0;  // audio channel count (0 = unknown)
 };
 
+// How the video goes to the TV, shown on the cast screen (so "why stereo?", "why 1080p?" are
+// answered there). Known from Loading on; Unknown before.
+struct CastRoute {
+    enum class Mode {
+        Unknown,
+        Direct,   // the file (or address) as it is: the TV reads it from Tolga's server
+        Remux,    // repackaged for the TV (HLS) without touching picture or sound
+        Convert,  // the picture and/or the sound converted for the TV
+    };
+    Mode        mode = Mode::Unknown;
+    std::string videoCodec;              // the file's ("hevc", "h264", "av1"...); "" a sound file
+    bool        videoConverted = false;  // to H.264
+    int         videoHeight = 0;         // converted: at most this many lines
+    bool        hdrToSdr = false;        // HDR tone-mapped to SDR
+    bool        stillPicture = false;    // a sound file: its cover (or a dark picture) as the video
+    std::string audioCodec;              // the sound playing, as in the file ("dts", "eac3"...); "" none
+    int         audioChannels = 0;
+    std::string audioOutCodec;           // as the TV gets it; "" = as it is
+    int         audioOutChannels = 0;
+};
+
 struct CastStatus {
     enum class Phase {
         Idle,        // not casting
@@ -68,6 +89,7 @@ struct CastStatus {
     int64_t     tvAudio = -1;
     int64_t     tvSub = -1;
     uint64_t    selectionSerial = 0;
+    CastRoute   route;
 
     bool active() const { return phase != Phase::Idle && phase != Phase::Failed; }
     bool playing() const { return phase == Phase::Playing || phase == Phase::Loading; }

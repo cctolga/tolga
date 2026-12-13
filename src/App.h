@@ -69,6 +69,10 @@ struct App {
     void toggleFullscreen();
     // macOS: its full screen animation starts (true) / has ended (false); see Overlay::setTransition
     void fullscreenTransition(bool starting);
+    // the sleep timer (Overlay::kSleepMinutes): when it pauses (SDL_GetTicks; 0 = at the end of the video)
+    int sleepChoice = 0;
+    uint64_t sleepAt = 0;
+    void sleepTimerTick();
     // the window's size and place before full screen, given back after it (macOS: SDL made it the
     // title bar's height, 32 points, smaller each time, and narrower with it by the video's shape)
     // Noted while the window is a window and settled (when the full screen animation starts, SDL

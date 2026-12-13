@@ -122,6 +122,9 @@ bool MpvPlayer::init(std::function<void()> wakeup) {
         std::fprintf(stderr, "%s\n", m_initError.c_str());
         return false;
     }
+    // mpv's warnings come here too (they still go to the terminal as before): a sound device
+    // macOS can't start is told to the user (PlayerState::soundStartFailed)
+    mpv_request_log_messages(m_mpv, "warn");
 
     mpv_observe_property(m_mpv, kTimePos,  "time-pos",    MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, kDuration, "duration",    MPV_FORMAT_DOUBLE);
@@ -330,9 +333,9 @@ void MpvPlayer::setPause(bool paused) {
     setString(m_mpv, "pause", paused ? "yes" : "no");
 }
 
-void MpvPlayer::seekRelative(double seconds) {
+void MpvPlayer::seekRelative(double seconds, bool exact) {
     std::string s = std::to_string(seconds);
-    const char* args[] = {"seek", s.c_str(), "relative", nullptr};
+    const char* args[] = {"seek", s.c_str(), exact ? "relative+exact" : "relative", nullptr};
     command(args);
 }
 
@@ -791,6 +794,15 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
         switch (ev->event_id) {
         case MPV_EVENT_SHUTDOWN:
             return false;
+        case MPV_EVENT_LOG_MESSAGE: {
+            const auto* msg = static_cast<const mpv_event_log_message*>(ev->data);
+            // "[ao/coreaudio] can't start audio unit (pots/...)": macOS refused to start the
+            // device (kAudioHardwareNotRunningError; afplay fails the same way then)
+            if (msg && msg->prefix && msg->text && std::strncmp(msg->prefix, "ao", 2) == 0 &&
+                std::strstr(msg->text, "can't start audio unit"))
+                ++m_state.soundStartFailed;
+            break;
+        }
         case MPV_EVENT_FILE_LOADED:
             fileLoaded = true;
             // Drop the previous file's size right away; dwidth/dheight for the new file arrive

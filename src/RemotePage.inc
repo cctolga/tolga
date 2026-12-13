@@ -44,6 +44,7 @@ svg{display:block}
 .vol .t{width:46px;height:46px}.vol .t svg{width:24px;height:24px}
 .note{color:var(--mist);font-size:14px;padding:14px 8px;text-align:center}
 .chips{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;margin:14px 0 22px}
+.chips2{margin-top:-12px}
 .chip{background:var(--card);border-radius:14px;padding:12px 10px;text-align:left;min-height:64px;min-width:0}
 .chip b{display:block;font-size:13px;color:var(--mist);font-weight:500}
 .chip span{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
@@ -52,6 +53,7 @@ h2{font-size:14px;color:var(--mist);font-weight:600;margin:6px 4px 8px}
 .row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row span small{display:block;font-size:12px;color:var(--mist);margin-top:1px}
 .row.on{color:var(--glow)}
 .row.on::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--glow)}
 .sheet{position:fixed;inset:0;background:#000a;display:none;align-items:flex-end;z-index:5}
@@ -91,6 +93,10 @@ h2{font-size:14px;color:var(--mist);font-weight:600;margin:6px 4px 8px}
  <button class="chip" id="subChip"><b id="subL">Subtitles</b><span id="subV">—</span></button>
  <button class="chip" id="fsChip" data-c="fullscreen"><b id="fsL">Screen</b><span id="fsV">Full screen</span></button>
 </div>
+<div class="chips chips2">
+ <button class="chip" id="speedChip"><b id="speedL">Speed</b><span id="speedV">1x</span></button>
+ <button class="chip" id="sleepChip"><b id="sleepL">Sleep Timer</b><span id="sleepV">Off</span></button>
+</div>
 <h2 id="listL">Playlist</h2>
 <div class="list" id="list"></div>
 <div class="sheet" id="sheet"><div class="panel"><h3 id="sheetTitle"></h3><p class="sub" id="sheetNote" hidden></p><div class="list" id="sheetList"></div></div></div>
@@ -123,6 +129,9 @@ function render(){
   const cur=(a)=>{const o=a.find(x=>x.s);return o?o.t:tx("Off")};
   $("audioV").textContent=S.audio.length?cur(S.audio):"—";$("subV").textContent=cur(S.subs);
   $("audioChip").disabled=!S.audio.length;
+  $("speedL").textContent=tx("Speed");$("sleepL").textContent=tx("Sleep Timer");
+  if(S.speed)$("speedV").textContent=S.speed.t;$("speedChip").hidden=!!S.tv||S.idle;
+  if(S.sleep)$("sleepV").textContent=S.sleep.t;
   const c=S.cast||{};$("ap").hidden=!c.avail;$("ap").classList.toggle("on",!!S.tv);
   const l=$("list");l.innerHTML="";
   S.list.forEach((e,i)=>{const r=document.createElement("button");r.className="row"+(e.c?" on":"");const t=document.createElement("span");t.textContent=e.t;r.append(t);r.onclick=()=>send("play",i);l.append(r)});
@@ -132,18 +141,20 @@ function render(){
 function sheet(title,items,cmd,withOff,note){
   $("sheetTitle").textContent=title;const l=$("sheetList");l.innerHTML="";
   $("sheetNote").hidden=!note;$("sheetNote").textContent=note||"";
-  const add=(label,id,on,off)=>{const r=document.createElement("button");r.className="row"+(on?" on":"")+(off?" off":"");r.disabled=!!off;const t=document.createElement("span");t.textContent=label;r.append(t);r.onclick=()=>{send(cmd,id);$("sheet").classList.remove("open")};l.append(r)};
+  const add=(label,id,on,off,kind)=>{const r=document.createElement("button");r.className="row"+(on?" on":"")+(off?" off":"");r.disabled=!!off;const t=document.createElement("span");t.textContent=label;if(kind){const k=document.createElement("small");k.textContent=kind;t.append(k)}r.append(t);r.onclick=()=>{send(cmd,id);$("sheet").classList.remove("open")};l.append(r)};
   if(withOff)add(tx("Off"),-1,!items.some(x=>x.s));
-  items.forEach(x=>add(x.t,x.id,x.s,x.off));
+  items.forEach(x=>add(x.t,x.id,x.s,x.off,x.k));
   $("sheet").classList.add("open");
 }
 function castSheet(){
   const c=S.cast||{};
-  const items=[{t:tx("This Computer"),id:"",s:!S.tv}].concat((c.devices||[]).map(d=>({t:d.n,id:d.id,s:S.tv&&d.id===c.cur,off:!d.v||(!!c.blocked&&d.id!==c.cur)})));
+  const items=[{t:tx("This Computer"),id:"",s:!S.tv}].concat((c.devices||[]).map(d=>({t:d.n,k:d.k,id:d.id,s:S.tv&&d.id===c.cur,off:!d.v||(!!c.blocked&&d.id!==c.cur)})));
   sheet("AirPlay",items,"cast",false,c.blocked||((c.devices||[]).length?"":tx("Looking for Apple TVs...")));
 }
 $("audioChip").onclick=()=>S&&S.audio.length&&sheet(tx("Audio"),S.audio,"audio",false);
 $("subChip").onclick=()=>S&&sheet(tx("Subtitles"),S.subs,"sub",true);
+$("speedChip").onclick=()=>S&&sheet(tx("Speed"),[0.5,0.75,1,1.25,1.5,2].map(v=>({t:v+"x",id:v,s:S.speed&&Math.abs(S.speed.v-v)<0.001})),"speed",false);
+$("sleepChip").onclick=()=>S&&S.sleep&&sheet(tx("Sleep Timer"),S.sleep.opts.map((t,i)=>({t,id:i,s:i===S.sleep.c})),"sleep",false);
 $("ap").onclick=()=>{if(!S)return;send("castmenu");castSheet();setTimeout(()=>{if($("sheet").classList.contains("open")&&$("sheetTitle").textContent==="AirPlay")castSheet()},1500)};
 $("sheet").onclick=e=>{if(e.target.id==="sheet")$("sheet").classList.remove("open")};
 const seek=$("seek");

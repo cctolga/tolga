@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "SphereGl.h"
+#include "GlassGl.h"
 
 class MpvPlayer;
 
@@ -60,6 +62,20 @@ public:
     const std::string& sphereGpuError() const { return m_sphereGpuWhy; }  // why not (set by start())
     void setSphereParams(const SphereParams& p);
     static void sphereCallback(const ImDrawList*, const ImDrawCmd* cmd);
+    // The glass behind the control bar, the panels and menus (see GlassGl): ready after start()
+    // on OpenGL 3 and newer. The overlay puts glassCallback into a window's draw list with the
+    // window's rectangle as the command's clip rectangle and glassData(...) as its data
+    // (ResetRenderState after it).
+    bool glassOnGpu() const { return m_glassOk; }
+    float glassLuminance() const { return m_glassGl.luminance(); }  // (any thread; -1: not yet)
+    static void glassCallback(const ImDrawList*, const ImDrawCmd* cmd);
+    // packed into the pointer itself: alpha (thousandths + 1), light, thick, measure, slot, radius
+    static void* glassData(float alpha, bool light, float radius, int slot, bool thick, bool measure) {
+        const uint64_t a = uint64_t(std::clamp(int(alpha * 1000.0f), 0, 1000) + 1);
+        const uint64_t r = uint64_t(std::clamp(int(radius + 0.5f), 0, 255));
+        return reinterpret_cast<void*>(uintptr_t(a | (light ? 1u << 11 : 0) | (thick ? 1u << 12 : 0) |
+                                                 (measure ? 1u << 13 : 0) | (uint64_t(slot & 7) << 14) | (r << 17)));
+    }
 
     // mpv has a frame to draw (any thread).
     void wakeVideo();
@@ -116,6 +132,10 @@ private:
     bool m_sphereParamsNew = false;
     SphereParams m_sphereParams;
     std::atomic<bool> m_sphereGpuOk{false};
+    GlassGl m_glassGl;
+    std::atomic<bool> m_glassOk{false};
+    struct GlassCmd { RenderThread* self; float alpha, radius; bool light, thick, measure; int slot; };
+    std::vector<GlassCmd> m_glassCmds;  // (drawContent: what glassCallback gets, per command)
     std::string m_sphereGpuWhy;
 
     // render thread only

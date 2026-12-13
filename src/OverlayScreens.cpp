@@ -35,6 +35,92 @@
 #include "OverlayInternal.h"
 using namespace ovl;
 
+namespace {
+
+// A codec's name as people know it ("hevc" -> "HEVC", "eac3" -> "Dolby Digital Plus")
+std::string codecName(const std::string& c) {
+    static const std::map<std::string, std::string> names = {
+        {"h264", "H.264"}, {"hevc", "HEVC"}, {"av1", "AV1"}, {"vp9", "VP9"}, {"vp8", "VP8"},
+        {"mpeg2video", "MPEG-2"}, {"mpeg4", "MPEG-4"}, {"vc1", "VC-1"}, {"aac", "AAC"},
+        {"ac3", "Dolby Digital"}, {"eac3", "Dolby Digital Plus"}, {"dts", "DTS"}, {"truehd", "Dolby TrueHD"},
+        {"flac", "FLAC"}, {"alac", "ALAC"}, {"mp3", "MP3"}, {"opus", "Opus"}, {"vorbis", "Vorbis"},
+        {"m4a", "AAC"}, {"wav", "WAV"}};
+    if (const auto it = names.find(c); it != names.end()) return it->second;
+    if (c.rfind("pcm", 0) == 0) return "PCM";
+    std::string up = c;
+    for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    return up;
+}
+
+std::string channelsName(int ch) {
+    switch (ch) {
+    case 1: return T("mono");
+    case 2: return T("stereo");
+    case 6: return "5.1";
+    case 8: return "7.1";
+    default: return ch > 0 ? std::to_string(ch) + " ch" : "";
+    }
+}
+
+std::string soundName(const std::string& codec, int ch) {
+    const std::string c = channelsName(ch);
+    return c.empty() ? codecName(codec) : codecName(codec) + " " + c;
+}
+
+}  // namespace
+
+// How the video goes to the TV (CastRoute), under the title: a label with the way it goes and
+// a line each for the picture and the sound ("why stereo?", "why 1080p?" answered there).
+// Returns the height it took (0: nothing known yet).
+float Overlay::drawCastRoute(const CastRoute& r, float cx, float y) {
+    using M = CastRoute::Mode;
+    if (r.mode == M::Unknown) return 0.0f;
+    ImDrawList* bg = ImGui::GetBackgroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const char* label = r.mode == M::Direct ? T("Direct play")
+                      : r.mode == M::Remux  ? T("Repackaged, nothing converted")
+                                            : T("Converted for the TV");
+    // the label: green when nothing is converted, amber when something is
+    const bool converted = r.mode == M::Convert;
+    const ImU32 fill = converted ? TC(255, 176, 64, 40) : TC(46, 204, 150, 38);
+    const ImU32 edge = converted ? TC(255, 190, 90, 140) : TC(70, 215, 165, 130);
+    const ImU32 ink = converted ? TC(255, 222, 160, 240) : TC(170, 240, 210, 240);
+    const float ls = 14.0f, padX = 10.0f, padY = 4.0f;
+    const ImVec2 lsz = font->CalcTextSizeA(ls, FLT_MAX, 0, label);
+    const ImVec2 p0{cx - lsz.x * 0.5f - padX, y};
+    const ImVec2 p1{cx + lsz.x * 0.5f + padX, y + lsz.y + padY * 2};
+    bg->AddRectFilled(p0, p1, fill, (p1.y - p0.y) * 0.5f);
+    bg->AddRect(p0, p1, edge, (p1.y - p0.y) * 0.5f, 0, 1.0f);
+    bg->AddText(font, ls, {p0.x + padX, p0.y + padY}, ink, label);
+    float yy = p1.y + 8.0f;
+
+    std::vector<std::string> lines;
+    if (r.stillPicture) {
+        // (a sound file: the picture is its cover, nothing to say about it)
+    } else if (!r.videoCodec.empty()) {
+        const std::string from = codecName(r.videoCodec) + (r.hdrToSdr ? " HDR" : "");
+        if (!r.videoConverted)
+            lines.push_back(TF("Picture: {}", {TF("{}, as it is", {from})}));
+        else
+            lines.push_back(TF("Picture: {}", {TF("{} → {}, up to {}p", {from, r.hdrToSdr ? "H.264 SDR" : "H.264",
+                                                                        std::to_string(r.videoHeight)})}));
+    }
+    if (!r.audioCodec.empty()) {
+        const std::string from = soundName(r.audioCodec, r.audioChannels);
+        if (r.audioOutCodec.empty())
+            lines.push_back(TF("Sound: {}", {TF("{}, as it is", {from})}));
+        else
+            lines.push_back(TF("Sound: {}", {from + " → " + soundName(r.audioOutCodec, r.audioOutChannels)}));
+    }
+    const float ts = 14.0f;
+    for (const std::string& l : lines) {
+        const float w = font->CalcTextSizeA(ts, FLT_MAX, 0, l.c_str()).x;
+        bg->AddText(font, ts, {cx - w * 0.5f, yy}, TC(255, 255, 255, 150), l.c_str());
+        yy += ts + 6.0f;
+    }
+    return yy - y;
+}
+
 void Overlay::drawCastScreen(const PlayerState& st, const CastStatus& cast) {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     ImDrawList* bg = ImGui::GetBackgroundDrawList();
@@ -109,6 +195,8 @@ void Overlay::drawCastScreen(const PlayerState& st, const CastStatus& cast) {
         ImVec2 tw = font->CalcTextSizeA(ts, FLT_MAX, 0, st.title.c_str());
         bg->AddText(font, ts, {c.x - tw.x * 0.5f, c.y + 84}, TC(255, 255, 255, 120), st.title.c_str());
     }
+    float below = c.y + 116;  // (what comes under the title)
+    if (const float h = drawCastRoute(cast.route, c.x, below); h > 0.0f) below += h + 10.0f;
     if (!cast.notice.empty()) {
         // e.g. the TV can't show HDR, so the video is converted: a framed note that stays
         // under the title for the whole cast
@@ -116,7 +204,7 @@ void Overlay::drawCastScreen(const PlayerState& st, const CastStatus& cast) {
         const float ns = 18.0f, padX = 18.0f, padY = 12.0f;
         const float wrap = std::min(560.0f, size.x - 80.0f);
         const ImVec2 tsz = font->CalcTextSizeA(ns, FLT_MAX, wrap, text);
-        const ImVec2 b0{c.x - tsz.x * 0.5f - padX, c.y + 116};
+        const ImVec2 b0{c.x - tsz.x * 0.5f - padX, below};
         const ImVec2 b1{c.x + tsz.x * 0.5f + padX, b0.y + tsz.y + padY * 2};
         bg->AddRectFilled(b0, b1, TC(255, 176, 64, 46), 10.0f);
         bg->AddRect(b0, b1, TC(255, 190, 90, 150), 10.0f, 0, 1.5f);
@@ -444,10 +532,14 @@ void Overlay::drawToast() {
     ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, maxW, m_toast.c_str());
     const ImVec2 p0{(size.x - ts.x) * 0.5f - 22, 52};
     const ImVec2 p1{p0.x + ts.x + 44, p0.y + ts.y + 28};
-    for (int i = 3; i >= 1; --i)
-        fg->AddRectFilled({p0.x - i * 2.0f, p0.y - i * 1.0f}, {p1.x + i * 2.0f, p1.y + i * 3.0f}, col(0, 0, 0, 0.10f, a), 16.0f + i * 2);
-    fg->AddRectFilled(p0, p1, col(0.11f, 0.12f, 0.14f, 0.97f, a), 14.0f);
-    fg->AddRect(p0, p1, col(1, 1, 1, 0.22f, a), 14.0f, 0, 1.5f);
+    // glass, as the controls (its own slot: it can show with the panels open); without it, the
+    // plain dark box with a light edge and a shadow (not under the glass: it would show through)
+    if (!glassAt(fg, p0, p1, 4, 14.0f, true, a)) {
+        for (int i = 3; i >= 1; --i)
+            fg->AddRectFilled({p0.x - i * 2.0f, p0.y - i * 1.0f}, {p1.x + i * 2.0f, p1.y + i * 3.0f}, col(0, 0, 0, 0.10f, a), 16.0f + i * 2);
+        fg->AddRectFilled(p0, p1, col(0.11f, 0.12f, 0.14f, 0.97f, a), 14.0f);
+        fg->AddRect(p0, p1, col(1, 1, 1, 0.22f, a), 14.0f, 0, 1.5f);
+    }
     fg->AddText(font, fs, {p0.x + 22, p0.y + 14}, col(1, 1, 1, 1.0f, a), m_toast.c_str(), nullptr, maxW);
 }
 

@@ -359,6 +359,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
         m_menuOpen = false;
     }
 
+    if (!st.idle && !m_transition) drawSkipIntro(st, cast ? cast->position : st.timePos, out);
     if (m_playlistAnim > 0.0f) drawPlaylist(st, playlist, out);
     if (m_panelAnim > 0.0f && !st.idle) drawSidePanel(st, airplay, online, out);
     if (m_customChrome && !fullscreen) drawWindowChrome(st, out);  // (over the panels)

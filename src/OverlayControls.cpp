@@ -36,6 +36,31 @@
 #include "OverlayInternal.h"
 using namespace ovl;
 
+bool Overlay::glassBehind(int slot, float radius, bool thick, float alpha, bool measure) {
+    const ImVec2 p0 = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
+    return glassAt(ImGui::GetWindowDrawList(), p0, {p0.x + sz.x, p0.y + sz.y}, slot, radius, thick, alpha, measure);
+}
+
+bool Overlay::glassAt(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int slot, float radius, bool thick, float alpha, bool measure) {
+    if (!glassOn() || alpha <= 0.0f) return false;
+    dl->PushClipRect(p0, p1, false);  // (the callback gets the rectangle as its clip rectangle)
+    dl->AddCallback(m_glassCallback, RenderThread::glassData(alpha, g_light, radius, slot, thick, measure));
+    dl->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
+    dl->PopClipRect();
+    return true;
+}
+
+bool Overlay::setGlassLuma(float luma) {
+    if (!m_glassCallback || luma < 0.0f) return false;
+    // the glass as it comes out: the video's brightness through the look's tint (GlassGl's shader)
+    const float glassLuma = g_light ? luma * 0.64f + 0.96f * 0.36f : luma * 0.70f + 0.05f * 0.30f + 0.045f;
+    // dark ink above 0.60, light below 0.48, as it was in between (no flicker on a scene near the line)
+    const int ink = glassLuma > 0.60f ? 1 : glassLuma < 0.48f ? 0 : (m_glassInk < 0 ? (g_light ? 1 : 0) : m_glassInk);
+    const bool changed = ink != m_glassInk;
+    m_glassInk = ink;
+    return changed;
+}
+
 void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlayView& airplay, OverlayActions& out) {
     ImVec2 size = ImGui::GetIO().DisplaySize;
     size.x -= m_panelVisibleW + m_leftVisibleW;  // keep the bar between the playlist and the side panel
@@ -54,14 +79,25 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
 
     ImGui::SetNextWindowPos(p0);
     ImGui::SetNextWindowSize({panelW, panelH});
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.07f, 0.07f, 0.09f, (g_light ? 0.86f : 0.72f) * a));  // light: less of the video through
+    // with the glass (GPU) the bar's background is the blurred video itself, drawn first below
+    const ImDrawCallback reset = ImGui::GetPlatformIO().DrawCallback_ResetRenderState;
+    const bool glass = m_glassCallback && reset;
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, glass ? TV(0, 0, 0, 0) : TV(0.07f, 0.07f, 0.09f, (g_light ? 0.86f : 0.72f) * a));  // light: less of the video through
     ImGui::Begin("##controls", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    // hairline border gives the "glass" panel some definition
-    dl->AddRect(p0, p1, col(1, 1, 1, 0.08f, a), 16.0f, 0, 1.0f);
+    // the bar's ink follows the glass, not the look (g_light, as TV() reads it, swapped for the bar
+    // and put back at the end)
+    struct InkBack { bool was; ~InkBack() { g_light = was; } } inkBack{g_light};
+    if (glass) {
+        glassBehind(0, 16.0f, false, a, true);
+        if (m_glassInk >= 0) g_light = m_glassInk == 1;
+    } else {
+        // hairline border gives the "glass" panel some definition
+        dl->AddRect(p0, p1, col(1, 1, 1, 0.08f, a), 16.0f, 0, 1.0f);
+    }
 
     m_hoveringPanel = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
 
@@ -88,7 +124,7 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     const ImVec2 gearC{p1.x - pad - 10, row1};
     if (iconButton("##settings", gearC, 15, a)) togglePanel(m_panelTab);
     iconGear(dl, gearC, 18, white, m_panelOpen);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", T("Settings"));
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) tooltip("%s", T("Settings"));
 
     const ImVec2 fsC{gearC.x - step, row1};
     if (iconButton("##fs", fsC, 15, a)) out.toggleFullscreen = true;
@@ -98,7 +134,7 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     if (iconButton("##pip", pipC, 15, a)) out.togglePip = true;
     iconPip(dl, pipC, 18, white, m_pip);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip("%s", (std::string(T("Picture in Picture")) + "  " + keys::text(keys::get(keys::PictureInPicture))).c_str());
+        tooltip("%s", (std::string(T("Picture in Picture")) + "  " + keys::text(keys::get(keys::PictureInPicture))).c_str());
 
     const ImVec2 apC{pipC.x - step, row1};
     if (iconButton("##airplay", apC, 15, a)) {
@@ -153,7 +189,7 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     const ImVec2 listC{p0.x + pad + 10, row1};
     if (iconButton("##playlist", listC, 15, a)) togglePlaylist();
     iconPlaylist(dl, listC, 18, white, m_playlistOpen);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", T("Playlist"));
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) tooltip("%s", T("Playlist"));
 
     // (by the room there is before the transport: the speaker almost always, its slider when
     // at least 50 points fit)
@@ -188,6 +224,13 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     bool released = false;
     float hoverFrac = -1.0f;
     const bool active = thinSlider("##seek", {barX, rowY}, barW, frac, a, &released, &hoverFrac);
+    // the chapters: a small gap in the bar where each one starts (not the first, at 0:00)
+    if (duration > 0)
+        for (const Chapter& ch : st.chapters) {
+            if (ch.time <= 0.5 || ch.time >= duration - 0.5) continue;
+            const float x = barX + barW * float(ch.time / duration);
+            dl->AddRectFilled({x - 1.0f, rowY - 4.0f}, {x + 1.0f, rowY + 4.0f}, col(0.07f, 0.07f, 0.09f, 0.9f, a));
+        }
     // the A-B loop: its points as small marks on the bar, the part between them tinted
     if (!cast && duration > 0 && st.abA >= 0) {
         const ImU32 teal = col(0.18f, 0.83f, 0.78f, 1.0f, a);
@@ -243,7 +286,13 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
             fg->AddRect({i1.x - 2, i1.y - 2}, {i2.x + 2, i2.y + 2}, col(1, 1, 1, 0.18f, a), 8.0f);
             bubbleY = i2.y - 2.0f;
         }
-        const std::string t = formatTime(hoverTime);
+        std::string t = formatTime(hoverTime);
+        // the chapter there, by its name (over the time)
+        for (auto it = st.chapters.rbegin(); it != st.chapters.rend(); ++it)
+            if (it->time <= hoverTime) {
+                if (!it->title.empty()) t = it->title + "\n" + t;
+                break;
+            }
         ImVec2 ts = ImGui::CalcTextSize(t.c_str());
         ImVec2 c{barX + barW * hoverFrac, bubbleY};
         fg->AddRectFilled({c.x - ts.x * 0.5f - 8, c.y - ts.y * 0.5f - 4},
@@ -254,10 +303,68 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     ImGui::End();
 }
 
+// "Skip Intro" (or "Skip Recap") in the lower right while the chapter playing is named so (a
+// series' MKV often marks them): to the start of the next chapter. Shown with the controls
+// hidden too, like a streaming service's.
+const char* Overlay::skipIntroLabel(const PlayerState& st, double timePos, double* next) {
+    if (st.chapters.size() < 2) return nullptr;
+    int cur = -1;
+    for (int i = 0; i < int(st.chapters.size()); ++i)
+        if (st.chapters[size_t(i)].time <= timePos + 0.05) cur = i;
+    if (cur < 0 || cur + 1 >= int(st.chapters.size())) return nullptr;
+    const double to = st.chapters[size_t(cur) + 1].time;
+    if (to - timePos < 2.0) return nullptr;  // (almost there)
+    std::string name = st.chapters[size_t(cur)].title;
+    for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+    auto has = [&](const char* w) { return name.find(w) != std::string::npos; };
+    if (next) *next = to;
+    if (has("intro") || has("opening") || name == "op" || has("giriş") || has("jenerik başı")) return T("Skip Intro");
+    if (has("recap") || has("previously") || has("özet")) return T("Skip Recap");
+    return nullptr;
+}
+
+void Overlay::drawSkipIntro(const PlayerState& st, double timePos, OverlayActions& out) {
+    double next = 0.0;
+    const char* label = skipIntroLabel(st, timePos, &next);
+    if (!label) return;
+
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    const ImVec2 ts = ImGui::CalcTextSize(label);
+    const ImVec2 bs{ts.x + 36.0f, ts.y + 20.0f};
+    const float right = size.x - m_panelVisibleW - 28.0f;
+    const float bottom = size.y - 28.0f - (kPanelH + kPanelBottom) * m_alpha;  // above the controls while they show
+    ImGui::SetNextWindowPos({right - bs.x, bottom - bs.y});
+    ImGui::SetNextWindowSize(bs);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0, 0, 0, 0));
+    ImGui::Begin("##skipintro", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton("##skip", bs);
+    const bool hov = ImGui::IsItemHovered();
+    if (hov) m_hoveringPanel = true;
+    dl->AddRectFilled(p0, {p0.x + bs.x, p0.y + bs.y}, hov ? TC(255, 255, 255, 245) : TC(20, 22, 26, 215), 10.0f);
+    dl->AddRect(p0, {p0.x + bs.x, p0.y + bs.y}, TC(255, 255, 255, hov ? 255 : 110), 10.0f, 0, 1.5f);
+    dl->AddText({p0.x + 18.0f, p0.y + 10.0f}, hov ? TC(15, 16, 20, 255) : TC(255, 255, 255, 240), label);
+    ImGui::End();
+    if (clicked) {
+        out.seekAbsolute = true;
+        out.seekExact = true;
+        out.seekTo = next;
+    }
+}
+
 void Overlay::drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10, 10});
     ImGui::SetNextWindowSizeConstraints({260, 0}, {420, 480});
+    if (glassOn()) ImGui::PushStyleColor(ImGuiCol_PopupBg, TV(0, 0, 0, 0));
     const bool open = ImGui::BeginPopup("##airplay_menu");
+    if (glassOn()) ImGui::PopStyleColor();
+    if (open) glassBehind(3, ImGui::GetStyle().PopupRounding, true, 1.0f);
     if (!open) {
         ImGui::PopStyleVar();
         return;
@@ -313,7 +420,7 @@ void Overlay::drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out) {
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
             const std::string tip = video ? d.details : d.details + "\n" + T("Audio only - can't play video");
-            ImGui::SetTooltip("%s", tip.c_str());
+            tooltip("%s", tip.c_str());
         }
         ImGui::PopID();
     }
@@ -360,7 +467,7 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
 
     ImGui::SetNextWindowPos({x, 0});
     ImGui::SetNextWindowSize({w, size.y});
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.12f, 0.12f, 0.14f, 0.99f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, glassOn() ? TV(0, 0, 0, 0) : TV(0.12f, 0.12f, 0.14f, 0.99f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20, 18 + topInset()});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f);
@@ -368,6 +475,7 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                  ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
+    glassBehind(1, 0.0f, true, 1.0f);
     m_menuOpen = true;
     const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     if (hovered) m_hoveringPanel = true;
@@ -443,8 +551,8 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         else if (t.tab == PanelTab::General) iconGear(dl, ic, 15.0f, c, false);
         else                               iconBubble(dl, ic, c);
         if (sel && withLabel) dl->AddText({tx + 38, top.y + 18 - ImGui::GetTextLineHeight() * 0.5f}, c, t.label);
-        if (off && hov) ImGui::SetTooltip("%s", T("Music has no subtitles"));
-        else if (!(sel && withLabel) && hov) ImGui::SetTooltip("%s", t.label);
+        if (off && hov) tooltip("%s", T("Music has no subtitles"));
+        else if (!(sel && withLabel) && hov) tooltip("%s", t.label);
         tx += tw;
     }
     ImGui::SetCursorScreenPos({top.x, top.y + 58});

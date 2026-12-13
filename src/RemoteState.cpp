@@ -54,14 +54,35 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
     }
     j["audio"] = audio;
     j["subs"] = subs;
+    {  // speed (this computer only: the TV plays at its own) and the sleep timer
+        char sp[16];
+        std::snprintf(sp, sizeof sp, "%gx", std::round(ps.speed * 100.0) / 100.0);
+        j["speed"] = {{"v", ps.speed}, {"t", sp}};
+        const int sc = overlay.sleepChoice();
+        std::string label = T("Off");
+        if (sc == Overlay::kSleepEndOfVideo) label = T("End of video");
+        else if (sc > 0) label = TF("{} min left", {std::to_string(std::max(1, (overlay.sleepLeft() + 59) / 60))});
+        nlohmann::json opts = nlohmann::json::array();
+        for (int i = 0; i < 6; ++i)
+            opts.push_back(i == 0 ? std::string(T("Off"))
+                           : i == Overlay::kSleepEndOfVideo ? std::string(T("End of video"))
+                           : TF("{} min", {std::to_string(Overlay::kSleepMinutes[i])}));
+        j["sleep"] = {{"c", sc}, {"t", label}, {"opts", opts}};
+    }
     for (size_t i = 0; i < ps.playlist.size() && i < 500; ++i)
         list.push_back({{"t", playlistEntryName(ps.playlist[i])}, {"c", int(i) == ps.playlistPos}});
     j["list"] = list;
     j["toast"] = {{"id", overlay.toastSerial()}, {"t", overlay.currentToast()}};
     {  // the AirPlay list: the Apple TVs found, and why this video can't go (if it can't)
         nlohmann::json devices = nlohmann::json::array();
-        for (const AirPlayTarget& d : airplayDevices)
-            devices.push_back({{"id", d.deviceId}, {"n", d.name}, {"v", d.video}});
+        // AirPlay ones first, then Google Cast (as in the player's menu); a TV with both is there
+        // twice by the same name, so each says which it is ("k", under the name)
+        for (int pass = 0; pass < 2; ++pass)
+            for (const AirPlayTarget& d : airplayDevices) {
+                const bool gcast = d.deviceId.rfind("gcast:", 0) == 0;
+                if (gcast != (pass == 1)) continue;
+                devices.push_back({{"id", d.deviceId}, {"n", d.name}, {"k", gcast ? "Google Cast" : "AirPlay"}, {"v", d.video}});
+            }
         j["cast"] = {{"avail", hasAirPlay && !ps.idle},
                      {"blocked", castBlocked.empty() ? std::string() : std::string(T(castBlocked.c_str()))},
                      {"devices", devices},
@@ -75,6 +96,7 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
         remote.setTexts(T("Tolga Player Remote"),
                         T("This remote link no longer works. Scan the code in Tolga Player again: Settings > General > Phone Remote."));
         for (const char* w : {"Tolga Player Remote", "Nothing is playing", "Audio", "Subtitles", "Off", "Playlist", "Screen", "Full Screen",
+                              "Speed", "Sleep Timer",
                               "This Computer", "Looking for Apple TVs...", "Tolga Player was closed.",
                               "This page comes back by itself when Tolga Player opens again.",
                               "The TV's volume is set with its own remote.",

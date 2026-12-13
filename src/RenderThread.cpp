@@ -118,6 +118,9 @@ bool RenderThread::start(SDL_Window* window, SDL_GLContext gl, MpvPlayer& player
             // the music view's sphere on the GPU (if this OpenGL can't: on the CPU, see Overlay)
             m_sphereGpuOk = m_sphereGl.init(glsl.c_str(), m_sphereGpuWhy);
             if (!m_sphereGpuOk && m_trace) m_trace("sphere on the CPU: %s", m_sphereGpuWhy.c_str());
+            std::string why;
+            m_glassOk = m_glassGl.init(glsl.c_str(), why);
+            if (!m_glassOk && m_trace) m_trace("no glass behind the controls: %s", why.c_str());
         }
         macGLUnlock();
         done(true, {});
@@ -160,6 +163,7 @@ void RenderThread::stop() {
             m_sphereTex = 0;
         }
         m_sphereGl.free();
+        m_glassGl.free();
         m_player->freeRender();          // before mpv is shut down, with the context current
         macMetalFree();                  // (macOS: the surfaces)
         ImGui_ImplOpenGL3_Shutdown();   // (its textures too: they are real ones of this context)
@@ -249,6 +253,15 @@ void RenderThread::sphereCallback(const ImDrawList*, const ImDrawCmd* cmd) {
     if (!self || !self->m_drawing) return;
     const Frame& f = *self->m_drawing;
     self->m_sphereGl.draw(self->m_sphereDraw, f.displayPos, f.displaySize, f.fbScale);
+}
+
+void RenderThread::glassCallback(const ImDrawList*, const ImDrawCmd* cmd) {
+    // (UserCallbackData: a GlassCmd, put in by drawContent)
+    auto* g = static_cast<const GlassCmd*>(cmd->UserCallbackData);
+    if (!g || !g->self || !g->self->m_drawing) return;
+    const Frame& f = *g->self->m_drawing;
+    g->self->m_glassGl.draw(cmd->ClipRect, g->radius, g->alpha, g->light, g->thick, g->measure, g->slot,
+                            f.displayPos, f.fbScale, f.fbw, f.fbh);
 }
 
 void RenderThread::submit(ImDrawData* dd, int fbw, int fbh, bool video, bool roundCorners, float pixelsPerPoint) {
@@ -508,12 +521,29 @@ void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
     // context, which the main thread uses meanwhile)
     std::vector<ImDrawList*> lists;
     std::vector<List> copies = f.lists;  // (the preview's texture put in; the frame may be drawn again)
+    m_glassCmds.clear();
+    for (const List& l : copies)
+        for (const ImDrawCmd& c : l.cmds)
+            if (c.UserCallback == glassCallback) m_glassCmds.push_back({});
+    size_t glassAt = 0;  // (reserved above: the pointers into it stay valid)
     for (List& l : copies) {
         for (ImDrawCmd& c : l.cmds)
             if (!c.UserCallback && c.TexRef._TexID == kThumbnail) c.TexRef = ImTextureRef(ImTextureID(m_thumbTex));
             else if (!c.UserCallback && c.TexRef._TexID == kCover) c.TexRef = ImTextureRef(ImTextureID(m_coverTex));
             else if (!c.UserCallback && c.TexRef._TexID == kSphere) c.TexRef = ImTextureRef(ImTextureID(m_sphereTex));
             else if (c.UserCallback == sphereCallback) c.UserCallbackData = this;
+            else if (c.UserCallback == glassCallback) {
+                const uint64_t v = uint64_t(reinterpret_cast<uintptr_t>(c.UserCallbackData));
+                GlassCmd& g = m_glassCmds[glassAt];
+                g.self = m_glassOk ? this : nullptr;
+                g.alpha = float(int(v & 0x7FF) - 1) / 1000.0f;
+                g.light = (v >> 11) & 1;
+                g.thick = (v >> 12) & 1;
+                g.measure = (v >> 13) & 1;
+                g.slot = int((v >> 14) & 7);
+                g.radius = float((v >> 17) & 0xFF);
+                c.UserCallbackData = &m_glassCmds[glassAt++];
+            }
         auto* dl = new ImDrawList(nullptr);
         borrow(dl->CmdBuffer, l.cmds);
         borrow(dl->VtxBuffer, l.vtx);

@@ -12,6 +12,7 @@
 
 struct AirPlayTarget;
 struct CastStatus;
+struct CastRoute;
 class Thumbnailer;
 struct OpenSubtitlesStatus;
 struct OpenSubtitlesSettings;
@@ -76,6 +77,10 @@ struct OverlayActions {
     double  subDelay = 0.0;
     bool    setSpeed = false;
     double  speed = 1.0;
+    bool    seekRelativeExact = false;  // seekRelative to that very point (the phone's -10 / +10: a 4K
+                                        // film's keyframes are seconds apart, and -10 went back 12-15)
+    bool    setSleep = false;  // Video panel > Sleep Timer: sleepChoice (Overlay::kSleepMinutes)
+    int     sleepChoice = 0;
     bool    setAspect = false;
     std::string aspect;        // "" = default
     bool    setCrop = false;
@@ -193,6 +198,19 @@ public:
     // The sphere on the GPU instead (RenderThread::sphereOnGpu): its draw callback goes into the
     // draw list and its place and movement to `sink` (RenderThread::setSphereParams)
     void setSphereFrameTime(float seconds) { m_sphereEvery = seconds; }
+    // the control bar's glass (RenderThread::glassCallback), null: its plain tinted background
+    void setGlass(ImDrawCallback callback) { m_glassCallback = callback; }
+    // How bright the video under the glass is (RenderThread::glassLuminance): the bar's icons and
+    // text are dark on bright glass, light on dark glass. true when that just changed (draw again).
+    bool setGlassLuma(float luma);
+    // Glass behind the current window (just after its Begin; its own background made clear):
+    // `slot` one per window (GlassGl::kSlots), `thick` for panels with text in the look's colors.
+    // false: no glass here (the window keeps its plain background).
+    bool glassBehind(int slot, float radius, bool thick, float alpha, bool measure = false);
+    // the same for p0 .. p1 into `dl` (a box drawn without a window of its own: the toast)
+    bool glassAt(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int slot, float radius, bool thick, float alpha,
+                 bool measure = false);
+    bool glassOn() const { return m_glassCallback && ImGui::GetPlatformIO().DrawCallback_ResetRenderState; }
     void setSphereGpu(ImDrawCallback callback, std::function<void(const SphereParams&)> sink) {
         m_sphereCallback = callback;
         m_sphereParamsSink = std::move(sink);
@@ -225,6 +243,14 @@ public:
     // The title bar (macOS' over the video, and the name shown in full screen) kept hidden until
     // the mouse moves or clicks, while the controls show as usual (after a full screen animation).
     void holdTitlebar() { m_titlebarHeld = true; }
+    // The sleep timer (Video panel): off, minutes, or the end of the video; what the panel shows
+    static constexpr int kSleepMinutes[6] = {0, 15, 30, 60, 90, 0};  // (the last: at the end of the video)
+    static constexpr int kSleepEndOfVideo = 5;
+    void setSleepState(int choice, int secondsLeft) { m_sleepChoice = choice; m_sleepLeft = secondsLeft; }
+    int sleepChoice() const { return m_sleepChoice; }
+    // "Skip Intro" / "Skip Recap" while such a chapter plays (and where it ends), else null
+    static const char* skipIntroLabel(const PlayerState& st, double timePos, double* next = nullptr);
+    int sleepLeft() const { return m_sleepLeft; }
     bool titlebarHeld() const { return m_titlebarHeld; }
     // macOS: the native title bar sits transparently over the video (see MacWindow.h).
     void setTitlebarOverlay(bool on, bool fullscreen) { m_titlebarOverlay = on; m_fullscreen = fullscreen; }
@@ -398,6 +424,8 @@ private:
     void drawPlaylist(const PlayerState& st, const PlaylistView& pl, OverlayActions& out);
     void openAccountForm(const OnlineView& online);
     void drawAccountForm(const OnlineView& online, float inner, OverlayActions& out);
+    void drawSkipIntro(const PlayerState& st, double timePos, OverlayActions& out);
+    float drawCastRoute(const CastRoute& route, float cx, float y);  // (under the cast screen's title)
     void drawCastScreen(const PlayerState& st, const CastStatus& cast);
     void drawPinDialog(const CastStatus& cast, OverlayActions& out);
     void drawLicenseDialog(const AirPlayView& airplay, OverlayActions& out);
@@ -433,13 +461,16 @@ private:
     float m_sphereEvery = 1.0f / 24.0f, m_sphereAccum = 1.0f;
     std::function<void(int, int, const std::vector<uint8_t>&)> m_sphereSink;
     ImDrawCallback m_sphereCallback = nullptr;
+    ImDrawCallback m_glassCallback = nullptr;
+    int m_glassInk = -1;  // -1: by the theme, 0: light ink, 1: dark ink (setGlassLuma)
     std::function<void(const SphereParams&)> m_sphereParamsSink;
     void drawGlow(const PlayerState& st, float dt);
     float    m_alpha = 1.0f;
     float    m_targetAlpha = 1.0f;
     bool     m_transition = false;  // (setTransition)
     float    m_pointerX = -1.0f, m_pointerY = -1.0f;
-    bool     m_titlebarHeld = false;  // (holdTitlebar)  // where the pointer was on the screen (motion events)
+    bool     m_titlebarHeld = false;  // (holdTitlebar)
+    int      m_sleepChoice = 0, m_sleepLeft = 0;  // (setSleepState)  // where the pointer was on the screen (motion events)
     uint64_t m_lastActivity = 0;
     uint64_t m_lastFrame = 0;
     bool     m_hoveringPanel = false;

@@ -73,6 +73,29 @@ extern char** environ;
 using namespace appint;
 
 void App::perFrameUpdates() {
+    sleepTimerTick();
+    // the control bar's ink follows the glass under it (light / dark): drawn again when it turns
+    if (overlay.setGlassLuma(renderer.glassLuminance()) && overlay.controlsAlpha() > 0.0f)
+        redrawFrames = std::max(redrawFrames, 1);
+    {   // the system refused to start the sound device (macOS: afplay fails the same way): said once
+        // in a while, with the device's name, instead of a video playing on without sound
+        static uint64_t seenFailures = 0, toldAt = 0;
+        const PlayerState& ps = player.state();
+        if (ps.soundStartFailed != seenFailures) {
+            seenFailures = ps.soundStartFailed;
+            if (toldAt == 0 || SDL_GetTicks() - toldAt > 30000) {
+                toldAt = SDL_GetTicks();
+                std::string name;
+                for (const auto& [id, desc] : ps.audioDevices)
+                    if (id == ps.audioDevice) name = desc;
+                if (name.empty() || ps.audioDevice == "auto") name = T("the system's sound output");
+                overlay.showToast(TF("The system can't start the sound output ({}). Pick another one in the Audio panel, "
+                                     "or restart the computer.", {name}));
+                trace("sound: the system can't start %s", name.c_str());
+                redrawFrames = std::max(redrawFrames, 2);
+            }
+        }
+    }
     // The recent files are checked again every few seconds while the idle screen shows (a NAS
     // or a disk mounted after the app started), from here: the screen itself is drawn only
     // when something changes. When an answer changes the list (the checks run on threads of
