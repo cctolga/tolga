@@ -75,6 +75,7 @@ using namespace appint;
 void App::perFrameUpdates() {
     sleepTimerTick();
     // the control bar's ink follows the glass under it (light / dark): drawn again when it turns
+    if (renderer.glassSettling()) redrawFrames = std::max(redrawFrames, 1);  // (the glass after a size change)
     if (overlay.setGlassLuma(renderer.glassLuminance()) && overlay.controlsAlpha() > 0.0f)
         redrawFrames = std::max(redrawFrames, 1);
     {   // the system refused to start the sound device (macOS: afplay fails the same way): said once

@@ -68,6 +68,7 @@ public:
     // (ResetRenderState after it).
     bool glassOnGpu() const { return m_glassOk; }
     float glassLuminance() const { return m_glassGl.luminance(); }  // (any thread; -1: not yet)
+    bool glassSettling() const { return m_glassGl.settling(); }       // (any thread: draw again soon)
     // with no video, the background starts see-through (macOS: the idle screen's window)
     void setSeeThrough(bool on) { m_seeThrough = on; }
     static void glassCallback(const ImDrawList*, const ImDrawCmd* cmd);

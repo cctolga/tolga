@@ -5,6 +5,7 @@
 // contents. Render thread only, with its OpenGL context current.
 #include <imgui.h>
 #include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,8 @@ public:
     // how bright the (blurred) video under the bar is, 0..1, as last measured (-1: not yet); the
     // controls pick light or dark ink by it (any thread)
     float luminance() const { return m_luma.load(); }
+    // waiting out a size change (see m_fragileResize): the window has to be drawn again after it
+    bool settling() const;
     // Draws the glass for `rect` (display points, ImGui's x0 y0 x1 y1) with corners of
     // `radius` points into the bound framebuffer (fbW x fbH pixels), over what is there.
     // `slot`: which window (0..kSlots-1, each keeps its own textures: they differ in size);
@@ -38,6 +41,12 @@ private:
     unsigned m_blur = 0, m_glass = 0, m_vao = 0, m_vbo = 0;  // (m_vbo: OpenGL 2.1)
     Slot m_slots[kSlots];
     std::atomic<float> m_luma{-1.0f};
+    // Windows with Intel graphics: their OpenGL driver (ig4icd64.dll, 2012) crashed copying the
+    // window's picture while it changed size (going full screen). The glass waits a moment
+    // after each new size there.
+    bool m_fragileResize = false;
+    int m_lastFbW = 0, m_lastFbH = 0;
+    std::atomic<uint64_t> m_settleUntil{0};
     unsigned m_drawn = 0;            // (the brightness is read every few frames)
     std::vector<unsigned char> m_pixels;
     int m_uBlurTex = -1, m_uBlurStep = -1;

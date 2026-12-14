@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
 
 #ifndef APIENTRY
 #define APIENTRY
@@ -313,6 +314,13 @@ bool GlassGl::init(const char* glslVersion, std::string& error) {
         return false;
     }
     g_legacy = version < 130;
+#ifdef _WIN32
+    {
+        const char* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+        m_fragileResize = vendor && std::strstr(vendor, "Intel");
+        if (m_fragileResize) std::fprintf(stderr, "[glass] Intel graphics on Windows: waits out size changes\n");
+    }
+#endif
     if (!loadGl(g_legacy)) {
         error = "OpenGL functions missing";
         return false;
@@ -397,9 +405,19 @@ bool GlassGl::targets(Slot& s, int w, int h) {
     return true;
 }
 
+bool GlassGl::settling() const { return m_fragileResize && SDL_GetTicks() < m_settleUntil.load() + 100; }
+
 void GlassGl::draw(ImVec4 rect, float radius, float alpha, bool light, bool thick, bool measure, int slot,
                    ImVec2 displayPos, ImVec2 fbScale, int fbW, int fbH) {
     if (!ready() || alpha <= 0.0f || fbW <= 0 || fbH <= 0 || slot < 0 || slot >= kSlots) return;
+    if (m_fragileResize) {
+        if (fbW != m_lastFbW || fbH != m_lastFbH) {
+            m_lastFbW = fbW;
+            m_lastFbH = fbH;
+            m_settleUntil = SDL_GetTicks() + 400;
+        }
+        if (SDL_GetTicks() < m_settleUntil) return;  // (the window is still changing size)
+    }
     Slot& s = m_slots[slot];
     if (!s.copy) {
         GLuint tex = 0;
