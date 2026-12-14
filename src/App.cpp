@@ -188,7 +188,9 @@ void App::applySubStyle() {
 void App::toggleFullscreen() {
     leavePip();
     fullscreen = !fullscreen;
+    trace("fullscreen: %s", fullscreen ? "on" : "off");
     SDL_SetWindowFullscreen(window, fullscreen);
+    trace("fullscreen: asked");
 }
 
 void App::leavePip() {
