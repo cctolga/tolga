@@ -96,8 +96,10 @@ license key, and use them only for that and to answer your emails.</p>
 
 <h2>This website</h2>
 <p>The website is hosted by GitHub Pages and uses fonts from Google Fonts. Like any web host, they receive your IP
-address and browser details when you visit, under their own privacy policies. The website sets no cookies and has no
-analytics.</p>
+address and browser details when you visit, under their own privacy policies. The website sets no cookies. To see how
+many people visit and download, it counts page views and download clicks with GoatCounter, which keeps no personal
+data: no cookies, no IP addresses stored, no tracking across sites. It records the page, the site you came from, and
+your browser, operating system and country in general terms. <a href="https://www.goatcounter.com/help/privacy">GoatCounter's privacy policy</a>.</p>
 
 <h2>Email</h2>
 <p>If you write to us, we use your email only to answer you.</p>
@@ -119,5 +121,16 @@ complain to your data protection authority.</p>
   <p>Apple, Apple TV, AirPlay, Mac and macOS are trademarks of Apple Inc. Tolga Player is not affiliated with or endorsed by Apple Inc. Google Cast, Chromecast, Google TV and Android TV are trademarks of Google LLC; Tolga Player is not affiliated with or endorsed by Google LLC. Linux is a registered trademark of Linus Torvalds. Windows is a trademark of Microsoft Corporation.</p>
 </footer>
 </div>
+<!-- Visit counts (GoatCounter): no cookies, no personal data; downloads counted as events -->
+<script data-goatcounter="https://tolgaplayer.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+<script>
+document.addEventListener("click", function (e) {
+  var a = e.target.closest && e.target.closest("a[href]");
+  if (!a || !window.goatcounter || !goatcounter.count) return;
+  var h = a.href, m = h.match(/\/releases\/(?:latest\/)?download\/(?:[^\/]+\/)?([^\/?#]+)$/);
+  var name = m ? m[1] : /apps\.microsoft\.com/.test(h) ? "Microsoft-Store" : null;
+  if (name) goatcounter.count({path: "download/" + name, title: "Download " + name, event: true});
+});
+</script>
 </body>
 </html>

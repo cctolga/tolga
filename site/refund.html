@@ -64,5 +64,16 @@ statutory rights as a consumer.</p>
   <p>Apple, Apple TV, AirPlay, Mac and macOS are trademarks of Apple Inc. Tolga Player is not affiliated with or endorsed by Apple Inc. Google Cast, Chromecast, Google TV and Android TV are trademarks of Google LLC; Tolga Player is not affiliated with or endorsed by Google LLC. Linux is a registered trademark of Linus Torvalds. Windows is a trademark of Microsoft Corporation.</p>
 </footer>
 </div>
+<!-- Visit counts (GoatCounter): no cookies, no personal data; downloads counted as events -->
+<script data-goatcounter="https://tolgaplayer.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+<script>
+document.addEventListener("click", function (e) {
+  var a = e.target.closest && e.target.closest("a[href]");
+  if (!a || !window.goatcounter || !goatcounter.count) return;
+  var h = a.href, m = h.match(/\/releases\/(?:latest\/)?download\/(?:[^\/]+\/)?([^\/?#]+)$/);
+  var name = m ? m[1] : /apps\.microsoft\.com/.test(h) ? "Microsoft-Store" : null;
+  if (name) goatcounter.count({path: "download/" + name, title: "Download " + name, event: true});
+});
+</script>
 </body>
 </html>

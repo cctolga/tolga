@@ -706,5 +706,16 @@
     });
   }
 </script>
+<!-- Visit counts (GoatCounter): no cookies, no personal data; downloads counted as events -->
+<script data-goatcounter="https://tolgaplayer.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+<script>
+document.addEventListener("click", function (e) {
+  var a = e.target.closest && e.target.closest("a[href]");
+  if (!a || !window.goatcounter || !goatcounter.count) return;
+  var h = a.href, m = h.match(/\/releases\/(?:latest\/)?download\/(?:[^\/]+\/)?([^\/?#]+)$/);
+  var name = m ? m[1] : /apps\.microsoft\.com/.test(h) ? "Microsoft-Store" : null;
+  if (name) goatcounter.count({path: "download/" + name, title: "Download " + name, event: true});
+});
+</script>
 </body>
 </html>
