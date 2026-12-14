@@ -35,7 +35,7 @@ private:
     };
     bool targets(Slot& s, int w, int h);  // its two small blur targets, (re)made for this size
     void freeSlot(Slot& s);
-    unsigned m_blur = 0, m_glass = 0, m_vao = 0;
+    unsigned m_blur = 0, m_glass = 0, m_vao = 0, m_vbo = 0;  // (m_vbo: OpenGL 2.1)
     Slot m_slots[kSlots];
     std::atomic<float> m_luma{-1.0f};
     unsigned m_drawn = 0;            // (the brightness is read every few frames)

@@ -3,6 +3,7 @@
 #include <SDL3/SDL_opengl.h>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 
@@ -41,6 +42,15 @@ struct Gl {
     GLenum(APIENTRY* CheckFramebufferStatus)(GLenum);
     void(APIENTRY* DeleteFramebuffers)(GLsizei, const GLuint*);
     void(APIENTRY* ActiveTexture)(GLenum);
+    // OpenGL 2.1 (no gl_VertexID there: the triangle from a vertex buffer)
+    void(APIENTRY* GenBuffers)(GLsizei, GLuint*);
+    void(APIENTRY* BindBuffer)(GLenum, GLuint);
+    void(APIENTRY* BufferData)(GLenum, ptrdiff_t, const void*, GLenum);
+    void(APIENTRY* DeleteBuffers)(GLsizei, const GLuint*);
+    void(APIENTRY* BindAttribLocation)(GLuint, GLuint, const char*);
+    void(APIENTRY* VertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*);
+    void(APIENTRY* EnableVertexAttribArray)(GLuint);
+    void(APIENTRY* DisableVertexAttribArray)(GLuint);
 } gl;
 bool g_loaded = false;
 
@@ -50,7 +60,14 @@ bool load(F& fn, const char* name) {
     return fn != nullptr;
 }
 
-bool loadGl() {
+// a function by its core name, else as an extension has it (OpenGL 2.1: framebuffers from
+// ARB_framebuffer_object, or EXT_framebuffer_object on older drivers)
+template <class F>
+bool loadAny(F& fn, const char* name, const char* ext) {
+    return load(fn, name) || load(fn, ext);
+}
+
+bool loadGl(bool legacy) {
     if (g_loaded) return true;
     bool ok = true;
     ok &= load(gl.CreateShader, "glCreateShader");
@@ -71,21 +88,33 @@ bool loadGl() {
     ok &= load(gl.Uniform1f, "glUniform1f");
     ok &= load(gl.Uniform2f, "glUniform2f");
     ok &= load(gl.Uniform4f, "glUniform4f");
-    ok &= load(gl.GenVertexArrays, "glGenVertexArrays");
-    ok &= load(gl.BindVertexArray, "glBindVertexArray");
-    ok &= load(gl.DeleteVertexArrays, "glDeleteVertexArrays");
-    ok &= load(gl.GenFramebuffers, "glGenFramebuffers");
-    ok &= load(gl.BindFramebuffer, "glBindFramebuffer");
-    ok &= load(gl.FramebufferTexture2D, "glFramebufferTexture2D");
-    ok &= load(gl.CheckFramebufferStatus, "glCheckFramebufferStatus");
-    ok &= load(gl.DeleteFramebuffers, "glDeleteFramebuffers");
+    if (legacy) {
+        ok &= load(gl.GenBuffers, "glGenBuffers");
+        ok &= load(gl.BindBuffer, "glBindBuffer");
+        ok &= load(gl.BufferData, "glBufferData");
+        ok &= load(gl.DeleteBuffers, "glDeleteBuffers");
+        ok &= load(gl.BindAttribLocation, "glBindAttribLocation");
+        ok &= load(gl.VertexAttribPointer, "glVertexAttribPointer");
+        ok &= load(gl.EnableVertexAttribArray, "glEnableVertexAttribArray");
+        ok &= load(gl.DisableVertexAttribArray, "glDisableVertexAttribArray");
+    } else {
+        ok &= load(gl.GenVertexArrays, "glGenVertexArrays");
+        ok &= load(gl.BindVertexArray, "glBindVertexArray");
+        ok &= load(gl.DeleteVertexArrays, "glDeleteVertexArrays");
+    }
+    ok &= loadAny(gl.GenFramebuffers, "glGenFramebuffers", "glGenFramebuffersEXT");
+    ok &= loadAny(gl.BindFramebuffer, "glBindFramebuffer", "glBindFramebufferEXT");
+    ok &= loadAny(gl.FramebufferTexture2D, "glFramebufferTexture2D", "glFramebufferTexture2DEXT");
+    ok &= loadAny(gl.CheckFramebufferStatus, "glCheckFramebufferStatus", "glCheckFramebufferStatusEXT");
+    ok &= loadAny(gl.DeleteFramebuffers, "glDeleteFramebuffers", "glDeleteFramebuffersEXT");
     ok &= load(gl.ActiveTexture, "glActiveTexture");
     g_loaded = ok;
     return ok;
 }
 
 constexpr GLenum kFramebuffer = 0x8D40, kFramebufferBinding = 0x8CA6, kColor0 = 0x8CE0, kComplete = 0x8CD5,
-                 kTexture0 = 0x84C0, kMirroredRepeat = 0x8370, kRgba8 = 0x8058;
+                 kTexture0 = 0x84C0, kMirroredRepeat = 0x8370, kRgba8 = 0x8058, kArrayBuffer = 0x8892,
+                 kStaticDraw = 0x88E4;
 
 // one triangle over the whole target (no vertex buffer: from gl_VertexID)
 const char* kVertex = R"(
@@ -96,6 +125,18 @@ void main() {
     gl_Position = vec4(p, 0.0, 1.0);
 }
 )";
+
+// the same for OpenGL 2.1 (GLSL 1.20): the corners from a vertex buffer
+const char* kVertexLegacy = R"(
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+    vUv = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+)";
+constexpr GLuint kPosAttrib = 0;
+bool g_legacy = false;  // OpenGL 2.1: GLSL 1.20, a vertex buffer, no vertex array object
 
 // 9 taps of a gaussian in 5 linear samples, along uStep
 const char* kBlur = R"(
@@ -209,10 +250,24 @@ GLuint compile(GLenum type, const std::string& src, std::string& error) {
     return s;
 }
 
+// The fragment shaders are written in GLSL 1.30; for 1.20 the few words that differ are put
+// right: varying for in, gl_FragColor for the output, texture2D for texture.
+std::string legacyFragment(const char* src) {
+    std::string s = src;
+    auto replace = [&](const std::string& from, const std::string& to) {
+        for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
+            s.replace(at, from.size(), to);
+    };
+    replace("in vec2 vUv;", "varying vec2 vUv;");
+    replace("out vec4 oColor;", "");
+    return "#define texture texture2D\n#define oColor gl_FragColor\n" + s;
+}
+
 GLuint program(const std::string& head, const char* fragment, std::string& error) {
-    const GLuint vs = compile(0x8B31 /* GL_VERTEX_SHADER */, head + kVertex, error);
+    const GLuint vs = compile(0x8B31 /* GL_VERTEX_SHADER */, head + (g_legacy ? kVertexLegacy : kVertex), error);
     if (!vs) return 0;
-    const GLuint fs = compile(0x8B30 /* GL_FRAGMENT_SHADER */, head + fragment, error);
+    const GLuint fs = compile(0x8B30 /* GL_FRAGMENT_SHADER */,
+                              head + (g_legacy ? legacyFragment(fragment) : std::string(fragment)), error);
     if (!fs) {
         gl.DeleteShader(vs);
         return 0;
@@ -220,6 +275,7 @@ GLuint program(const std::string& head, const char* fragment, std::string& error
     const GLuint p = gl.CreateProgram();
     gl.AttachShader(p, vs);
     gl.AttachShader(p, fs);
+    if (g_legacy) gl.BindAttribLocation(p, kPosAttrib, "aPos");
     gl.LinkProgram(p);
     gl.DeleteShader(vs);
     gl.DeleteShader(fs);
@@ -249,12 +305,15 @@ void setLinear(GLuint tex) {
 }  // namespace
 
 bool GlassGl::init(const char* glslVersion, std::string& error) {
-    // "#version 130" or newer: in/out and gl_VertexID
-    if (!glslVersion || std::strncmp(glslVersion, "#version ", 9) != 0 || std::atoi(glslVersion + 9) < 130) {
-        error = "needs OpenGL 3";
+    // "#version 130" or newer: in/out and gl_VertexID; "#version 120" (OpenGL 2.1, older Intel
+    // graphics): the same shaders in GLSL 1.20, the triangle from a vertex buffer
+    const int version = glslVersion && std::strncmp(glslVersion, "#version ", 9) == 0 ? std::atoi(glslVersion + 9) : 0;
+    if (version < 120) {
+        error = "needs OpenGL 2.1";
         return false;
     }
-    if (!loadGl()) {
+    g_legacy = version < 130;
+    if (!loadGl(g_legacy)) {
         error = "OpenGL functions missing";
         return false;
     }
@@ -277,7 +336,15 @@ bool GlassGl::init(const char* glslVersion, std::string& error) {
     m_uLight = gl.GetUniformLocation(m_glass, "uLight");
     m_uScale = gl.GetUniformLocation(m_glass, "uScale");
     m_uThick = gl.GetUniformLocation(m_glass, "uThick");
-    gl.GenVertexArrays(1, &m_vao);
+    if (g_legacy) {
+        const float corners[] = {-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
+        gl.GenBuffers(1, &m_vbo);
+        gl.BindBuffer(kArrayBuffer, m_vbo);
+        gl.BufferData(kArrayBuffer, sizeof corners, corners, kStaticDraw);
+        gl.BindBuffer(kArrayBuffer, 0);
+    } else {
+        gl.GenVertexArrays(1, &m_vao);
+    }
     return true;
 }
 
@@ -287,7 +354,8 @@ void GlassGl::free() {
     if (m_glass) gl.DeleteProgram(m_glass);
     m_blur = m_glass = 0;
     if (m_vao) gl.DeleteVertexArrays(1, &m_vao);
-    m_vao = 0;
+    if (m_vbo) gl.DeleteBuffers(1, &m_vbo);
+    m_vao = m_vbo = 0;
     for (Slot& s : m_slots) freeSlot(s);
 }
 
@@ -374,7 +442,14 @@ void GlassGl::draw(ImVec4 rect, float radius, float alpha, bool light, bool thic
         glViewport(vp[0], vp[1], vp[2], vp[3]);
         return;
     }
-    gl.BindVertexArray(m_vao);
+    if (g_legacy) {
+        // (ImGui's ResetRenderState after the glass sets its own buffer and attributes again)
+        gl.BindBuffer(kArrayBuffer, m_vbo);
+        gl.VertexAttribPointer(kPosAttrib, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+        gl.EnableVertexAttribArray(kPosAttrib);
+    } else {
+        gl.BindVertexArray(m_vao);
+    }
     gl.UseProgram(m_blur);
     gl.Uniform1i(m_uBlurTex, 0);
     glViewport(0, 0, w, h);
@@ -435,6 +510,10 @@ void GlassGl::draw(ImVec4 rect, float radius, float alpha, bool light, bool thic
     gl.Uniform1f(m_uScale, sx);
     gl.Uniform1f(m_uThick, thick ? 1.0f : 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (g_legacy) {
+        gl.DisableVertexAttribArray(kPosAttrib);
+        gl.BindBuffer(kArrayBuffer, 0);
+    }
 
     glViewport(vp[0], vp[1], vp[2], vp[3]);  // (ImGui's own state: its ResetRenderState after this)
 }

@@ -121,6 +121,9 @@ bool RenderThread::start(SDL_Window* window, SDL_GLContext gl, MpvPlayer& player
             std::string why;
             m_glassOk = m_glassGl.init(glsl.c_str(), why);
             if (!m_glassOk && m_trace) m_trace("no glass behind the controls: %s", why.c_str());
+            // (always in the log, as the sphere's line: the trace isn't on yet for everyone)
+            std::fprintf(stderr, m_glassOk ? "[glass] on (%s)\n" : "[glass] off: %s\n",
+                         m_glassOk ? glsl.c_str() : why.c_str());
         }
         macGLUnlock();
         done(true, {});
