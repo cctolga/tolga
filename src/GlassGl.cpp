@@ -318,6 +318,14 @@ bool GlassGl::init(const char* glslVersion, std::string& error) {
     {
         const char* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
         m_fragileResize = vendor && std::strstr(vendor, "Intel");
+        // Older Intel drivers that only give OpenGL 2.1 (ig4icd64.dll 8.15.x) crash inside the
+        // driver when the window goes full screen with the glass on, so those get no glass.
+        // TOLGA_GLASS_FORCE=1 turns it on anyway, for testing.
+        const char* force = std::getenv("TOLGA_GLASS_FORCE");
+        if (m_fragileResize && g_legacy && !(force && std::strcmp(force, "1") == 0)) {
+            error = "Intel graphics with OpenGL 2.1 on Windows: its driver crashes going full screen";
+            return false;
+        }
         if (m_fragileResize) std::fprintf(stderr, "[glass] Intel graphics on Windows: waits out size changes\n");
     }
 #endif
