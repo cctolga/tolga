@@ -183,6 +183,7 @@ struct App {
     int redrawFrames = 2;
     int fittedW = 0, fittedH = 0;   // video size the window was last fitted to
     int subPos = 100;               // current mpv sub-pos
+    bool fullscreenOnRelease = false;  // a double-click on the video: toggled when the button comes up
     struct { bool armed = false, moving = false; float mouseX = 0, mouseY = 0; int winX = 0, winY = 0; } winDrag;
     struct { bool on = false; int x = 0, y = 0, w = 0, h = 0; } pip;
     int artIndex = -1;

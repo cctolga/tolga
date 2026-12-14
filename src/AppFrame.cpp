@@ -246,9 +246,12 @@ bool App::handleEvent(const SDL_Event& e) {
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            // a double-click on the video: full screen when the button comes up again, as with the
+            // control bar's button (Windows, old Intel OpenGL driver: switching while the button
+            // was still down crashed in the driver, ig4icd64.dll)
             if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 2 && !overlay.wantsMouse() &&
                 !overlay.overPanel(e.button.x, e.button.y) && !player.state().idle)
-                toggleFullscreen();
+                fullscreenOnRelease = true;
             // pressing on the video (not on controls) may start moving the window
             if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 1 && !overlay.wantsMouse() &&
                 !overlay.overPanel(e.button.x, e.button.y) && !fullscreen) {
@@ -271,6 +274,10 @@ bool App::handleEvent(const SDL_Event& e) {
             }
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.button == SDL_BUTTON_LEFT && fullscreenOnRelease) {
+                fullscreenOnRelease = false;
+                toggleFullscreen();
+            }
             if (e.button.button == SDL_BUTTON_LEFT) {
                 if (winDrag.moving) {  // land exactly where the mouse let go
                     float mx = 0, my = 0;
