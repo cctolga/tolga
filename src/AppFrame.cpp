@@ -621,6 +621,14 @@ OverlayActions App::drawFrame() {
         if (overlay.networkOpen()) overlay.setNetwork({dlna.servers(), dlna.searching(), dlna.listing()});
         overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
     }
+    // the idle screen a little see-through (macOS through Metal; Windows and Linux where the
+    // window was made with alpha; TOLGA_SEE_THROUGH=0: not)
+    static const bool seeThroughOff = [] { const char* v = std::getenv("TOLGA_SEE_THROUGH"); return v && *v == '0'; }();
+    const bool seeThrough = st.idle && !seeThroughOff &&
+                            (macMetalActive() || (SDL_GetWindowFlags(window) & SDL_WINDOW_TRANSPARENT) != 0);
+    overlay.setSeeThrough(seeThrough);
+    renderer.setSeeThrough(seeThrough);
+    macSetSeeThrough(window, seeThrough);
     OverlayActions act;
     {
         SlowTrace t("overlay.draw");
@@ -862,7 +870,9 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
         int winW = 0, winH = 0;
         SDL_GetWindowSize(window, &winW, &winH);
         if (winH > 0)
-            wantPos = std::clamp(100 - int(100.0f * Overlay::controlsHeight() * uiScale(window) / winH), 50, 100);
+            // (plus room above the bar: its glass bends in what lies up to 38 points beyond its
+            // edge, and a subtitle line right above it showed squeezed into the rim)
+            wantPos = std::clamp(100 - int(100.0f * (Overlay::controlsHeight() + 40.0f) * uiScale(window) / winH), 45, 100);
     }
     if (wantPos != subPos) {
         player.setSubPos(wantPos);

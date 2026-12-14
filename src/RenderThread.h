@@ -68,6 +68,8 @@ public:
     // (ResetRenderState after it).
     bool glassOnGpu() const { return m_glassOk; }
     float glassLuminance() const { return m_glassGl.luminance(); }  // (any thread; -1: not yet)
+    // with no video, the background starts see-through (macOS: the idle screen's window)
+    void setSeeThrough(bool on) { m_seeThrough = on; }
     static void glassCallback(const ImDrawList*, const ImDrawCmd* cmd);
     // packed into the pointer itself: alpha (thousandths + 1), light, thick, measure, slot, radius
     static void* glassData(float alpha, bool light, float radius, int slot, bool thick, bool measure) {
@@ -135,7 +137,8 @@ private:
     GlassGl m_glassGl;
     std::atomic<bool> m_glassOk{false};
     struct GlassCmd { RenderThread* self; float alpha, radius; bool light, thick, measure; int slot; };
-    std::vector<GlassCmd> m_glassCmds;  // (drawContent: what glassCallback gets, per command)
+    std::vector<GlassCmd> m_glassCmds;
+    std::atomic<bool> m_seeThrough{false};  // (drawContent: what glassCallback gets, per command)
     std::string m_sphereGpuWhy;
 
     // render thread only

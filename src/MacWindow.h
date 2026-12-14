@@ -19,6 +19,10 @@ void macOnFullscreenTransition(SDL_Window* window, void (*handler)(bool starting
 void macNoteWindowedFrame(SDL_Window* window);
 void macSetTitlebarAlpha(SDL_Window* window, float alpha);  // 0 = hidden (and not clickable), 1 = shown
 void macSetAppearance(SDL_Window* window, bool light);     // the title bar in Tolga's light or dark look
+// The window drawn see-through where the picture is (the idle screen's background is partly
+// transparent): the desktop shows behind it. Only with the picture shown through Metal. Main
+// thread; does nothing when `on` is as it was.
+void macSetSeeThrough(SDL_Window* window, bool on);
 // The size of the OpenGL drawable in pixels and its pixels per point, read from the view
 // itself. While the window zooms or goes fullscreen, SDL's window and pixel sizes can come
 // from different moments of the animation; this one always matches what is drawn.
@@ -76,6 +80,7 @@ inline void macOnFullscreenTransition(SDL_Window*, void (*)(bool)) {}
 inline void macNoteWindowedFrame(SDL_Window*) {}
 inline void macSetTitlebarAlpha(SDL_Window*, float) {}
 inline void macSetAppearance(SDL_Window*, bool) {}
+inline void macSetSeeThrough(SDL_Window*, bool) {}
 inline bool macDrawableSize(SDL_Window*, int*, int*, float*) { return false; }
 inline void macSetGLContext(void*) {}
 inline bool macGLMakeCurrent(int) { return false; }

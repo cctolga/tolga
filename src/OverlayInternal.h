@@ -17,6 +17,9 @@ inline constexpr uint64_t kHideAfterMs = 2000;
 inline constexpr float    kFadeSeconds = 0.22f;
 inline constexpr float    kPanelH = 92.0f;
 inline constexpr float    kPanelBottom = 22.0f;
+// the side panel and the playlist float this far from the window's edges, with round corners
+inline constexpr float    kSidePanelGap = 10.0f;
+inline constexpr float    kSidePanelRadius = 18.0f;
 inline constexpr float    kBareTop = 36.0f;
 extern bool g_light;
 
@@ -73,6 +76,19 @@ void iconCast(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active, const
 void iconGear(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active);
 void iconPlaylist(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active);
 bool iconButton(const char* id, ImVec2 center, float radius, float alpha);
+// Liquid Glass touches for the controls on the glass
+// A value easing towards `target` (0..1 or a position), kept per `key` in the current window
+// across frames; while it moves, g_uiAnimUntil keeps the overlay drawing. `rate`: per second.
+float animateTo(ImGuiID key, float target, float rate, bool snapFirst = false);
+extern uint64_t g_uiAnimUntil;  // (SDL ticks)
+// A little pane of glass over what is behind: `fill` tinted body, a light upper half, a bright rim
+void glassBlob(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, ImU32 fill, float alpha);
+// Apple's slider handle: a white pill at rest; held, it swells into a clear lens with a bright
+// rim that shows the track through it, magnified. `c`: its centre on the track (trackA ..
+// trackB, `thick` wide, in `back`; filled in `fill` between fillA and fillB along it, screen x
+// for a level track, y for an upright one). `id`: the slider's item (keeps the animation).
+void liquidKnob(ImDrawList* dl, ImVec2 c, ImGuiID id, bool shown, bool held, float alpha, ImVec2 trackA,
+                ImVec2 trackB, float thick, ImU32 back, float fillA, float fillB, ImU32 fill);
 bool thinSlider(const char* id, ImVec2 pos, float width, float& value, float alpha, bool* released = nullptr, float* hoverValue = nullptr);
 const char* findSystemFont();
 std::vector<const char*> findFallbackFonts();

@@ -101,6 +101,8 @@ bool Overlay::delayCard(const char* id, double value, float inner, double& chang
 
     ImGui::SetCursorScreenPos({x0 - 8, ty - 14});
     ImGui::InvisibleButton("##track", {x1 - x0 + 16, 28});
+    const ImGuiID knobId = ImGui::GetItemID();
+    const bool held = ImGui::IsItemActive();
     if (ImGui::IsItemActive()) {
         double v = (ImGui::GetIO().MousePos.x - x0) / (x1 - x0) * 2 * range - range;
         v = std::clamp(v, -double(range), double(range));
@@ -111,7 +113,12 @@ bool Overlay::delayCard(const char* id, double value, float inner, double& chang
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) { changed = 0.0; edited = true; }
     const double shown = edited ? changed : value;
     const float kx = x0 + (x1 - x0) * float((std::clamp(shown, -double(range), double(range)) + range) / (2 * range));
-    dl->AddRectFilled({kx - 4, ty - 10}, {kx + 4, ty + 10}, TC(255, 255, 255, 250), 4.0f);
+    {
+        const ImU32 accent = ImGui::GetColorU32(ImGuiCol_SliderGrab);
+        const float mid = (x0 + x1) * 0.5f;
+        dl->AddLine({std::min(mid, kx), ty}, {std::max(mid, kx), ty}, accent, 3.0f);
+        liquidKnob(dl, {kx, ty}, knobId, true, held, 1.0f, {x0, ty}, {x1, ty}, 3.0f, TC(255, 255, 255, 45), mid, kx, accent);
+    }
 
     char buf[32];
     std::snprintf(buf, sizeof buf, "%gs", std::round(shown * 10.0) / 10.0);
@@ -214,6 +221,8 @@ void Overlay::equalizerCard(float inner, OverlayActions& out) {
         ImGui::SetCursorScreenPos({x - 12, top - 8});
         ImGui::PushID(b);
         ImGui::InvisibleButton("##band", {24, bottom - top + 16});
+        const ImGuiID knobId = ImGui::GetItemID();
+        const bool held = ImGui::IsItemActive();
         if (ImGui::IsItemActive()) {
             dragging = true;
             float g = (zeroY - ImGui::GetIO().MousePos.y) / ((bottom - top) * 0.5f) * 12.0f;
@@ -234,7 +243,11 @@ void Overlay::equalizerCard(float inner, OverlayActions& out) {
         }
         ImGui::PopID();
         const float ky = zeroY - m_eqGains[b] / 12.0f * (bottom - top) * 0.5f;
-        dl->AddRectFilled({x - 9, ky - 4}, {x + 9, ky + 4}, TC(255, 255, 255, 250), 4.0f);
+        {
+            const ImU32 accent = ImGui::GetColorU32(ImGuiCol_SliderGrab);
+            dl->AddLine({x, std::min(zeroY, ky)}, {x, std::max(zeroY, ky)}, accent, 3.0f);
+            liquidKnob(dl, {x, ky}, knobId, true, held, 1.0f, {x, top}, {x, bottom}, 3.0f, TC(255, 255, 255, 45), zeroY, ky, accent);
+        }
         // frequency label
         const float f = MpvPlayer::kEqFrequencies[b];
         const std::string fl = f < 1000 ? std::to_string(int(f)) : std::to_string(int(f / 1000)) + "k";
@@ -325,6 +338,8 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         dl->AddLine({x0, ty}, {x1, ty}, TC(255, 255, 255, 45), 3.0f);
         ImGui::SetCursorScreenPos({x0 - 8, ty - 14});
         ImGui::InvisibleButton("##speed", {x1 - x0 + 16, 28});
+        const ImGuiID knobId = ImGui::GetItemID();
+        const bool held = ImGui::IsItemActive();
         double shown = st.speed;
         if (ImGui::IsItemActive()) {
             const double f = std::clamp(double((ImGui::GetIO().MousePos.x - x0) / (x1 - x0)), 0.0, 1.0);
@@ -337,7 +352,11 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
         }
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) { out.setSpeed = true; out.speed = 1.0; }
         const float kx = toX(std::clamp(shown, 0.25, 16.0));
-        dl->AddRectFilled({kx - 4, ty - 10}, {kx + 4, ty + 10}, TC(255, 255, 255, 250), 4.0f);
+        {
+            const ImU32 accent = ImGui::GetColorU32(ImGuiCol_SliderGrab);
+            dl->AddLine({x0, ty}, {kx, ty}, accent, 3.0f);
+            liquidKnob(dl, {kx, ty}, knobId, true, held, 1.0f, {x0, ty}, {x1, ty}, 3.0f, TC(255, 255, 255, 45), x0, kx, accent);
+        }
         char buf[32];
         std::snprintf(buf, sizeof buf, "%gx", std::round(shown * 100.0) / 100.0);
         const ImVec2 vs = ImGui::CalcTextSize(buf);
@@ -433,6 +452,8 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
             ImGui::SetCursorScreenPos({x0 - 8, cy - 12});
             ImGui::PushID(r.prop);
             ImGui::InvisibleButton("##pic", {x1 - x0 + 16, 24});
+            const ImGuiID knobId = ImGui::GetItemID();
+            const bool held = ImGui::IsItemActive();
             int v = r.value;
             if (ImGui::IsItemActive()) {
                 v = int(std::round((ImGui::GetIO().MousePos.x - x0) / (x1 - x0) * 200.0f - 100.0f));
@@ -445,7 +466,12 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
                 if (ImGui::IsMouseDoubleClicked(0)) { out.pictureProperty = r.prop; out.pictureValue = 0; }
             }
             const float kx = x0 + (x1 - x0) * (v + 100) / 200.0f;
-            dl->AddCircleFilled({kx, cy}, 8.0f, TC(255, 255, 255, 245), 24);
+            {
+                const ImU32 accent = ImGui::GetColorU32(ImGuiCol_SliderGrab);
+                const float mid = (x0 + x1) * 0.5f;
+                dl->AddLine({std::min(mid, kx), cy}, {std::max(mid, kx), cy}, accent, 3.0f);
+                liquidKnob(dl, {kx, cy}, knobId, true, held, 1.0f, {x0, cy}, {x1, cy}, 3.0f, TC(255, 255, 255, 45), mid, kx, accent);
+            }
             // reset button
             const ImVec2 rc{p.x + inner - 26, cy};
             ImGui::SetCursorScreenPos({rc.x - 11, rc.y - 11});
@@ -464,29 +490,33 @@ void Overlay::videoCards(const PlayerState& st, float inner, OverlayActions& out
 }
 
 void Overlay::drawPlaylist(const PlayerState& st, const PlaylistView& pl, OverlayActions& out) {
-    const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float w = panelWidth(size.x);
-    const float x = m_leftVisibleW - w;
+    // a pane of its own: kSidePanelGap from the window's edges and below the title bar, round corners
+    // (`size.y` is its bottom here)
+    const float g = kSidePanelGap, y0 = topInset() + g;
+    const ImVec2 size{ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y - g};
+    const float w = panelWidth(size.x) - 2.0f * g;
+    const float x = m_leftVisibleW - panelWidth(size.x) + g;
 
-    ImGui::SetNextWindowPos({x, 0});
-    ImGui::SetNextWindowSize({w, size.y});
+    ImGui::SetNextWindowPos({x, y0});
+    ImGui::SetNextWindowSize({w, size.y - y0});
     ImGui::PushStyleColor(ImGuiCol_WindowBg, glassOn() ? TV(0, 0, 0, 0) : TV(0.12f, 0.12f, 0.14f, 0.99f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, kSidePanelRadius);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::Begin("##playlist", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
-    glassBehind(2, 0.0f, true, 1.0f);
+    const bool listGlass = glassBehind(2, kSidePanelRadius, true, 1.0f);
     m_menuOpen = true;
     const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     if (hovered) m_hoveringPanel = true;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddLine({x + w - 1, 0}, {x + w - 1, size.y}, TC(255, 255, 255, 26));
+    if (!listGlass)  // (the glass has its own rim)
+        dl->AddRect({x, y0}, {x + w, size.y}, TC(255, 255, 255, 26), kSidePanelRadius);
     const ImU32 white = TC(255, 255, 255, 235);
 
     // ---- header: [playlist | chapters] tabs, close button on the right
-    const float hy = 18.0f + topInset();
+    const float hy = y0 + 14.0f;
     const ImVec2 t0{x + 20, hy};
     dl->AddRectFilled(t0, {t0.x + 96, t0.y + 36}, TC(255, 255, 255, 18), 18.0f);
     for (int i = 0; i < 2; ++i) {
@@ -497,7 +527,10 @@ void Overlay::drawPlaylist(const PlayerState& st, const PlaylistView& pl, Overla
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         const bool sel = (i == 1) == m_chaptersTab;
-        if (sel || hov) dl->AddRectFilled(a, {a.x + 44, a.y + 28}, TC(255, 255, 255, sel ? 34 : 16), 14.0f);
+        if (sel) {  // a capsule of glass that slides to the selected tab
+            const float ax = animateTo(ImGui::GetID("##plpill"), m_chaptersTab ? 44.0f : 0.0f, 18.0f, true);
+            glassBlob(dl, {t0.x + 4 + ax, a.y}, {t0.x + 4 + ax + 44, a.y + 28}, 14.0f, TC(255, 255, 255, 34), 1.0f);
+        } else if (hov) dl->AddRectFilled(a, {a.x + 44, a.y + 28}, TC(255, 255, 255, 16), 14.0f);
         const ImVec2 ic{a.x + 22, a.y + 14};
         if (i == 0) iconPlaylist(dl, ic, 18, white, false);
         else        iconChapters(dl, ic, white);

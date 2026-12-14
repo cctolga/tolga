@@ -462,28 +462,33 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
                             OverlayActions& out) {
     (void)airplay;
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float w = panelWidth(size.x);
-    const float x = size.x - m_panelVisibleW;
+    // a pane of its own: kSidePanelGap from the window's edges and below the title bar, round corners
+    const float g = kSidePanelGap, y0 = topInset() + g;
+    const float w = panelWidth(size.x) - 2.0f * g;
+    const float x = size.x - m_panelVisibleW + g;
 
-    ImGui::SetNextWindowPos({x, 0});
-    ImGui::SetNextWindowSize({w, size.y});
+    ImGui::SetNextWindowPos({x, y0});
+    ImGui::SetNextWindowSize({w, size.y - y0 - g});
     ImGui::PushStyleColor(ImGuiCol_WindowBg, glassOn() ? TV(0, 0, 0, 0) : TV(0.12f, 0.12f, 0.14f, 0.99f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20, 18 + topInset()});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, kSidePanelRadius);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20, 14});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f);
     ImGui::Begin("##sidepanel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                  ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
-    glassBehind(1, 0.0f, true, 1.0f);
+    const bool sideGlass = glassBehind(1, kSidePanelRadius, true, 1.0f);
     m_menuOpen = true;
     const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     if (hovered) m_hoveringPanel = true;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddLine({x, 0}, {x, size.y}, TC(255, 255, 255, 26));
+    if (!sideGlass)  // (the glass has its own rim)
+        dl->AddRect({x, y0}, {x + w, size.y - g}, TC(255, 255, 255, 26), kSidePanelRadius);
     const float inner = w - 40.0f;
     const ImVec2 top = ImGui::GetCursorScreenPos();
+    // what scrolls stops short of the round lower corners (ImGui clips at the window's edge)
+    ImGui::PushClipRect({x, y0}, {x + w, size.y - g - 12.0f}, true);
 
     // ---- header: close button on the left, tabs on the right
     const ImVec2 closeC{top.x + 18, top.y + 18};
@@ -534,6 +539,20 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
     const ImVec2 t0{tx, top.y}, t1{tx + tabsW, top.y + 36};
     dl->AddRectFilled(t0, t1, TC(255, 255, 255, 18), 18.0f);
     tx += 4;
+    {
+        // the selected tab: a capsule of glass that slides to it (and stretches for its label)
+        float sx = tx, sw = tabW;
+        for (const Tab& t : tabs) {
+            const bool sel = t.tab == m_panelTab;
+            const float tw = sel && withLabel ? tabW + selLabelW : tabW;
+            if (sel) { sw = tw; break; }
+            sx += tw;
+        }
+        const ImGuiID key = ImGui::GetID("##tabpill");
+        const float ax = animateTo(key, sx - tx, 18.0f, true) + tx;
+        const float aw = animateTo(key + 1, sw, 18.0f, true);
+        glassBlob(dl, {ax, top.y + 4}, {ax + aw, top.y + 32}, 14.0f, TC(255, 255, 255, 34), 1.0f);
+    }
     for (const Tab& t : tabs) {
         const bool sel = t.tab == m_panelTab;
         const bool off = sound && t.tab == PanelTab::Subtitles;
@@ -543,7 +562,7 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         if (ImGui::InvisibleButton("##tab", {tw, 28}) && !off) m_panelTab = t.tab;
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
-        if (sel || (hov && !off)) dl->AddRectFilled({tx, top.y + 4}, {tx + tw, top.y + 32}, TC(255, 255, 255, sel ? 34 : 16), 14.0f);
+        if (!sel && hov && !off) dl->AddRectFilled({tx, top.y + 4}, {tx + tw, top.y + 32}, TC(255, 255, 255, 16), 14.0f);
         const ImVec2 ic{tx + tabW * 0.5f, top.y + 18};
         const ImU32 c = TC(255, 255, 255, off ? 70 : 235);
         if (t.tab == PanelTab::Video)      iconPicture(dl, ic, c);
@@ -884,6 +903,7 @@ void Overlay::drawSidePanel(const PlayerState& st, const AirPlayView& airplay, c
         ImGui::Dummy({0, 24});
     }
 
+    ImGui::PopClipRect();
     ImGui::End();
 
     // A click on the video (outside the panel and the control bar) closes the panel.

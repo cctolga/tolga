@@ -211,6 +211,9 @@ public:
     bool glassAt(ImDrawList* dl, ImVec2 p0, ImVec2 p1, int slot, float radius, bool thick, float alpha,
                  bool measure = false);
     bool glassOn() const { return m_glassCallback && ImGui::GetPlatformIO().DrawCallback_ResetRenderState; }
+    // the window is see-through where nothing is drawn (macOS, the idle screen): its
+    // background is drawn partly transparent then
+    void setSeeThrough(bool on) { m_seeThrough = on; }
     void setSphereGpu(ImDrawCallback callback, std::function<void(const SphereParams&)> sink) {
         m_sphereCallback = callback;
         m_sphereParamsSink = std::move(sink);
@@ -462,7 +465,8 @@ private:
     std::function<void(int, int, const std::vector<uint8_t>&)> m_sphereSink;
     ImDrawCallback m_sphereCallback = nullptr;
     ImDrawCallback m_glassCallback = nullptr;
-    int m_glassInk = -1;  // -1: by the theme, 0: light ink, 1: dark ink (setGlassLuma)
+    int m_glassInk = -1;
+    bool m_seeThrough = false;  // -1: by the theme, 0: light ink, 1: dark ink (setGlassLuma)
     std::function<void(const SphereParams&)> m_sphereParamsSink;
     void drawGlow(const PlayerState& st, float dt);
     float    m_alpha = 1.0f;
@@ -488,6 +492,7 @@ private:
     float       m_panelVisibleW = 0.0f;
     // playlist (left side)
     bool        m_playlistOpen = false;
+    bool        m_wasPlaylistOpen = false;  // (as it was the frame before: which panel opened last)
     float       m_playlistAnim = 0.0f;
     float       m_leftVisibleW = 0.0f;
     bool        m_chaptersTab = false;

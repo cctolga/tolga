@@ -637,6 +637,58 @@ bool macMetalAttach(SDL_Window* window, void* sdlGlContext) {
 
 bool macMetalActive() { return g_mtlLayer != nil; }
 
+void macSetSeeThrough(SDL_Window* window, bool on) {
+    static int state = -1;
+    if (!g_mtlLayer) return;
+    NSWindow* win = nsWindowOf(window);
+    if (!win) return;
+    if (state == int(on)) {
+        // something (SDL, AppKit) may make the window or the layers opaque again: noticed and undone
+        if (on) {
+            const bool winOpaque = win.isOpaque, layerOpaque = g_mtlLayer.isOpaque;
+            const double sdlBg = win.contentView.layer && win.contentView.layer.backgroundColor
+                                     ? CGColorGetAlpha(win.contentView.layer.backgroundColor) : 0.0;
+            if (winOpaque || layerOpaque || sdlBg > 0.0) {
+                static int told = 0;
+                if (told++ < 5)
+                    fprintf(stderr, "[mac] see-through: made opaque again (window %d, layer %d, SDL's view bg %.2f): undone\n",
+                            int(winOpaque), int(layerOpaque), sdlBg);
+                state = -1;  // (set again below)
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
+    }
+    state = int(on);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    win.opaque = !on;
+    win.backgroundColor = on ? [NSColor clearColor] : [NSColor blackColor];
+    g_mtlLayer.opaque = !on;
+    CGColorRef bgc = CGColorCreateGenericRGB(0, 0, 0, on ? 0 : 1);
+    g_mtlLayer.backgroundColor = bgc;
+    // SDL's own view under the picture: its OpenGL layer is filled black (seen in the list
+    // below: layer.bg alpha 1), which hid the desktop
+    NSView* sdlView = win.contentView;
+    if (sdlView.layer) {
+        sdlView.layer.backgroundColor = bgc;
+        sdlView.layer.opaque = NO;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    if (g_gl) {
+        const GLint opacity = on ? 0 : 1;
+        [g_gl setValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
+    }
+#pragma clang diagnostic pop
+    CGColorRelease(bgc);
+    [CATransaction commit];
+    fprintf(stderr, "[mac] see-through %s (SDL's view layer bg alpha now %.2f)\n", on ? "on" : "off",
+            sdlView.layer && sdlView.layer.backgroundColor ? CGColorGetAlpha(sdlView.layer.backgroundColor) : -1.0);
+}
+
 // main thread (macDrawableSize): the layer follows the view
 static void macMetalResize(int w, int h, double scale) {
     if (!g_mtlLayer) return;

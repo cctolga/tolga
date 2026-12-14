@@ -514,7 +514,7 @@ void RenderThread::draw(const Frame& f, bool newVideoFrame) {
 
 void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
     glViewport(0, 0, w, h);
-    glClearColor(0, 0, 0, 1);
+    glClearColor(0, 0, 0, !f.video && m_seeThrough ? 0.0f : 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     if (f.video) m_player->render(fbo, w, h, false);  // (its time waited for already, in run())
     if (g_bindFramebuffer) g_bindFramebuffer(0x8D40 /* GL_FRAMEBUFFER */, unsigned(fbo));  // the controls go there too

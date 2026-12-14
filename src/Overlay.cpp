@@ -331,6 +331,16 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
 
     // side panel slides in over ~0.18 s; the control bar moves into the space left of it
     if (st.idle) m_panelOpen = false;
+    // Both open but no room left between them for the control bar (a narrow window): the one
+    // opened before closes (the bar went under the side panel)
+    {
+        const float dw = ImGui::GetIO().DisplaySize.x;
+        if (m_panelOpen && m_playlistOpen && dw - 2.0f * panelWidth(dw) < kBarMinW + 32.0f) {
+            if (!m_wasPlaylistOpen) m_panelOpen = false;  // the playlist just opened
+            else m_playlistOpen = false;
+        }
+        m_wasPlaylistOpen = m_playlistOpen;
+    }
     m_panelAnim = std::clamp(m_panelAnim + (m_panelOpen ? 1.0f : -1.0f) * dt / 0.18f, 0.0f, 1.0f);
     {
         const float dw = ImGui::GetIO().DisplaySize.x;
@@ -386,7 +396,7 @@ bool Overlay::isAnimating() const {
                              (m_playlistOpen ? m_playlistAnim < 1.0f : m_playlistAnim > 0.0f);
     const uint64_t now = SDL_GetTicks();
     const bool toastFading = now < m_toastUntil && (now + 400 >= m_toastUntil || now < m_toastShownAt + 150);  // (and shown at once)
-    return m_alpha != m_targetAlpha || panelMoving || toastFading;
+    return m_alpha != m_targetAlpha || panelMoving || toastFading || now < g_uiAnimUntil;
 }
 
 void Overlay::togglePanel(PanelTab tab) {

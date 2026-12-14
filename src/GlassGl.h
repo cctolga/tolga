@@ -23,7 +23,7 @@ public:
     // `slot`: which window (0..kSlots-1, each keeps its own textures: they differ in size);
     // `thick`: a panel with text in the look's own colors (its tint follows the brightness behind it); `measure`: this one's
     // brightness is what luminance() tells (the control bar).
-    static constexpr int kSlots = 5;
+    static constexpr int kSlots = 8;
     void draw(ImVec4 rect, float radius, float alpha, bool light, bool thick, bool measure, int slot,
               ImVec2 displayPos, ImVec2 fbScale, int fbW, int fbH);
 

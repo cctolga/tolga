@@ -69,8 +69,11 @@ bool customFrame() {
 }
 
 uint64_t windowFlags(bool transparent) {
-    if (!customFrame()) return 0;
-    return SDL_WINDOW_BORDERLESS | (transparent ? SDL_WINDOW_TRANSPARENT : 0);
+    // (transparent: Linux for its round corners and the see-through idle screen, Windows for the
+    // latter; a window of its own frame only on Linux)
+    const uint64_t t = transparent ? SDL_WINDOW_TRANSPARENT : 0;
+    if (!customFrame()) return t;
+    return SDL_WINDOW_BORDERLESS | t;
 }
 
 void setup(SDL_Window* window, float barH, float buttonsW) {

@@ -548,10 +548,13 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     ImDrawList* bg = ImGui::GetBackgroundDrawList();
 
     // soft vertical gradient instead of flat black
+    // (see-through: the desktop shows a little through the background; the glass panes on it
+    // still bend only what is drawn here)
+    const int bgA = m_seeThrough ? 205 : 255;
     bg->AddRectFilledMultiColor({0, 0}, size,
-        TC(28, 29, 36, 255), TC(28, 29, 36, 255),
-        TC(12, 12, 15, 255), TC(12, 12, 15, 255));
-
+        TC(28, 29, 36, bgA), TC(28, 29, 36, bgA),
+        TC(12, 12, 15, bgA), TC(12, 12, 15, bgA));
+    const bool glass = glassOn();
     ImFont* font = ImGui::GetFont();
 
     // recently opened files under the button, as many as fit
@@ -611,7 +614,11 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
         ImGui::SetCursorScreenPos(pos);
         const bool clicked = ImGui::InvisibleButton(id, sz);
         const bool hov = ImGui::IsItemHovered();
-        dl->AddRectFilled(pos, {pos.x + sz.x, pos.y + sz.y}, hov ? TC(255, 255, 255, 46) : TC(255, 255, 255, 26), sz.y * 0.5f);
+        if (glass && glassAt(dl, pos, {pos.x + sz.x, pos.y + sz.y}, 5, sz.y * 0.5f, false, 1.0f)) {
+            if (hov) dl->AddRectFilled(pos, {pos.x + sz.x, pos.y + sz.y}, TC(255, 255, 255, 22), sz.y * 0.5f);
+        } else {
+            dl->AddRectFilled(pos, {pos.x + sz.x, pos.y + sz.y}, hov ? TC(255, 255, 255, 46) : TC(255, 255, 255, 26), sz.y * 0.5f);
+        }
         dl->AddText({pos.x + 20, pos.y + (sz.y - tsz.y) * 0.5f}, TC(255, 255, 255, 235), text);
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         return clicked;
@@ -630,7 +637,10 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
         if (ImGui::InvisibleButton("##continue", {w, h})) out.continuePlaylist = true;
         const bool ch = ImGui::IsItemHovered();
         if (ch) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        dl->AddRectFilled(r0, r1, TC(92, 225, 214, ch ? 54 : 34), 12.0f);
+        if (glass && glassAt(dl, r0, r1, 6, 12.0f, false, 1.0f))
+            dl->AddRectFilled(r0, r1, TC(92, 225, 214, ch ? 40 : 24), 12.0f);  // (its color, over the glass)
+        else
+            dl->AddRectFilled(r0, r1, TC(92, 225, 214, ch ? 54 : 34), 12.0f);
         // play triangle
         const float px = x0 + 20, py = y + h * 0.5f;
         dl->AddTriangleFilled({px - 5, py - 7}, {px - 5, py + 7}, {px + 7, py}, TC(92, 225, 214, 255));
@@ -655,6 +665,10 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
         const float w = std::min(460.0f, size.x - 60.0f);
         const float x0 = c.x - w * 0.5f;
         float y = listTop + kListGap;
+        // the list on a pane of glass of its own (the header and the rows)
+        const ImVec2 card0{x0 - 8, y - 10}, card1{x0 + w + 8, y + kHeaderH + float(rows) * kRowH + 8};
+        if (glass)
+            glassAt(dl, card0, card1, 7, 14.0f, true, 1.0f);
         dl->AddText(font, 14.0f, {x0 + 12, y}, TC(255, 255, 255, 110), T("Recent"));
         y += kHeaderH;
         for (size_t i = 0; i < rows; ++i) {
@@ -883,8 +897,13 @@ void Overlay::drawTitleBar(const PlayerState& st) {
     // (over the video: real black and white, not the theme's colors: in the light theme col()
     // turns black into paper, a whitish haze over the picture)
     const auto raw = [](float v, float alpha) { return ImGui::GetColorU32(ImVec4(v, v, v, alpha)); };
-    dl->AddRectFilledMultiColor({0, 0}, {size.x, 90}, raw(0, 0.55f * a), raw(0, 0.55f * a), raw(0, 0), raw(0, 0));
-    dl->AddText(ImGui::GetFont(), 17.0f, {24, 20}, raw(1, 0.92f * a), st.title.c_str());
+    // over the video only, between the playlist and the side panel (it was drawn over the playlist)
+    const float x0 = m_leftVisibleW, x1 = size.x - m_panelVisibleW;
+    if (x1 - x0 < 60.0f) return;
+    dl->AddRectFilledMultiColor({x0, 0}, {x1, 90}, raw(0, 0.55f * a), raw(0, 0.55f * a), raw(0, 0), raw(0, 0));
+    dl->PushClipRect({x0, 0}, {x1 - 24.0f, 90}, true);
+    dl->AddText(ImGui::GetFont(), 17.0f, {x0 + 24, 20}, raw(1, 0.92f * a), st.title.c_str());
+    dl->PopClipRect();
 }
 
 void Overlay::drawWindowChrome(const PlayerState& st, OverlayActions& out) {

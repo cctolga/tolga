@@ -261,14 +261,99 @@ void iconPlaylist(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active) {
 }
 
 // Round hit area with a soft hover highlight. Returns true when clicked.
+uint64_t g_uiAnimUntil = 0;
+
+float animateTo(ImGuiID key, float target, float rate, bool snapFirst) {
+    ImGuiStorage* st = ImGui::GetStateStorage();
+    float* v = st->GetFloatRef(key, snapFirst ? -1e9f : 0.0f);
+    if (*v == -1e9f) *v = target;  // (first time: where it belongs, no slide in)
+    const float k = std::min(1.0f, ImGui::GetIO().DeltaTime * rate);
+    *v += (target - *v) * k;
+    if (std::fabs(target - *v) < 0.002f * std::max(1.0f, std::fabs(target))) *v = target;
+    else g_uiAnimUntil = SDL_GetTicks() + 60;
+    return *v;
+}
+
+void glassBlob(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, ImU32 fill, float alpha) {
+    if (alpha <= 0.01f) return;
+    const auto white = [&](float o) { return IM_COL32(255, 255, 255, int(std::clamp(o * alpha, 0.0f, 1.0f) * 255.0f)); };
+    dl->AddRectFilled(a, b, fill, r);
+    // light from above: the upper half a little brighter
+    dl->AddRectFilled({a.x + 1, a.y + 1}, {b.x - 1, (a.y + b.y) * 0.5f}, white(0.10f), r, ImDrawFlags_RoundCornersTop);
+    dl->AddRect(a, b, white(0.55f), r, 0, 1.0f);                            // the rim
+    dl->AddRect({a.x + 1.5f, a.y + 1.5f}, {b.x - 1.5f, b.y - 1.5f}, white(0.12f), std::max(0.0f, r - 1.5f), 0, 1.0f);
+    dl->AddLine({a.x + r * 0.7f, a.y + 2.0f}, {b.x - r * 0.7f, a.y + 2.0f}, white(0.45f), 1.0f);  // sheen
+}
+
 bool iconButton(const char* id, ImVec2 center, float radius, float alpha) {
     ImGui::SetCursorScreenPos({center.x - radius, center.y - radius});
     bool clicked = ImGui::InvisibleButton(id, {radius * 2, radius * 2});
-    if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
-        float a = ImGui::IsItemActive() ? 0.20f : 0.11f;
-        ImGui::GetWindowDrawList()->AddCircleFilled(center, radius, col(1, 1, 1, a, alpha), 32);
+    // a drop of glass under the icon: swells in on hover, a little more while pressed
+    const ImGuiID key = ImGui::GetItemID();
+    const bool hov = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    const float h = animateTo(key ^ 0x6A11u, hov ? 1.0f : 0.0f, 16.0f);
+    const float p = animateTo(key ^ 0x6A12u, ImGui::IsItemActive() ? 1.0f : 0.0f, 20.0f);
+    if (h > 0.01f) {
+        const float r = radius * (0.80f + 0.20f * h + 0.08f * p);
+        glassBlob(ImGui::GetWindowDrawList(), {center.x - r, center.y - r}, {center.x + r, center.y + r}, r,
+                  col(1, 1, 1, 0.07f + 0.10f * p, alpha * h), alpha * h);
     }
     return clicked;
+}
+
+void liquidKnob(ImDrawList* dl, ImVec2 c, ImGuiID id, bool shown, bool held, float alpha, ImVec2 trackA,
+                ImVec2 trackB, float thick, ImU32 back, float fillA, float fillB, ImU32 fill) {
+    const auto fade = [](ImU32 cc, float f) {
+        const float a = float((cc >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(f, 0.0f, 1.0f);
+        return (cc & ~IM_COL32_A_MASK) | (ImU32(a + 0.5f) << IM_COL32_A_SHIFT);
+    };
+    const float s = animateTo(id ^ 0x5A17C3u, shown || held ? 1.0f : 0.0f, 14.0f);
+    const float pr = animateTo(id ^ 0x91E36Bu, held ? 1.0f : 0.0f, 12.0f);
+    if (s <= 0.01f) return;
+    const float e = pr * pr * (3.0f - 2.0f * pr);
+    const float grow = 0.7f + 0.3f * s;
+    const float w = (24.0f + 14.0f * e) * grow, h = (15.0f + 9.0f * e) * grow, r = h * 0.5f;
+    const ImVec2 p0{c.x - w * 0.5f, c.y - h * 0.5f}, p1{c.x + w * 0.5f, c.y + h * 0.5f};
+    const float a = alpha * s;
+    // a soft shadow under it, deeper when lifted
+    for (int i = 3; i >= 1; --i) {
+        const float g = float(i) * (1.2f + 1.6f * e);
+        dl->AddRectFilled({p0.x - g * 0.5f, p0.y - g * 0.3f + 1.5f + e}, {p1.x + g * 0.5f, p1.y + g * 0.6f + 1.5f + e},
+                          IM_COL32(0, 0, 0, int(a * (14.0f + 8.0f * e) * float(4 - i))), r + g * 0.5f);
+    }
+    // the pill: white, going clear as it is held
+    dl->AddRectFilled(p0, p1, IM_COL32(255, 255, 255, int(a * 255.0f * (1.0f - 0.92f * e))), r);
+    if (e <= 0.01f) return;
+    // through the lens: the track, magnified (and its fill), within the pill
+    const bool level = std::fabs(trackB.x - trackA.x) >= std::fabs(trackB.y - trackA.y);
+    const float mag = 1.0f + 0.7f * e, bh = thick * mag * 0.5f;
+    auto magnify = [&](float v, float at) { return at + (v - at) * mag; };
+    ImVec2 q0, q1;
+    float f0 = 0.0f, f1 = 0.0f;
+    if (level) {
+        const float ins = r - std::sqrt(std::max(0.0f, r * r - bh * bh)) + 1.0f;
+        q0 = {std::max(p0.x + ins, magnify(std::min(trackA.x, trackB.x), c.x)), c.y - bh};
+        q1 = {std::min(p1.x - ins, magnify(std::max(trackA.x, trackB.x), c.x)), c.y + bh};
+        f0 = std::max(q0.x, magnify(std::min(fillA, fillB), c.x));
+        f1 = std::min(q1.x, magnify(std::max(fillA, fillB), c.x));
+    } else {
+        q0 = {c.x - bh, std::max(p0.y + 1.0f, magnify(std::min(trackA.y, trackB.y), c.y))};
+        q1 = {c.x + bh, std::min(p1.y - 1.0f, magnify(std::max(trackA.y, trackB.y), c.y))};
+        f0 = std::max(q0.y, magnify(std::min(fillA, fillB), c.y));
+        f1 = std::min(q1.y, magnify(std::max(fillA, fillB), c.y));
+    }
+    if (q1.x > q0.x && q1.y > q0.y) {
+        dl->AddRectFilled(q0, q1, fade(back, e * s), bh);
+        if (fillA != fillB && f1 > f0)
+            dl->AddRectFilled(level ? ImVec2{f0, q0.y} : ImVec2{q0.x, f0}, level ? ImVec2{f1, q1.y} : ImVec2{q1.x, f1},
+                              fade(fill, e * s), bh);
+    }
+    // the glass: a faint body, a bright rim, a fainter one inside, light along the top
+    dl->AddRectFilled(p0, p1, IM_COL32(255, 255, 255, int(a * 22.0f * e)), r);
+    dl->AddRect(p0, p1, IM_COL32(255, 255, 255, int(a * 230.0f * e)), r, 0, 1.0f);
+    dl->AddRect({p0.x + 1.5f, p0.y + 1.5f}, {p1.x - 1.5f, p1.y - 1.5f}, IM_COL32(255, 255, 255, int(a * 55.0f * e)),
+                std::max(0.0f, r - 1.5f), 0, 1.0f);
+    dl->AddLine({p0.x + r, p0.y + 2.5f}, {p1.x - r, p0.y + 2.5f}, IM_COL32(255, 255, 255, int(a * 130.0f * e)), 1.0f);
 }
 
 // Horizontal slider drawn as a thin rounded track that thickens on hover.
@@ -278,6 +363,7 @@ bool thinSlider(const char* id, ImVec2 pos, float width, float& value, float alp
     const float hitH = 18.0f;
     ImGui::SetCursorScreenPos({pos.x, pos.y - hitH * 0.5f});
     ImGui::InvisibleButton(id, {width, hitH});
+    const ImGuiID itemId = ImGui::GetItemID();
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
     if (released) *released = ImGui::IsItemDeactivated();
@@ -292,8 +378,8 @@ bool thinSlider(const char* id, ImVec2 pos, float width, float& value, float alp
     const ImVec2 a{pos.x, pos.y - th * 0.5f}, b{pos.x + width, pos.y + th * 0.5f};
     dl->AddRectFilled(a, b, col(1, 1, 1, 0.22f, alpha), th);
     dl->AddRectFilled(a, {pos.x + width * value, b.y}, col(1, 1, 1, 0.95f, alpha), th);
-    if (hovered || active)
-        dl->AddCircleFilled({pos.x + width * value, pos.y}, 6.5f, col(1, 1, 1, 1, alpha), 24);
+    liquidKnob(dl, {pos.x + width * value, pos.y}, itemId, hovered || active, active, alpha, pos, {pos.x + width, pos.y},
+               th, col(1, 1, 1, 0.22f, alpha), pos.x, pos.x + width * value, col(1, 1, 1, 0.95f, alpha));
     return active;
 }
 
@@ -919,6 +1005,16 @@ int segmented(const char* id, const char* const* labels, int count, int selected
     int clicked = -1;
     float x = pos.x;
     ImGui::PushID(id);
+    // the selected one: a capsule of glass that slides to it
+    if (selected >= 0 && selected < count) {
+        float sx = pos.x;
+        for (int i = 0; i < selected; ++i) sx += widths[size_t(i)] * scale;
+        const float sw = widths[size_t(selected)] * scale;
+        const ImGuiID key = ImGui::GetID("##segpill");
+        const float ax = animateTo(key, sx - pos.x, 18.0f, true) + pos.x;
+        const float aw = animateTo(key + 1, sw, 18.0f, true);
+        glassBlob(dl, {ax, pos.y}, {ax + aw, pos.y + h}, 7.0f, TC(34, 196, 186, 255), 1.0f);
+    }
     for (int i = 0; i < count; ++i) {
         const float w = widths[size_t(i)] * scale;
         ImGui::SetCursorScreenPos({x, pos.y});
@@ -926,8 +1022,7 @@ int segmented(const char* id, const char* const* labels, int count, int selected
         if (ImGui::InvisibleButton("##seg", {w, h})) clicked = i;
         const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
-        if (i == selected)  dl->AddRectFilled({x, pos.y}, {x + w, pos.y + h}, TC(34, 196, 186, 255), 7.0f);
-        else if (hov)       dl->AddRectFilled({x, pos.y}, {x + w, pos.y + h}, TC(255, 255, 255, 18), 7.0f);
+        if (i != selected && hov) dl->AddRectFilled({x, pos.y}, {x + w, pos.y + h}, TC(255, 255, 255, 18), 7.0f);
         if (i > 0 && i != selected && i - 1 != selected)
             dl->AddLine({x, pos.y + 8}, {x, pos.y + h - 8}, TC(255, 255, 255, 50));
         const ImVec2 ts = ImGui::CalcTextSize(T(labels[i]));
