@@ -536,6 +536,11 @@ void MpvPlayer::setRotate(int degrees) {
     setInt(m_mpv, "video-rotate", degrees);
 }
 
+void MpvPlayer::setPropertyString(const std::string& name, const std::string& value) {
+    const int err = mpv_set_property_string(m_mpv, name.c_str(), value.c_str());
+    if (err < 0) std::fprintf(stderr, "[mpv] %s=%s: %s\n", name.c_str(), value.c_str(), mpv_error_string(err));
+}
+
 void MpvPlayer::setHardwareDecoding(bool on) {
     setString(m_mpv, "hwdec", on ? kHwdecMode : "no");
 }

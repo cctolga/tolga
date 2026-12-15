@@ -174,6 +174,8 @@ public:
     void setCrop(const std::string& ratio);     // "" = none, else crop to "21:9" ... (centred)
     void setRotate(int degrees);
     void setHardwareDecoding(bool on);
+    // any mpv property by name, as text (experiments, e.g. the iOS app's TOLGA_MPV_SET)
+    void setPropertyString(const std::string& name, const std::string& value);
     // "brightness", "contrast", "saturation", "gamma", "hue": -100..100
     void setPicture(const char* property, int value);
     // Back to defaults for a new file (aspect, crop, rotation, speed, picture).
