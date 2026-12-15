@@ -15,6 +15,7 @@
 #include <OpenGLES/ES3/gl.h>
 
 #import <AVFoundation/AVFoundation.h>
+#import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -24,9 +25,11 @@
 
 #include "I18n.h"
 #include "MpvPlayer.h"
+#include "tolga/AirPlayApi.h"
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -56,6 +59,18 @@ struct State {
     std::string flash;                // "-10 s" / "+10 s", shown for a moment
     Uint64 flashUntil = 0;
     Uint64 statsAt = 0;               // when to log how the file is being decoded
+
+    int64_t videoBeforeBackground = 0; // the picture track, switched off while in the background
+
+    std::unique_ptr<AirPlay> airplay;  // the AirPlay / Google Cast module (null: none in this build)
+    CastStatus cast;                   // its status, read every frame
+    bool pinAsked = false;             // the code prompt is up for this NeedPin
+    bool castScrubbing = false;        // a finger on the TV's seek bar
+    std::string note;                  // a short message in the middle (why a cast can't start...)
+    Uint64 noteUntil = 0;
+    double castScrubTime = 0.0;
+    Uint64 nowPlayingAt = 0;          // the lock screen's "Now Playing" last sent
+    std::string nowPlayingKey;        // what it showed: sent again when this changes
 
     int panel = 0;                    // 0: none, 1: playlist, 2: settings
     float panelAnim = 0.0f;           // 0..1, slides in
@@ -125,6 +140,40 @@ static void openPicker(bool append = false) {
     picker.delegate = g_picker;
     picker.allowsMultipleSelection = YES;
     [root presentViewController:picker animated:YES completion:nil];
+}
+
+// ---------------------------------------------------------------- the TV's code (AirPlay pairing)
+static UIViewController* rootViewController() {
+    SDL_PropertiesID props = SDL_GetWindowProperties(g->window);
+    UIWindow* window = (__bridge UIWindow*)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, nullptr);
+    UIViewController* vc = window.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    return vc;
+}
+
+// The Apple TV shows a four-digit code the first time: the system's own prompt, with the number pad.
+static void askForPin(bool again) {
+    UIViewController* root = rootViewController();
+    if (!root) return;
+    NSString* message = [NSString stringWithUTF8String:again ? T("That code didn't work. Enter the new one.")
+                                                             : T("Enter the code shown on your TV.")];
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"AirPlay" message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField* field) {
+        field.keyboardType = UIKeyboardTypeNumberPad;
+        field.textContentType = UITextContentTypeOneTimeCode;
+    }];
+    __weak UIAlertController* weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:[NSString stringWithUTF8String:T("Cancel")]
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction*) {
+                                                if (g->airplay) g->airplay->stopCast();
+                                            }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        NSString* pin = weakAlert.textFields.firstObject.text ?: @"";
+        if (g->airplay) g->airplay->submitPin(pin.UTF8String);
+    }]];
+    [root presentViewController:alert animated:YES completion:nil];
 }
 
 // ---------------------------------------------------------------- drawing helpers
@@ -203,6 +252,44 @@ void checkMark(ImDrawList* dl, ImVec2 c, ImU32 col) {
     dl->AddLine(ImVec2(c.x - 2, c.y + 4), ImVec2(c.x + 7, c.y - 5), col, 2.2f);
 }
 
+// the TV button: a screen with a triangle under it (the AirPlay sign)
+void tvIcon(ImDrawList* dl, ImVec2 c, ImU32 col) {
+    dl->AddRect(ImVec2(c.x - 10, c.y - 9), ImVec2(c.x + 10, c.y + 4), col, 2.5f, 0, 2.0f);
+    dl->AddTriangleFilled(ImVec2(c.x - 6, c.y + 10), ImVec2(c.x + 6, c.y + 10), ImVec2(c.x, c.y + 3), col);
+}
+
+// The tracks as the AirPlay module gets them (as the desktop app's castTracksOf)
+std::vector<CastTrack> castTracks(const PlayerState& st) {
+    std::vector<CastTrack> tracks;
+    for (const Track& t : st.tracks) {
+        tracks.push_back({t.id, t.type, t.ffIndex, t.codec, t.lang, t.title, t.externalFile, t.selected});
+        tracks.back().channels = t.channels;
+    }
+    return tracks;
+}
+
+void startCastTo(const AirPlayTarget& d, Uint64 now) {
+    const PlayerState& st = g->player.state();
+    if (!g->airplay) return;
+    if (!g->airplay->castingAllowed()) {
+        g->note = T("AirPlay trial ended");
+        g->noteUntil = now + 3000;
+        return;
+    }
+    const std::vector<CastTrack> tracks = castTracks(st);
+    std::string reason;
+    if (!g->airplay->canCast(st.path, tracks, reason)) {
+        std::fprintf(stderr, "[cast] %s: not castable: %s\n", d.name.c_str(), reason.c_str());
+        g->note = T(reason.c_str());
+        g->noteUntil = now + 5000;
+        return;
+    }
+    std::fprintf(stderr, "[cast] to %s (%s) from %.1f s\n", d.name.c_str(), d.model.c_str(), st.timePos);
+    g->player.setPause(true);   // the TV plays it now
+    g->airplay->startCast(d.deviceId, st.path, st.timePos, st.duration, tracks, 0.0);
+    g->panel = 0;
+}
+
 // where the open panel is: a floating side panel when the phone lies sideways (and on iPad),
 // a sheet from the bottom when it stands, starting under the picture so the film stays in view
 void panelRect(ImVec2 size, const SDL_Rect& safe, ImVec2& a, ImVec2& b) {
@@ -238,7 +325,8 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
 
     // header: the name, and + on the playlist (adds files to it)
     const bool playlist = g->panel == 1;
-    dl->AddText(ImGui::GetFont(), 20.0f, ImVec2(a.x + 18, a.y + 16), kWhite, playlist ? T("Playlist") : T("Settings"));
+    const char* heading = playlist ? T("Playlist") : g->panel == 2 ? T("Settings") : "AirPlay";
+    dl->AddText(ImGui::GetFont(), 20.0f, ImVec2(a.x + 18, a.y + 16), kWhite, heading);
     if (playlist) {
         const ImVec2 pc(b.x - 34, a.y + 28);
         dl->AddCircleFilled(pc, 17, kGlassFill, 32);
@@ -281,7 +369,26 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
         return hit;
     };
 
-    if (playlist) {
+    if (g->panel == 3) {   // the TVs on the network
+        const std::vector<AirPlayTarget> devices = g->airplay ? g->airplay->devices() : std::vector<AirPlayTarget>{};
+        if (!g->airplay) {
+            header(T("This build has no AirPlay."));
+        } else if (devices.empty()) {
+            header(g->airplay->searching() ? T("Looking for Apple TVs...") : T("No AirPlay devices found"));
+        }
+        for (const AirPlayTarget& d : devices) {
+            if (!d.video) continue;   // speakers: not for films
+            const bool on = g->cast.active() && g->cast.deviceId == d.deviceId;
+            if (row(d.model.empty() ? d.name : d.name + "   " + d.model, on) && !on) startCastTo(d, now);
+        }
+        if (g->airplay) {
+            const LicenseInfo lic = g->airplay->license();
+            if (lic.state == LicenseInfo::State::Trial) {
+                header(lic.trialDaysLeft == 1 ? T("AirPlay trial: 1 day left")
+                                              : TF("AirPlay trial: {} days left", {std::to_string(lic.trialDaysLeft)}).c_str());
+            }
+        }
+    } else if (playlist) {
         for (size_t i = 0; i < st.playlist.size(); ++i) {
             const PlaylistEntry& e = st.playlist[i];
             const std::string name = std::to_string(i + 1) + "   " + (e.title.empty() ? fileName(e.path) : e.title);
@@ -316,7 +423,6 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     // keep the list inside the panel
     const float content = y + g->panelScroll - top;
     g->panelScroll = std::clamp(g->panelScroll, 0.0f, std::max(0.0f, content - (bottom - top)));
-    (void)now;
 }
 
 void openPanel(int which, Uint64 now) {
@@ -340,7 +446,7 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     const float bigR = 38.0f, smallR = 28.0f, gap = 92.0f;
     const ImVec2 backC(c.x - gap, c.y), fwdC(c.x + gap, c.y);
     // top right: playlist, settings
-    const ImVec2 setC(topB.x - 21.0f, (topA.y + topB.y) * 0.5f), listC(setC.x - 50.0f, setC.y);
+    const ImVec2 setC(topB.x - 21.0f, (topA.y + topB.y) * 0.5f), listC(setC.x - 50.0f, setC.y), tvC(listC.x - 50.0f, setC.y);
     ImVec2 panA, panB;
     panelRect(size, safe, panA, panB);
     const bool panel = g->panel != 0;
@@ -393,18 +499,22 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     pill(dl, openA, openB, 21.0f);
     centeredText(dl, ImVec2((openA.x + openB.x) * 0.5f, (openA.y + openB.y) * 0.5f), kWhite, "+", 24.0f);
     if (tapped(openA, openB)) openPicker();
-    for (int i = 0; i < 2; ++i) {
-        const ImVec2 bc = i == 0 ? listC : setC;
+    for (int i = 0; i < 3; ++i) {   // playlist (1), settings (2), TV (3)
+        const ImVec2 bc = i == 0 ? listC : i == 1 ? setC : tvC;
         const bool on = g->panel == i + 1;
         dl->AddCircleFilled(bc, 21.0f, on ? IM_COL32(255, 255, 255, 230) : kGlassFill, 40);
         dl->AddCircle(bc, 21.0f, kGlassRim, 40, 1.0f);
         const ImU32 ink = on ? IM_COL32(20, 20, 24, 255) : kWhite;
         if (i == 0) listIcon(dl, bc, ink);
-        else slidersIcon(dl, bc, ink);
-        if (tapped(ImVec2(bc.x - 22, bc.y - 22), ImVec2(bc.x + 22, bc.y + 22))) openPanel(i + 1, now);
+        else if (i == 1) slidersIcon(dl, bc, ink);
+        else tvIcon(dl, bc, ink);
+        if (tapped(ImVec2(bc.x - 22, bc.y - 22), ImVec2(bc.x + 22, bc.y + 22))) {
+            if (i == 2 && g->airplay) g->airplay->refresh();
+            openPanel(i + 1, now);
+        }
     }
     const std::string title = st.title.empty() ? fileName(st.path) : st.title;
-    const float titleEnd = (panel && size.x > size.y ? std::min(listC.x - 30.0f, panA.x - 10.0f) : listC.x - 30.0f);
+    const float titleEnd = (panel && size.x > size.y ? std::min(tvC.x - 30.0f, panA.x - 10.0f) : tvC.x - 30.0f);
     dl->PushClipRect(ImVec2(openB.x + 12, topA.y), ImVec2(titleEnd, topB.y), true);
     dl->AddText(ImGui::GetFont(), 16.0f, ImVec2(openB.x + 14, topA.y + 11), kWhite, title.c_str());
     dl->PopClipRect();
@@ -462,7 +572,172 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     centeredText(dl, ImVec2(barB.x - 44.0f, trackY), kWhite, ("-" + fmtTime(dur - shown)).c_str(), 15.0f);
 }
 
+
+// While the TV plays: the phone is the remote. What plays where, play/pause, 10 s back and
+// forward, the TV's place (drag to seek), and Stop (the film goes on here from there, paused).
+void drawCastScreen(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
+    ImGuiIO& io = ImGui::GetIO();
+    const CastStatus& c = g->cast;
+    const PlayerState& st = g->player.state();
+    dl->AddRectFilled(ImVec2(0, 0), size, IM_COL32(14, 16, 20, 240));
+    const ImVec2 mid(size.x * 0.5f, safe.y + safe.h * 0.42f);
+
+    // a large TV sign
+    const ImU32 soft = IM_COL32(255, 255, 255, 200);
+    dl->AddRect(ImVec2(mid.x - 46, mid.y - 120), ImVec2(mid.x + 46, mid.y - 62), soft, 8.0f, 0, 3.0f);
+    dl->AddTriangleFilled(ImVec2(mid.x - 22, mid.y - 46), ImVec2(mid.x + 22, mid.y - 46), ImVec2(mid.x, mid.y - 70), soft);
+
+    const std::string name = c.deviceName.empty() ? "TV" : c.deviceName;
+    std::string line;
+    switch (c.phase) {
+    case CastStatus::Phase::Preparing: {
+        line = TF("Preparing for {}...", {name});
+        if (c.progress > 0.0) line += "  " + std::to_string(int(c.progress * 100.0 + 0.5)) + "%";
+        break;
+    }
+    case CastStatus::Phase::Connecting:
+    case CastStatus::Phase::NeedPin: line = TF("Connecting to {}", {name}); break;
+    case CastStatus::Phase::Pairing: line = TF("Pairing with {}", {name}); break;
+    case CastStatus::Phase::Loading: line = TF("Loading on {}", {name}); break;
+    default: line = TF("Playing on {}", {name}); break;
+    }
+    const std::string title = st.title.empty() ? fileName(st.path) : st.title;
+    dl->PushClipRect(ImVec2(safe.x + 20, mid.y - 40), ImVec2(safe.x + safe.w - 20, mid.y - 5), true);
+    centeredText(dl, ImVec2(mid.x, mid.y - 24), kWhite, title.c_str(), 18.0f);
+    dl->PopClipRect();
+    centeredText(dl, ImVec2(mid.x, mid.y + 4), kMuted, line.c_str(), 15.0f);
+    if (!c.notice.empty()) centeredText(dl, ImVec2(mid.x, mid.y + 28), kMuted, T(c.notice.c_str()), 13.0f);
+
+    // play/pause and 10 s back/forward, on the TV
+    const ImVec2 pc(mid.x, mid.y + 92);
+    const bool playing = c.phase == CastStatus::Phase::Playing || c.phase == CastStatus::Phase::Loading;
+    dl->AddCircleFilled(pc, 38.0f, IM_COL32(255, 255, 255, 235), 48);
+    if (playing) pauseIcon(dl, pc, 28.0f, IM_COL32(20, 20, 24, 255));
+    else playIcon(dl, ImVec2(pc.x + 3, pc.y), 30.0f, IM_COL32(20, 20, 24, 255));
+    if (tapped(ImVec2(pc.x - 38, pc.y - 38), ImVec2(pc.x + 38, pc.y + 38))) g->airplay->setPaused(playing);
+    for (int i = 0; i < 2; ++i) {
+        const ImVec2 bc(pc.x + (i == 0 ? -96.0f : 96.0f), pc.y);
+        dl->AddCircleFilled(bc, 28.0f, kGlassFill, 40);
+        dl->AddCircle(bc, 28.0f, kGlassRim, 40, 1.0f);
+        centeredText(dl, bc, kWhite, i == 0 ? "-10" : "+10", 17.0f);
+        if (tapped(ImVec2(bc.x - 28, bc.y - 28), ImVec2(bc.x + 28, bc.y + 28)))
+            g->airplay->seek(std::max(0.0, c.position + (i == 0 ? -10.0 : 10.0)));
+    }
+
+    // the TV's place
+    const float barH = 66.0f;
+    const ImVec2 barA(safe.x + 16.0f, safe.y + safe.h - barH - 10.0f), barB(safe.x + safe.w - 16.0f, safe.y + safe.h - 10.0f);
+    pill(dl, barA, barB, barH * 0.5f);
+    const double dur = c.duration > 0.0 ? c.duration : st.duration;
+    const float trackA = barA.x + 74.0f, trackB = barB.x - 84.0f, trackY = (barA.y + barB.y) * 0.5f;
+    if (io.MouseClicked[0] && dur > 0.0 && inRect(io.MouseClickedPos[0], ImVec2(trackA - 16, barA.y), ImVec2(trackB + 16, barB.y)))
+        g->castScrubbing = true;
+    if (g->castScrubbing) {
+        const float x = io.MousePos.x > -FLT_MAX * 0.5f ? io.MousePos.x : io.MouseClickedPos[0].x;
+        g->castScrubTime = dur * std::clamp((x - trackA) / (trackB - trackA), 0.0f, 1.0f);
+        if (!io.MouseDown[0]) {
+            g->airplay->seek(g->castScrubTime);
+            g->castScrubbing = false;
+        }
+    }
+    const double shown = g->castScrubbing ? g->castScrubTime : c.position;
+    const float frac = dur > 0.0 ? static_cast<float>(std::clamp(shown / dur, 0.0, 1.0)) : 0.0f;
+    dl->AddRectFilled(ImVec2(trackA, trackY - 2.5f), ImVec2(trackB, trackY + 2.5f), IM_COL32(255, 255, 255, 80), 2.5f);
+    const float kx = trackA + (trackB - trackA) * frac;
+    dl->AddRectFilled(ImVec2(trackA, trackY - 2.5f), ImVec2(kx, trackY + 2.5f), kWhite, 2.5f);
+    const float kw = g->castScrubbing ? 34.0f : 24.0f, kh = g->castScrubbing ? 22.0f : 15.0f;
+    dl->AddRectFilled(ImVec2(kx - kw * 0.5f, trackY - kh * 0.5f), ImVec2(kx + kw * 0.5f, trackY + kh * 0.5f), kWhite, kh * 0.5f);
+    centeredText(dl, ImVec2(barA.x + 40.0f, trackY), kWhite, fmtTime(shown).c_str(), 15.0f);
+    centeredText(dl, ImVec2(barB.x - 44.0f, trackY), kWhite, ("-" + fmtTime(dur - shown)).c_str(), 15.0f);
+
+    // Stop: the TV stops, the film waits here at the TV's place
+    const ImVec2 sa(mid.x - 70, barA.y - 64), sb(mid.x + 70, barA.y - 18);
+    pill(dl, sa, sb, 23.0f);
+    centeredText(dl, ImVec2(mid.x, (sa.y + sb.y) * 0.5f), kWhite, T("Stop"), 17.0f);
+    if (tapped(sa, sb)) {
+        const double pos = g->airplay->stopCast();
+        std::fprintf(stderr, "[cast] stopped at %.1f s\n", pos);
+        if (pos > 0.0) {
+            g->player.seekAbsolute(pos, true);
+            g->player.noteTimePos(pos);
+        }
+        g->cast = CastStatus{};
+        showControls(now);
+    }
+}
+
 }  // namespace
+
+// ---------------------------------------------------------------- lock screen and Control Center
+// The film's name, length and place on the lock screen ("Now Playing"), and its buttons:
+// play/pause, 10 s back/forward and dragging the place. iOS moves the time on by itself from
+// the rate, so it is sent when something changes and every few seconds.
+static void setupRemoteCommands() {
+    [[UIApplication sharedApplication] beginReceivingRemoteControlEvents];
+    MPRemoteCommandCenter* cc = [MPRemoteCommandCenter sharedCommandCenter];
+    [cc.playCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent*) {
+        g->player.setPause(false);
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+    [cc.pauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent*) {
+        g->player.setPause(true);
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+    [cc.togglePlayPauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent*) {
+        g->player.togglePause();
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+    cc.skipForwardCommand.preferredIntervals = @[ @10 ];
+    cc.skipBackwardCommand.preferredIntervals = @[ @10 ];
+    [cc.skipForwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent*) {
+        g->player.seekRelative(10.0);
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+    [cc.skipBackwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent*) {
+        g->player.seekRelative(-10.0);
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+    [cc.changePlaybackPositionCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent* e) {
+        const double t = ((MPChangePlaybackPositionCommandEvent*)e).positionTime;
+        g->player.seekAbsolute(t, true);
+        g->player.noteTimePos(t);
+        return MPRemoteCommandHandlerStatusSuccess;
+    }];
+    // the playlist's next/previous are not offered yet: the ±10 s buttons take their place
+    cc.nextTrackCommand.enabled = NO;
+    cc.previousTrackCommand.enabled = NO;
+}
+
+static void updateNowPlaying(Uint64 now) {
+    const PlayerState& st = g->player.state();
+    MPNowPlayingInfoCenter* center = [MPNowPlayingInfoCenter defaultCenter];
+    if (st.idle) {
+        if (!g->nowPlayingKey.empty()) {
+            center.nowPlayingInfo = nil;
+            g->nowPlayingKey.clear();
+        }
+        return;
+    }
+    std::string title = st.title;
+    if (title.empty()) {
+        const size_t slash = st.path.find_last_of('/');
+        title = slash == std::string::npos ? st.path : st.path.substr(slash + 1);
+    }
+    char key[64];
+    std::snprintf(key, sizeof key, "|%d|%.0f|%.2f", st.paused ? 1 : 0, st.duration, st.speed);
+    const std::string k = title + key;
+    if (k == g->nowPlayingKey && now < g->nowPlayingAt + 5000) return;
+    g->nowPlayingKey = k;
+    g->nowPlayingAt = now;
+    center.nowPlayingInfo = @{
+        MPMediaItemPropertyTitle : [NSString stringWithUTF8String:title.c_str()] ?: @"",
+        MPMediaItemPropertyPlaybackDuration : @(st.duration),
+        MPNowPlayingInfoPropertyElapsedPlaybackTime : @(st.timePos),
+        MPNowPlayingInfoPropertyPlaybackRate : @(st.paused ? 0.0 : st.speed),
+        MPNowPlayingInfoPropertyDefaultPlaybackRate : @1.0,
+        MPNowPlayingInfoPropertyMediaType : @(MPNowPlayingInfoMediaTypeVideo),
+    };
+}
 
 // ---------------------------------------------------------------- SDL's app callbacks
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
@@ -534,6 +809,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     // lookup-table filter such as lanczos) comes out as zero: a green picture. Bilinear chroma is
     // sampled in the main pass instead; the picture itself is still scaled with lanczos.
     g->player.setPropertyString("cscale", "bilinear");
+    // mpv's iOS sound output mixes with other apps unless told otherwise, and then iOS doesn't
+    // take it as the "Now Playing" app: no lock screen controls. A film player plays alone.
+    g->player.setPropertyString("audio-exclusive", "yes");
 
     // TOLGA_HWDEC=no (Xcode: Edit Scheme > Run > Environment Variables): decode on the processor,
     // to tell a VideoToolbox / OpenGL ES problem from anything else
@@ -567,6 +845,18 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     }
     g->renderOk = g->player.initRender(glProc, [] {});
     std::fprintf(stderr, "[ios] mpv drawing: %s\n", g->renderOk ? "ok" : g->player.initError().c_str());
+    setupRemoteCommands();
+
+    // the AirPlay / Google Cast module (when this build has it); settings next to the app's own
+    char* pref = SDL_GetPrefPath("Tolga", "Tolga Player");
+    g->airplay = createAirPlay(pref ? pref : "", [] {});
+    SDL_free(pref);
+    if (g->airplay) {
+        g->airplay->start();
+        std::fprintf(stderr, "[ios] AirPlay module: on\n");
+    } else {
+        std::fprintf(stderr, "[ios] AirPlay module: not in this build\n");
+    }
     showControls(SDL_GetTicks());
     return SDL_APP_CONTINUE;
 }
@@ -594,6 +884,24 @@ SDL_AppResult SDL_AppEvent(void*, SDL_Event* event) {
         glFinish();
         std::fprintf(stderr, "[ios] background: sound goes on, no picture\n");
         break;
+    case SDL_EVENT_DID_ENTER_BACKGROUND: {
+        // really in the background (home screen, locked): no picture is decoded, the sound goes on
+        g->videoBeforeBackground = 0;
+        for (const Track& t : g->player.state().tracks)
+            if (t.type == "video" && t.selected) g->videoBeforeBackground = t.id;
+        if (g->videoBeforeBackground > 0) {
+            g->player.selectVideo(-1);
+            std::fprintf(stderr, "[ios] picture track %lld off in the background\n", (long long)g->videoBeforeBackground);
+        }
+        break;
+    }
+    case SDL_EVENT_WILL_ENTER_FOREGROUND:
+        if (g->videoBeforeBackground > 0) {
+            g->player.selectVideo(g->videoBeforeBackground);
+            std::fprintf(stderr, "[ios] picture track %lld back\n", (long long)g->videoBeforeBackground);
+            g->videoBeforeBackground = 0;
+        }
+        break;
     case SDL_EVENT_DID_ENTER_FOREGROUND:
         g->background = false;
         showControls(SDL_GetTicks());
@@ -616,6 +924,30 @@ SDL_AppResult SDL_AppIterate(void*) {
         if (!g->pending.empty()) showControls(SDL_GetTicks());
         g->pending.clear();
     }
+    if (g->airplay) {
+        const CastStatus before = g->cast;
+        g->cast = g->airplay->status();
+        const Uint64 now = SDL_GetTicks();
+        if (g->cast.phase != before.phase)
+            std::fprintf(stderr, "[cast] phase %d -> %d%s%s\n", int(before.phase), int(g->cast.phase),
+                         g->cast.error.empty() ? "" : ": ", g->cast.error.c_str());
+        if (g->cast.phase == CastStatus::Phase::NeedPin) {
+            if (!g->pinAsked) askForPin(g->cast.pinRejected);
+            g->pinAsked = true;
+        } else {
+            g->pinAsked = false;
+        }
+        if (g->cast.phase == CastStatus::Phase::Failed && before.phase != CastStatus::Phase::Failed) {
+            g->note = g->cast.error.empty() ? std::string("AirPlay") : std::string(T(g->cast.error.c_str()));
+            g->noteUntil = now + 5000;
+        }
+        if (g->cast.phase == CastStatus::Phase::Ended && before.phase != CastStatus::Phase::Ended) {
+            g->airplay->stopCast();   // the film ended on the TV
+            g->cast = CastStatus{};
+            showControls(now);
+        }
+    }
+
     bool loaded = false;
     g->player.processEvents(loaded);
     if (loaded) {
@@ -628,6 +960,7 @@ SDL_AppResult SDL_AppIterate(void*) {
         std::fprintf(stderr, "[ios] video %dx%d, %s\n", st.videoW, st.videoH, g->player.frameCounters().c_str());
     }
 
+    updateNowPlaying(SDL_GetTicks());
     if (g->background) {
         SDL_Delay(50);
         return SDL_APP_CONTINUE;
@@ -657,8 +990,19 @@ SDL_AppResult SDL_AppIterate(void*) {
         safe.h = static_cast<int>(ImGui::GetIO().DisplaySize.y);
     }
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    if (g->player.state().idle) drawIdle(dl, ImGui::GetIO().DisplaySize);
-    else drawPlayer(dl, ImGui::GetIO().DisplaySize, safe, SDL_GetTicks());
+    const Uint64 frameNow = SDL_GetTicks();
+    if (g->cast.active()) drawCastScreen(dl, ImGui::GetIO().DisplaySize, safe, frameNow);
+    else if (g->player.state().idle) drawIdle(dl, ImGui::GetIO().DisplaySize);
+    else drawPlayer(dl, ImGui::GetIO().DisplaySize, safe, frameNow);
+    if (frameNow < g->noteUntil) {   // a short message, over everything
+        const ImVec2 sz = ImGui::GetIO().DisplaySize;
+        const float w = std::min(sz.x - 40.0f, ImGui::GetFont()->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, g->note.c_str()).x + 40.0f);
+        const ImVec2 na(sz.x * 0.5f - w * 0.5f, safe.y + 64.0f), nb(sz.x * 0.5f + w * 0.5f, safe.y + 104.0f);
+        dl->AddRectFilled(na, nb, IM_COL32(28, 28, 32, 230), 20.0f);
+        dl->PushClipRect(na, nb, true);
+        centeredText(dl, ImVec2(sz.x * 0.5f, (na.y + nb.y) * 0.5f), kWhite, g->note.c_str(), 15.0f);
+        dl->PopClipRect();
+    }
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 

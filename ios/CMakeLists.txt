@@ -78,17 +78,42 @@ endforeach()
 file(WRITE ${CMAKE_BINARY_DIR}/lang/Languages.inc.new "${_lang_inc}")
 configure_file(${CMAKE_BINARY_DIR}/lang/Languages.inc.new ${CMAKE_BINARY_DIR}/lang/Languages.inc COPYONLY)
 
+# ---------------------------------------------------------------- AirPlay / Google Cast (closed module)
+# From its private folder next to this repository, with OpenSSL as build-ios-deps.sh made it
+# for the iPhone/iPad (not yet for the simulator). Without it the app builds with no AirPlay.
+get_filename_component(_airplay_default ${TOLGA_ROOT}/../tolga-airplay ABSOLUTE)
+set(TOLGA_AIRPLAY_DIR "${_airplay_default}" CACHE PATH "The AirPlay module's source folder")
+set(TOLGA_IOS_OPENSSL ${TOLGA_IOS_DEPS}/openssl-device)
+set(TOLGA_AIRPLAY_LIB "")
+set(TOLGA_AIRPLAY_NONE "")
+if(EXISTS ${TOLGA_AIRPLAY_DIR}/CMakeLists.txt AND EXISTS ${TOLGA_IOS_OPENSSL}/lib/libcrypto.a)
+  set(OPENSSL_ROOT_DIR ${TOLGA_IOS_OPENSSL} CACHE PATH "" FORCE)
+  set(OPENSSL_INCLUDE_DIR ${TOLGA_IOS_OPENSSL}/include CACHE PATH "" FORCE)
+  set(OPENSSL_CRYPTO_LIBRARY ${TOLGA_IOS_OPENSSL}/lib/libcrypto.a CACHE FILEPATH "" FORCE)
+  set(OPENSSL_SSL_LIBRARY ${TOLGA_IOS_OPENSSL}/lib/libssl.a CACHE FILEPATH "" FORCE)
+  set(OPENSSL_USE_STATIC_LIBS TRUE)
+  set(TOLGA_API_INCLUDE ${TOLGA_ROOT}/include)
+  add_subdirectory(${TOLGA_AIRPLAY_DIR} airplay EXCLUDE_FROM_ALL)
+  set(TOLGA_AIRPLAY_LIB tolga_airplay_module)
+  message(STATUS "AirPlay module: ${TOLGA_AIRPLAY_DIR} (iPhone/iPad; not the simulator yet)")
+else()
+  set(TOLGA_AIRPLAY_NONE ${TOLGA_ROOT}/src/AirPlayNone.cpp)
+  message(STATUS "AirPlay module: not found (${TOLGA_AIRPLAY_DIR}), built without AirPlay")
+endif()
+
 # ---------------------------------------------------------------- the app
 file(GLOB TOLGA_XCFRAMEWORKS LIST_DIRECTORIES true ${TOLGA_IOS_DEPS}/xcframeworks/*.xcframework)
 add_executable(tolga_ios MACOSX_BUNDLE
   TolgaIOS.mm
+  Assets.xcassets
   ${TOLGA_ROOT}/src/MpvPlayer.cpp
-  ${TOLGA_ROOT}/src/I18n.cpp)
-target_include_directories(tolga_ios PRIVATE ${TOLGA_ROOT}/src ${TOLGA_IOS_DEPS}/include ${CMAKE_BINARY_DIR}/lang)
-target_link_libraries(tolga_ios PRIVATE imgui SDL3::SDL3 nlohmann_json::nlohmann_json ${TOLGA_XCFRAMEWORKS}
+  ${TOLGA_ROOT}/src/I18n.cpp
+  ${TOLGA_AIRPLAY_NONE})
+target_include_directories(tolga_ios PRIVATE ${TOLGA_ROOT}/src ${TOLGA_ROOT}/include ${TOLGA_IOS_DEPS}/include ${CMAKE_BINARY_DIR}/lang)
+target_link_libraries(tolga_ios PRIVATE imgui SDL3::SDL3 nlohmann_json::nlohmann_json ${TOLGA_XCFRAMEWORKS} ${TOLGA_AIRPLAY_LIB}
   "-framework UIKit" "-framework AVFoundation" "-framework AudioToolbox" "-framework CoreMedia"
   "-framework CoreVideo" "-framework VideoToolbox" "-framework CoreText" "-framework CoreGraphics"
-  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security"
+  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security" "-framework MediaPlayer"
   iconv z)
 target_compile_definitions(tolga_ios PRIVATE TOLGA_VERSION="${TOLGA_VERSION}" GLES_SILENCE_DEPRECATION)
 set_source_files_properties(TolgaIOS.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
@@ -107,6 +132,9 @@ set_target_properties(tolga_ios PROPERTIES
   XCODE_ATTRIBUTE_SUPPORTS_MACCATALYST NO
   XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks"
   XCODE_ATTRIBUTE_ENABLE_BITCODE NO
+  # the app icon (ios-icon.svg drawn at 1024 px, in Assets.xcassets)
+  RESOURCE "Assets.xcassets"
+  XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
   # each LGPL library as its own framework inside the app (replaceable, as on the desktop)
   XCODE_EMBED_FRAMEWORKS "${TOLGA_XCFRAMEWORKS}"
   XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON
