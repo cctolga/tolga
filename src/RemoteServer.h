@@ -7,19 +7,31 @@
 // Every address starts with a secret (the token in the QR code): without it, nothing but a
 // "scan the code again" page. The server runs only while the remote is switched on.
 //
-// Threads: the server answers on its own thread. The main loop gives it the player's state as
-// JSON (setState) and takes the phone's commands (takeCommands); a command wakes the main loop.
+// Tolga Player on an iPhone or iPad talks to the same server (docs/ecosystem.md): it reads
+// GET .../info (which computer this is), GET .../library (the files it may play from here and
+// where each was left) and streams one with GET .../file/<key> (byte ranges, for seeking).
+// Only the files the main loop lists in setLibrary can be read, nothing else on the computer.
+//
+// Threads: the server accepts on its own thread and answers each connection on a thread of its
+// own (a film streamed to the phone must not hold up the remote's requests). The main loop gives
+// it the player's state as JSON (setState) and takes the phone's commands (takeCommands); a
+// command wakes the main loop.
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 struct RemoteCommand {
-    std::string name;   // "toggle", "seek", "seekto", "volume", "mute", "audio", "sub", "play", "next", "prev", "fullscreen"
-    std::string value;  // its number, as the page sent it ("" when it has none)
+    std::string name;   // "toggle", "seek", "seekto", "volume", "mute", "audio", "sub", "play", "next", "prev", "fullscreen",
+                        // and from the app: "open" (a library file here), "resume" (where it was left on the phone)
+    std::string value;  // its number, as the page sent it ("" when it has none); "open": key, "resume": key
+    std::string pos;    // "open", "resume": the position (seconds; "" none)
+    std::string dur;    // "resume": the film's length (seconds)
+    std::string style;  // "open", "playurl", "playkey": how it played there (PlayStyle.h's JSON; "" none)
 };
 
 class RemoteServer {
@@ -34,6 +46,25 @@ public:
     int  port() const { return m_port; }
 
     void setState(std::string json);            // the player's state, for GET .../state
+    // which computer this is, for GET .../info ({"api":1,"id":...,"name":...})
+    void setInfo(std::string json);
+    // the library the app shows (GET .../library) and the files behind its keys (GET .../file/<key>)
+    void setLibrary(std::string json, std::map<std::string, std::string> files);
+    std::string libraryPath(const std::string& key) const;   // the file behind a key ("" none)
+    // Folders the app may look into (GET .../browse: these; GET .../browse/<key>: the folders and
+    // the video and sound files in one of them). Their files can then be streamed by their keys
+    // too, and nothing outside them is listed. `name`, `path` each.
+    // One more file the paired devices may read by its key (file/<key>/<name>): a subtitle file
+    // loaded here, for a film going on there with it
+    void offerFile(const std::string& key, const std::string& path);
+    void setSharedFolders(std::vector<std::pair<std::string, std::string>> roots);
+    // The picture at a time of the film playing (GET .../thumb/<seconds>: a JPEG, for the app's
+    // seeking preview): `picture` gives its bytes ("" none yet). Called on a connection's thread.
+    void setThumbs(std::function<std::string(double)> picture);
+    // A file behind a key that has to be made readable first (the iPhone: a video in Photos, a
+    // song in Music, copied out of their libraries): called on the connection's thread with what
+    // setLibrary gave for the key, returns the file to send ("" none). Can take a while.
+    void setResolver(std::function<std::string(const std::string&)> resolve);
     // the page's name (home screen, tab) and what an old link says, in the player's language
     void setTexts(const std::string& appName, const std::string& staleLink);
     // Tolga Player is quitting: the phone is told so (its page says Tolga Player was closed).
@@ -46,6 +77,7 @@ public:
 private:
     void serve();
     void handle(intptr_t client);
+    void sendFile(intptr_t client, const std::string& path, const std::string& head, bool body);
 
     std::thread m_thread;
     std::atomic<bool> m_running{false};
@@ -60,7 +92,20 @@ private:
     std::string m_appName = "Tolga Player Remote";
     std::string m_staleLink = "This remote link no longer works. Scan the code in Tolga Player again: Settings > General > Phone Remote.";
     std::vector<RemoteCommand> m_commands;
+    std::string m_info = "{}";
+    std::string m_library = "{}";
+    std::string m_libraryLite = "{}";   // ... without a phone's Photos and Music (GET library/lite)
+    std::string m_recent = "{\"recent\":[]}";   // the library's recent list alone (GET recent)
+    std::map<std::string, std::string> m_files;  // key -> path
+    std::function<std::string(const std::string&)> m_resolve;
+    std::function<std::string(double)> m_thumbs;
+    std::vector<std::pair<std::string, std::string>> m_roots;   // shared folders: name, path
+    std::map<std::string, std::string> m_folderKeys;            // a folder listed: key -> path
+    std::map<std::string, std::string> m_browseFiles;           // a file listed in one: key -> path
+    std::string browse(const std::string& key);                 // the JSON of a folder ("" none)
     std::atomic<uint64_t> m_lastSeenMs{0};
+    std::atomic<int> m_active{0};               // connections being answered (each on its own thread)
+    std::vector<intptr_t> m_open;               // their sockets (stop() cuts them, so a stalled stream ends at once)
 };
 
 // This computer's address on the home network (192.168.1.20...), for the phone; "" if none.

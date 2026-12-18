@@ -30,6 +30,7 @@
 #include "SingleInstance.h"
 #include "RemoteServer.h"
 #include "RemoteState.h"
+#include "LinkHost.h"
 #include "GivenTitles.h"
 #include <nlohmann/json.hpp>
 
@@ -94,7 +95,9 @@ App::App(std::string cfg)
       videoSettings(configDir),
       durations(pushWake),
       thumbnails(pushWake),
-      subtitleOcr(pushWake) {}
+      subtitleOcr(pushWake) {
+    phones = std::make_unique<LinkClient>(configDir, pushWake, "link-phones.json");
+}
 
 void App::followAudioDevice(const PlayerState& st, bool force) {
     if (st.audioDevices.empty()) {  // (not listed yet)
@@ -843,6 +846,95 @@ int App::run(int argc, char** argv) {
                     act.selectCastTarget = true;
                     act.castTarget = c.value;
                 }
+                // from Tolga Player on a phone or tablet (docs/ecosystem.md): a file of this
+                // computer's library played here, from where the phone was ("continue on the
+                // computer"); and where the phone left one, so it continues there next time here
+                // a phone offering its files: where it is (paired once, or again when it moved)
+                else if (c.name == "phone") {
+                    bool known = false, on = false;
+                    for (const LinkComputer& ph : phones->computers())
+                        if (phones->address(ph.id) == c.value) {
+                            known = true;
+                            on = ph.online;
+                        }
+                    static std::string lastAnnounce;   // (each new one logged, not every 15 s)
+                    if (c.value != lastAnnounce) {
+                        lastAnnounce = c.value;
+                        std::fprintf(stderr, "[phones] a phone says it is at %s (%s)\n", c.value.c_str(),
+                                     !known ? "not paired at that address" : on ? "paired, on" : "paired, taken as off");
+                    }
+                    if (known && !on) {   // (it has just come on: asked now, not in 15 s)
+                        std::fprintf(stderr, "[phones] a phone is back at %s\n", c.value.c_str());
+                        phones->checkSoon();
+                    }
+                    Uint64& askedAt = phoneOffered[c.value];
+                    if (!known && (askedAt == 0 || SDL_GetTicks() - askedAt > 30000)) {
+                        askedAt = SDL_GetTicks() | 1;
+                        std::fprintf(stderr, "[phones] a phone offers its files at %s\n", c.value.c_str());
+                        phones->pair(c.value);
+                    }
+                }
+                // a paired device showing our recent files with its own: one taken off its list
+                // (it is one list: taken off here too), or all of them
+                else if (c.name == "forget") {
+                    std::string gone;
+                    for (const std::string& path : recent.existing())
+                        if (tolgalink::fileKey(path) == c.value) gone = path;
+                    std::fprintf(stderr, "[recent] a paired device took %s off the list%s\n", c.value.c_str(),
+                                 gone.empty() ? " (not one of ours now)" : "");
+                    if (!gone.empty()) act.forgetRecent = gone;
+                }
+                else if (c.name == "clearrecent") {
+                    std::fprintf(stderr, "[recent] a paired device cleared the list\n");
+                    act.clearRecent = true;
+                }
+                // a phone's film, on here from where it was there (it stopped there)
+                else if (c.name == "playurl") {
+                    std::string id, key;
+                    if (!phones->parseFileUrl(c.value, id, key)) {
+                        std::fprintf(stderr, "[phones] playurl from a phone not known: %s\n", c.value.c_str());
+                        continue;
+                    }
+                    std::string name = c.value.substr(c.value.find_last_of('/') + 1);
+                    std::string decoded;
+                    for (size_t i = 0; i < name.size(); ++i) {
+                        if (name[i] == '%' && i + 2 < name.size()) { decoded += char(std::strtol(name.substr(i + 1, 2).c_str(), nullptr, 16)); i += 2; }
+                        else decoded += name[i];
+                    }
+                    if (const size_t dot = decoded.find_last_of('.'); dot != std::string::npos && dot > 0) decoded.erase(dot);
+                    setGivenTitle(c.value, decoded);
+                    linkStartPath = c.value;
+                    linkStartAt = c.pos.empty() ? -1.0 : std::atof(c.pos.c_str());
+                    std::fprintf(stderr, "[phones] continuing %s here at %.1f s\n", decoded.c_str(), linkStartAt);
+                    act.openPath = c.value;
+                    overlay.showToast(TF("Continuing here: {}", {decoded}));
+                    if (!c.style.empty()) {   // (its sound, subtitles, delays as they were there)
+                        const std::string url = c.value;
+                        pendingStyle.set(parsePlayStyle(c.style), [url](const std::string& p) { return p == url; }, SDL_GetTicks());
+                    }
+                }
+                else if (c.name == "open" || c.name == "resume") {
+                    const std::string path = remote.libraryPath(c.value);
+                    const double pos = c.pos.empty() ? -1.0 : std::atof(c.pos.c_str());
+                    double dur = c.dur.empty() ? -1.0 : std::atof(c.dur.c_str());
+                    if (path.empty()) {
+                        std::fprintf(stderr, "[link] %s: no file %s in the library\n", c.name.c_str(), c.value.c_str());
+                        continue;
+                    }
+                    if (dur <= 0) dur = path == rs.path && rs.duration > 0 ? rs.duration : durations.get(path);
+                    if (c.name == "open" && !c.style.empty())   // (its sound, subtitles, delays as they were there)
+                        pendingStyle.set(parsePlayStyle(c.style), [path](const std::string& p) { return p == path; }, SDL_GetTicks());
+                    std::fprintf(stderr, "[link] %s %s at %.1f s (of %.1f)\n", c.name.c_str(), path.c_str(), pos, dur);
+                    if (pos >= 0 && dur > 0) positions.update(path, pos, dur);
+                    if (c.name == "resume") {
+                        positions.flush();
+                    } else if (path == rs.path && !rs.idle) {
+                        if (pos >= 0) { act.seekAbsolute = true; act.seekExact = true; act.seekTo = pos; }
+                        if (rs.paused) act.togglePause = !act.togglePause;
+                    } else {
+                        act.openPath = path;   // (opening it continues where positions has it)
+                    }
+                }
             }
         }
         if (act.remoteChanged) applyRemote();
@@ -873,12 +965,16 @@ int App::run(int argc, char** argv) {
         // the phone remote: QR address, and the page state a few times a second (RemoteState.cpp)
         updatePhoneRemote(remote, overlay, player, airplayDevices, castStatus, castActive(), castTarget,
                           castBlocked, hasAirPlay, remoteProblem);
+        publishLibrary(remote, player, recent, positions, durations, castActive(), castStatus);
+        tickPhones(act);
+        tickPosters();
     }
 
     remote.closing(1500);  // (the phone's page says Tolga Player was closed)
     // a check still asking the AirPlay module (a file on the network can take seconds): it ends
     // before the module goes away with `airplay`, or it would ask a module that is gone
     while (castCheck->running > 0) SDL_Delay(5);  // a fast local check; let it finish before airplay is torn down
+    linkAdvertiser.stop();   // (a goodbye on the network: the phone's list drops this computer at once)
     remote.stop();
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);
     positions.flush();

@@ -11,6 +11,7 @@
 #include "RenderThread.h"
 #include "RemoteServer.h"  // newRemoteToken
 #include "GivenTitles.h"
+#include "CleanTitle.h"
 #include "qrcodegen.hpp"
 
 
@@ -235,10 +236,11 @@ void Overlay::drawPinDialog(const CastStatus& cast, OverlayActions& out) {
     ImGui::SetNextWindowPos({(size.x - dlg.x) * 0.5f, (size.y - dlg.y) * 0.5f});
     ImGui::SetNextWindowSize(dlg);
     ImGui::SetNextWindowFocus();
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.10f, 0.10f, 0.12f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.105f, 0.105f, 0.12f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_Border, TV(1, 1, 1, 0.10f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {22, 20});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 18.0f);
     ImGui::Begin("##pin", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                  ImGuiWindowFlags_NoSavedSettings);
     m_hoveringPanel = true;
@@ -294,7 +296,7 @@ void Overlay::drawPinDialog(const CastStatus& cast, OverlayActions& out) {
     ImGui::PopStyleVar();
 
     ImGui::End();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
 }
 
@@ -554,173 +556,280 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     bg->AddRectFilledMultiColor({0, 0}, size,
         TC(28, 29, 36, bgA), TC(28, 29, 36, bgA),
         TC(12, 12, 15, bgA), TC(12, 12, 15, bgA));
-    const bool glass = glassOn();
     ImFont* font = ImGui::GetFont();
+    if (m_netOpen) return;   // (Files over it: the page under it would show through and take clicks)
 
-    // recently opened files under the button, as many as fit
-    constexpr float kRowH = 34.0f, kListGap = 36.0f, kHeaderH = 26.0f, kClearH = 40.0f;
-    size_t rows = m_recent ? m_recent->size() : 0;
-    constexpr float kContinueH = 66.0f;  // "Continue" row under the button, with its gap
-    const float continueH = m_continueName.empty() ? 0.0f : kContinueH;
-    // The block (title 70 above c, the buttons 58 below it, then the list) is centred when it
-    // fits; when it doesn't, it moves up under the title bar and uses the room below too, before
-    // rows are left out. (It was always centred, and kept 280 points free for that: a window
-    // 540 high showed 2 recent files of 6, with empty room above and below.)
+    // ---- the home screen, as the iPhone's: the name, Files and + at the top; the film left
+    // halfway big (its picture, how far it is); the playlist left; the phones that are on;
+    // the recent files with their pictures
     using US = UpdateStatus::State;
     const bool updateLine = m_update.state == US::Available || m_update.state == US::Downloading ||
                             m_update.state == US::Ready;
     const bool defaultLine = !m_defaultNote.empty() || m_offerDefault;
-    const float top = topInset() + 24.0f;                                     // under the title bar
-    const float bottom = updateLine ? 96.0f : defaultLine ? 52.0f : 20.0f;  // the lines at the bottom
-    constexpr float kAbove = 70.0f, kButtons = 58.0f;
-    const float room = size.y - top - bottom - kAbove - kButtons - continueH;
-    while (rows > 0 && kListGap + kHeaderH + rows * kRowH + kClearH > room) --rows;
-    const float listH = continueH + (rows ? kListGap + kHeaderH + rows * kRowH + kClearH : 0.0f);
-    float cy = size.y * 0.5f - listH * 0.5f;                  // centred
-    cy = std::min(cy, size.y - bottom - kButtons - listH);    // clear of the lines at the bottom
-    cy = std::max(cy, top + kAbove);                          // and of the title bar
-    const ImVec2 c{size.x * 0.5f, cy};
+    const float bottom = updateLine ? 96.0f : defaultLine ? 52.0f : 16.0f;   // the lines at the bottom
+    const float W = std::min(760.0f, size.x - 64.0f), L = (size.x - W) * 0.5f, R = L + W;
+    const ImVec2 c{size.x * 0.5f, size.y * 0.5f};
+    const ImU32 teal = TC(43, 212, 205, 255), tealInk = TC(0, 22, 21, 255), grey = TC(152, 152, 160, 255),
+                card = TC(255, 255, 255, 14), cardHi = TC(255, 255, 255, 26);
+    auto bold = [&](ImDrawList* d, float sz, ImVec2 p, ImU32 col, const char* text) {
+        d->AddText(font, sz, p, col, text);
+        d->AddText(font, sz, {p.x + 0.6f, p.y}, col, text);   // (one font: a little heavier)
+    };
+    auto fit = [&](std::string t, float sz, float maxW) {
+        if (font->CalcTextSizeA(sz, FLT_MAX, 0, t.c_str()).x <= maxW) return t;
+        while (!t.empty() && font->CalcTextSizeA(sz, FLT_MAX, 0, (t + "...").c_str()).x > maxW) {
+            t.pop_back();
+            while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();
+        }
+        return t + "...";
+    };
+    // a picture filling its box (cut to its shape), or a calm tint with a play mark / a note
+    auto picture = [&](ImDrawList* d, const HomeItem& it, ImVec2 a, ImVec2 b, float r, ImDrawFlags fl) {
+        if (it.poster >= 0 && it.posterW > 0 && it.posterH > 0) {
+            const float boxAr = (b.x - a.x) / std::max(1.0f, b.y - a.y), picAr = float(it.posterW) / float(it.posterH);
+            ImVec2 uv0{0, 0}, uv1{1, 1};
+            if (picAr > boxAr) { uv0.x = (1 - boxAr / picAr) * 0.5f; uv1.x = 1 - uv0.x; }
+            else { uv0.y = (1 - picAr / boxAr) * 0.5f; uv1.y = 1 - uv0.y; }
+            d->AddImageRounded(ImTextureRef(RenderThread::kPoster + ImTextureID(it.poster)), a, b, uv0, uv1, IM_COL32_WHITE, r, fl);
+            return;
+        }
+        static const ImU32 tints[] = {IM_COL32(38, 50, 58, 255), IM_COL32(46, 42, 36, 255), IM_COL32(38, 43, 54, 255),
+                                      IM_COL32(51, 38, 41, 255), IM_COL32(30, 43, 42, 255), IM_COL32(44, 40, 52, 255)};
+        uint32_t h = 2166136261u;
+        for (unsigned char ch : it.path) h = (h ^ ch) * 16777619u;
+        d->AddRectFilled(a, b, tints[h % 6], r, fl);
+        const ImVec2 m{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+        const float k = std::min(b.x - a.x, b.y - a.y) * 0.22f;
+        const ImU32 ink = IM_COL32(255, 255, 255, 70);
+        if (it.sound) {
+            d->AddLine({m.x + k * 0.35f, m.y - k}, {m.x + k * 0.35f, m.y + k * 0.6f}, ink, 1.8f);
+            d->AddLine({m.x + k * 0.35f, m.y - k}, {m.x + k, m.y - k * 0.75f}, ink, 1.8f);
+            d->AddCircleFilled({m.x - k * 0.05f, m.y + k * 0.65f}, k * 0.42f, ink, 16);
+        } else {
+            d->AddTriangleFilled({m.x - k * 0.5f, m.y - k * 0.65f}, {m.x - k * 0.5f, m.y + k * 0.65f}, {m.x + k * 0.65f, m.y}, ink);
+        }
+    };
 
-    const char* title = "Tolga Player";
-    const float titleSize = 40.0f;
-    ImVec2 ts = font->CalcTextSizeA(titleSize, FLT_MAX, 0, title);
-    bg->AddText(font, titleSize, {c.x - ts.x * 0.5f, c.y - 70}, TC(255, 255, 255, 235), title);
+    // a file of the list played: one of ours opened; a phone's streamed from it (from where it was)
+    auto play = [&](const HomeItem& it) {
+        if (it.device.empty()) {
+            out.openPath = it.path;
+            return;
+        }
+        out.phonePlay = it.file;
+        out.phonePlay.title = it.title;
+        out.phonePlayFrom = it.device;
+    };
+    // a phone's file: a small phone in its picture's corner
+    auto phoneMark = [&](ImDrawList* d, const HomeItem& it, ImVec2 b) {
+        if (it.device.empty()) return;
+        const ImVec2 m{b.x - 13, b.y - 15};
+        d->AddRectFilled({m.x - 9, m.y - 11}, {m.x + 9, m.y + 11}, TC(0, 0, 0, 150), 6.0f);
+        d->AddRect({m.x - 4.5f, m.y - 7.5f}, {m.x + 4.5f, m.y + 7.5f}, TC(255, 255, 255, 220), 2.0f, 0, 1.4f);
+        d->AddLine({m.x - 1.5f, m.y + 4.5f}, {m.x + 1.5f, m.y + 4.5f}, TC(255, 255, 255, 220), 1.4f);
+    };
 
-    const char* hint = T("Drop a video here, or");
-    ImVec2 hs = font->CalcTextSizeA(15.0f, FLT_MAX, 0, hint);
-    bg->AddText(font, 15.0f, {c.x - hs.x * 0.5f, c.y - 12}, TC(255, 255, 255, 120), hint);
-
-    // "Open File…" pill button
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(size);
     ImGui::Begin("##idle", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
-    // "Open File…" and "Open URL…", side by side
-    const char* label = T("Open File...");
-    const char* urlLabel = T("Open URL...");
-    const char* netLabel = T("Network...");
-    ImVec2 ls = ImGui::CalcTextSize(label);
-    const ImVec2 us = ImGui::CalcTextSize(urlLabel);
-    const ImVec2 ns = ImGui::CalcTextSize(netLabel);
-    ImVec2 bsize{ls.x + 40, 36};
-    const ImVec2 usize{us.x + 40, 36};
-    const ImVec2 nsize{ns.x + 40, 36};
-    const float pair = bsize.x + 10 + usize.x + 10 + nsize.x;
-    ImVec2 bpos{c.x - pair * 0.5f, c.y + 22};
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    auto pill = [&](const char* id, const char* text, ImVec2 pos, ImVec2 sz, ImVec2 tsz) {
-        ImGui::SetCursorScreenPos(pos);
-        const bool clicked = ImGui::InvisibleButton(id, sz);
-        const bool hov = ImGui::IsItemHovered();
-        if (glass && glassAt(dl, pos, {pos.x + sz.x, pos.y + sz.y}, 5, sz.y * 0.5f, false, 1.0f)) {
-            if (hov) dl->AddRectFilled(pos, {pos.x + sz.x, pos.y + sz.y}, TC(255, 255, 255, 22), sz.y * 0.5f);
-        } else {
-            dl->AddRectFilled(pos, {pos.x + sz.x, pos.y + sz.y}, hov ? TC(255, 255, 255, 46) : TC(255, 255, 255, 26), sz.y * 0.5f);
-        }
-        dl->AddText({pos.x + 20, pos.y + (sz.y - tsz.y) * 0.5f}, TC(255, 255, 255, 235), text);
-        if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        return clicked;
-    };
-    if (pill("##open", label, bpos, bsize, ls)) out.openFile = true;
-    if (pill("##openurl", urlLabel, {bpos.x + bsize.x + 10, bpos.y}, usize, us)) out.openUrlDialog = true;
-    if (pill("##network", netLabel, {bpos.x + bsize.x + 10 + usize.x + 10, bpos.y}, nsize, ns)) out.openNetwork = true;
 
-    // the last playlist: "Continue: <the video it was at>   3 / 10"
-    float listTop = bpos.y + bsize.y;
-    if (!m_continueName.empty()) {
-        const float w = std::min(460.0f, size.x - 60.0f);
-        const float x0 = c.x - w * 0.5f, y = bpos.y + bsize.y + 22.0f, h = 44.0f;
-        const ImVec2 r0{x0, y}, r1{x0 + w, y + h};
-        ImGui::SetCursorScreenPos(r0);
-        if (ImGui::InvisibleButton("##continue", {w, h})) out.continuePlaylist = true;
-        const bool ch = ImGui::IsItemHovered();
-        if (ch) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        if (glass && glassAt(dl, r0, r1, 6, 12.0f, false, 1.0f))
-            dl->AddRectFilled(r0, r1, TC(92, 225, 214, ch ? 40 : 24), 12.0f);  // (its color, over the glass)
-        else
-            dl->AddRectFilled(r0, r1, TC(92, 225, 214, ch ? 54 : 34), 12.0f);
-        // play triangle
-        const float px = x0 + 20, py = y + h * 0.5f;
-        dl->AddTriangleFilled({px - 5, py - 7}, {px - 5, py + 7}, {px + 7, py}, TC(92, 225, 214, 255));
-        const float cw = m_continueCount.empty() ? 0.0f : font->CalcTextSizeA(14.0f, FLT_MAX, 0, m_continueCount.c_str()).x;
-        const float textMax = w - 44 - (cw > 0 ? cw + 18 : 0);
-        std::string text = TF("Continue: {}", {m_continueName});
-        if (font->CalcTextSizeA(15.0f, FLT_MAX, 0, text.c_str()).x > textMax) {
-            while (!text.empty() && font->CalcTextSizeA(15.0f, FLT_MAX, 0, (text + "...").c_str()).x > textMax) {
-                text.pop_back();
-                while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80) text.pop_back();
-            }
-            text += "...";
-        }
-        dl->AddText(font, 15.0f, {x0 + 36, y + (h - 15.0f) * 0.5f}, TC(255, 255, 255, ch ? 250 : 225), text.c_str());
-        if (cw > 0)
-            dl->AddText(font, 14.0f, {x0 + w - 14 - cw, y + (h - 14.0f) * 0.5f}, TC(255, 255, 255, 120),
-                        m_continueCount.c_str());
-        listTop = y + h;
+    // ---- the top: the name, Files (this computer's, the phones', the network's) and +
+    const float barY = topInset() + 10.0f;
+    bold(dl, 30.0f, {L, barY + 6}, TC(255, 255, 255, 240), "Tolga Player");
+    // (one button: Files, where a file, an address, the phones' and the network's files are) as
+    // a turquoise pill with a folder and its name
+    {
+        const char* label = T("Files");
+        const float lw = font->CalcTextSizeA(15.0f, FLT_MAX, 0, label).x;
+        const float bw = 18 + 20 + 8 + lw + 18, bh = 38;
+        const ImVec2 ba{R - bw, barY + 22 - bh * 0.5f}, bb{R, ba.y + bh};
+        ImGui::SetCursorScreenPos(ba);
+        if (ImGui::InvisibleButton("##homefiles", {bw, bh})) out.openNetwork = true;
+        const bool hov = ImGui::IsItemHovered();
+        if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        dl->AddRectFilled(ba, bb, hov ? TC(70, 225, 218, 255) : teal, bh * 0.5f);
+        iconFolder(dl, {ba.x + 18 + 10, ba.y + bh * 0.5f}, 18, tealInk, false);
+        bold(dl, 15.0f, {ba.x + 18 + 20 + 8, ba.y + (bh - 15.0f) * 0.5f - 1}, tealInk, label);
     }
 
-    if (rows > 0) {
-        const float w = std::min(460.0f, size.x - 60.0f);
-        const float x0 = c.x - w * 0.5f;
-        float y = listTop + kListGap;
-        // the list on a pane of glass of its own (the header and the rows)
-        const ImVec2 card0{x0 - 8, y - 10}, card1{x0 + w + 8, y + kHeaderH + float(rows) * kRowH + 8};
-        if (glass)
-            glassAt(dl, card0, card1, 7, 14.0f, true, 1.0f);
-        dl->AddText(font, 14.0f, {x0 + 12, y}, TC(255, 255, 255, 110), T("Recent"));
-        y += kHeaderH;
-        for (size_t i = 0; i < rows; ++i) {
-            const std::string& path = (*m_recent)[i];
-            const size_t slash = path.find_last_of("/\\");
-            const std::string given = givenTitle(path);  // (a media server's file: its name there)
-            const std::string name = !given.empty() ? given : slash == std::string::npos ? path : path.substr(slash + 1);
-            std::string folder;
-            if (slash != std::string::npos && slash > 0) {
-                const size_t s2 = path.find_last_of("/\\", slash - 1);
-                folder = path.substr(s2 == std::string::npos ? 0 : s2 + 1, slash - (s2 == std::string::npos ? 0 : s2 + 1));
-            }
-            const ImVec2 r0{x0, y}, r1{x0 + w, y + kRowH - 2};
-            ImGui::PushID(int(i));
-            ImGui::SetCursorScreenPos(r0);
-            if (ImGui::InvisibleButton("##recent", {w, kRowH - 2})) out.openPath = path;
-            const bool rh = ImGui::IsItemHovered();
-            ImGui::PopID();
-            if (rh) {
-                dl->AddRectFilled(r0, r1, TC(255, 255, 255, 22), 8.0f);
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            }
-            // folder on the right (dim), the file name takes the rest and is cut with "..."
-            const float fw = folder.empty() ? 0.0f : std::min(140.0f, font->CalcTextSizeA(14.0f, FLT_MAX, 0, folder.c_str()).x);
-            const float nameMax = w - 24 - (fw > 0 ? fw + 16 : 0);
-            std::string shown = name;
-            if (font->CalcTextSizeA(15.0f, FLT_MAX, 0, shown.c_str()).x > nameMax) {
-                while (!shown.empty() && font->CalcTextSizeA(15.0f, FLT_MAX, 0, (shown + "...").c_str()).x > nameMax) {
-                    shown.pop_back();
-                    while (!shown.empty() && (static_cast<unsigned char>(shown.back()) & 0xC0) == 0x80) shown.pop_back();
-                }
-                shown += "...";
-            }
-            const float ty = y + (kRowH - 2 - 15.0f) * 0.5f;
-            dl->AddText(font, 15.0f, {x0 + 12, ty}, TC(255, 255, 255, rh ? 245 : 215), shown.c_str());
-            if (fw > 0) {
-                dl->PushClipRect({x0 + w - 12 - fw, y}, {x0 + w - 12, y + kRowH}, true);
-                dl->AddText(font, 14.0f, {x0 + w - 12 - fw, ty + 1}, TC(255, 255, 255, 90), folder.c_str());
-                dl->PopClipRect();
-            }
-            y += kRowH;
+    // ---- the page (it scrolls)
+    const float pageTop = barY + 58.0f, pageH = std::max(60.0f, size.y - bottom - pageTop);
+    ImGui::SetCursorScreenPos({0, pageTop});
+    ImGui::BeginChild("##home", {size.x, pageH}, ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
+    ImDrawList* pd = ImGui::GetWindowDrawList();
+    const float y0 = ImGui::GetCursorScreenPos().y;
+    float y = y0 + 4.0f;
+    const std::vector<HomeItem>& items = m_home.recent;
+    const bool empty = items.empty() && m_continueName.empty() && m_home.phones.empty();
+
+    if (empty) {   // nothing yet: how files come in
+        const float cy = std::max(y + 60.0f, pageTop + pageH * 0.36f) - pageTop + y0;
+        const char* hint = T("Drop a video here, or");
+        const ImVec2 hs = font->CalcTextSizeA(15.0f, FLT_MAX, 0, hint);
+        pd->AddText(font, 15.0f, {c.x - hs.x * 0.5f, cy - 34}, TC(255, 255, 255, 130), hint);
+        const char* label = T("Open File...");
+        const float bw = font->CalcTextSizeA(16.0f, FLT_MAX, 0, label).x + 56.0f;
+        const ImVec2 ba{c.x - bw * 0.5f, cy}, bb{ba.x + bw, cy + 46};
+        ImGui::SetCursorScreenPos(ba);
+        if (ImGui::InvisibleButton("##homeopen", {bw, 46})) out.openFile = true;
+        const bool h = ImGui::IsItemHovered();
+        if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        pd->AddRectFilled(ba, bb, h ? TC(70, 225, 218, 255) : teal, 23.0f);
+        const ImVec2 lsz = font->CalcTextSizeA(16.0f, FLT_MAX, 0, label);
+        bold(pd, 16.0f, {c.x - lsz.x * 0.5f, cy + (46 - lsz.y) * 0.5f}, tealInk, label);
+        y = cy + 80.0f;
+    }
+
+    // ---- the film left halfway: its picture beside what it is (a narrow window: above it)
+    if (m_home.hero >= 0 && m_home.hero < int(items.size())) {
+        const HomeItem& it = items[size_t(m_home.hero)];
+        const bool side = W >= 560.0f;
+        const float imgH = side ? std::clamp(pageH * 0.30f, 150.0f, 230.0f) : std::min(W * 9.0f / 16.0f, std::max(150.0f, pageH * 0.40f));
+        const float imgW = side ? imgH * 16.0f / 9.0f : W;
+        const ImVec2 ca{L, y}, cb{R, y + (side ? imgH : imgH + 4 + 80)};
+        ImGui::SetCursorScreenPos(ca);
+        if (ImGui::InvisibleButton("##hero", {W, cb.y - ca.y})) play(it);
+        const bool h = ImGui::IsItemHovered();
+        if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        pd->AddRectFilled(ca, cb, h ? cardHi : card, 18.0f);
+        picture(pd, it, ca, {L + imgW, y + imgH}, 18.0f, side ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersTop);
+        phoneMark(pd, it, {L + imgW - 4, y + imgH - 4});
+        // the text: beside the picture (its middle), or under it
+        const float tx = side ? L + imgW + 24 : L + 18;
+        const ImVec2 pc{R - 18 - 26, side ? y + imgH * 0.5f : y + imgH + 4 + 40};
+        const float ty = side ? y + imgH * 0.5f - 44 : y + imgH + 4 + 13;
+        const float textW = pc.x - 40 - tx;
+        pd->AddText(font, 13.0f, {tx, ty}, teal, T("Pick up where you left off"));
+        bold(pd, side ? 22.0f : 20.0f, {tx, ty + 18}, TC(255, 255, 255, 245), fit(it.title, side ? 22.0f : 20.0f, textW).c_str());
+        pd->AddText(font, 14.0f, {tx, ty + (side ? 48 : 43)}, grey, fit(it.meta, 14.0f, textW).c_str());
+        // how far it was watched: a line under the text (beside), or along the picture's foot
+        const ImVec2 la = side ? ImVec2{tx, ty + 78} : ImVec2{L, y + imgH}, lb = side ? ImVec2{pc.x - 40, ty + 82} : ImVec2{R, y + imgH + 4};
+        pd->AddRectFilled(la, lb, TC(255, 255, 255, 40), side ? 2.0f : 0.0f);
+        if (it.progress > 0) pd->AddRectFilled(la, {la.x + (lb.x - la.x) * std::min(1.0f, it.progress), lb.y}, teal, side ? 2.0f : 0.0f);
+        pd->AddCircleFilled(pc, h ? 27.0f : 26.0f, teal, 40);
+        pd->AddTriangleFilled({pc.x - 6, pc.y - 9}, {pc.x - 6, pc.y + 9}, {pc.x + 10, pc.y}, tealInk);
+        y = cb.y + 16.0f;
+    }
+
+    // ---- the last playlist: "Continue: <the video it was at>   3 / 10"
+    if (!m_continueName.empty() && !(m_continueCount.empty() && m_home.hero >= 0)) {   // (one file: the big card has it)
+        const ImVec2 r0{L, y}, r1{R, y + 54};
+        ImGui::SetCursorScreenPos(r0);
+        if (ImGui::InvisibleButton("##continue", {W, 54})) out.continuePlaylist = true;
+        const bool ch = ImGui::IsItemHovered();
+        if (ch) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        pd->AddRectFilled(r0, r1, ch ? cardHi : card, 16.0f);
+        const ImVec2 ic{L + 14 + 20, y + 27};
+        pd->AddRectFilled({ic.x - 20, ic.y - 18}, {ic.x + 20, ic.y + 18}, TC(14, 46, 45, 255), 11.0f);
+        iconPlaylist(pd, ic, 18, teal, false);
+        const float cw = m_continueCount.empty() ? 0.0f : font->CalcTextSizeA(14.0f, FLT_MAX, 0, m_continueCount.c_str()).x;
+        const std::string text = fit(TF("Continue: {}", {m_continueName}), 15.5f, W - 80 - (cw > 0 ? cw + 20 : 0));
+        pd->AddText(font, 15.5f, {L + 68, y + 18}, TC(255, 255, 255, 235), text.c_str());
+        if (cw > 0) pd->AddText(font, 14.0f, {R - 16 - cw, y + 19}, grey, m_continueCount.c_str());
+        y += 54 + 12;
+    }
+
+    // ---- the user's phones that are on: their files (in Files)
+    for (size_t i = 0; i < m_home.phones.size(); ++i) {
+        const auto& [id, name] = m_home.phones[i];
+        const ImVec2 r0{L, y}, r1{R, y + 62};
+        ImGui::PushID(int(i) + 300);
+        ImGui::SetCursorScreenPos(r0);
+        if (ImGui::InvisibleButton("##phonecard", {W, 62})) {
+            m_netOpen = true;
+            m_netPath.clear();
+            m_netServer.clear();
+            m_phone = id;
+            m_phoneTab = 0;
+            poke();
         }
-        // "Clear Recent"
+        const bool h = ImGui::IsItemHovered();
+        ImGui::PopID();
+        if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        pd->AddRectFilled(r0, r1, h ? cardHi : card, 16.0f);
+        const ImVec2 ic{L + 14 + 20, y + 31};
+        pd->AddRectFilled({ic.x - 20, ic.y - 20}, {ic.x + 20, ic.y + 20}, TC(14, 46, 45, 255), 11.0f);
+        pd->AddRect({ic.x - 6, ic.y - 10}, {ic.x + 6, ic.y + 10}, teal, 3.0f, 0, 1.8f);
+        pd->AddLine({ic.x - 2, ic.y + 6.5f}, {ic.x + 2, ic.y + 6.5f}, teal, 1.8f);
+        bold(pd, 16.0f, {L + 68, y + 12}, TC(255, 255, 255, 240), fit(name, 16.0f, W - 110).c_str());
+        pd->AddText(font, 13.5f, {L + 68, y + 34}, grey, T("Its videos and music"));
+        const ImVec2 cv{R - 22, y + 31};
+        pd->AddLine({cv.x - 4, cv.y - 6}, {cv.x + 2, cv.y}, grey, 2.0f);
+        pd->AddLine({cv.x + 2, cv.y}, {cv.x - 4, cv.y + 6}, grey, 2.0f);
+        y += 62 + 10;
+    }
+    if (!m_home.phones.empty()) y += 6;
+
+    // ---- the recent files
+    bool anyRow = false;
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (int(i) == m_home.hero) continue;
+        if (!anyRow) {
+            y += 6;
+            bold(pd, 21.0f, {L, y}, TC(255, 255, 255, 240), T("Recent"));
+            y += 40;
+            anyRow = true;
+        }
+        const HomeItem& it = items[i];
+        constexpr float kRowH = 68.0f, kThumbW = 86.0f, kThumbH = 50.0f;
+        const ImVec2 r0{L - 8, y}, r1{R + 8, y + kRowH};
+        ImGui::PushID(int(i) + 600);
+        ImGui::SetCursorScreenPos(r0);
+        if (ImGui::InvisibleButton("##recent", {r1.x - r0.x, kRowH})) play(it);
+        const bool h = ImGui::IsItemHovered();
+        if (ImGui::BeginPopupContextItem("##recentmenu")) {
+            if (ImGui::MenuItem(T("Remove from Recent"))) {
+                if (it.device.empty()) {
+                    out.forgetRecent = it.path;
+                } else {
+                    out.forgetRemoteId = it.device;
+                    out.forgetRemoteKey = it.file.key;
+                }
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+        if (h) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            pd->AddRectFilled(r0, r1, TC(255, 255, 255, 16), 12.0f);
+        }
+        const ImVec2 pa{L, y + (kRowH - kThumbH) * 0.5f}, pb{L + kThumbW, pa.y + kThumbH};
+        picture(pd, it, pa, pb, 9.0f, 0);
+        phoneMark(pd, it, {pb.x + 2, pb.y + 2});
+        if (it.progress > 0) {
+            pd->PushClipRect(pa, pb, true);
+            pd->AddRectFilled({pa.x, pb.y - 3.5f}, pb, TC(0, 0, 0, 140));
+            pd->AddRectFilled({pa.x, pb.y - 3.5f}, {pa.x + kThumbW * std::min(1.0f, it.progress), pb.y}, teal);
+            pd->PopClipRect();
+        }
+        const float tx = pb.x + 14;
+        pd->AddText(font, 16.0f, {tx, y + 15}, TC(255, 255, 255, h ? 250 : 230), fit(it.title, 16.0f, R - tx).c_str());
+        if (!it.meta.empty()) pd->AddText(font, 13.5f, {tx, y + 38}, grey, fit(it.meta, 13.5f, R - tx).c_str());
+        y += kRowH;
+    }
+    // "Clear Recent"
+    if (!items.empty()) {
         const char* clearLabel = T("Clear Recent");
         const ImVec2 cs = font->CalcTextSizeA(14.0f, FLT_MAX, 0, clearLabel);
-        const ImVec2 cpos{c.x - cs.x * 0.5f, y + 14};
+        const ImVec2 cpos{c.x - cs.x * 0.5f, y + 18};
         ImGui::SetCursorScreenPos({cpos.x - 8, cpos.y - 5});
-        if (ImGui::InvisibleButton("##clearRecent", {cs.x + 16, cs.y + 10})) out.clearRecent = true;
+        if (ImGui::InvisibleButton("##clearRecent", {cs.x + 16, cs.y + 10})) {
+            out.clearRecent = true;
+            out.clearRecentEverywhere = true;   // (one list: the phones' too)
+        }
         const bool ch = ImGui::IsItemHovered();
         if (ch) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        dl->AddText(font, 14.0f, cpos, TC(255, 255, 255, ch ? 200 : 100), clearLabel);
+        pd->AddText(font, 14.0f, cpos, TC(255, 255, 255, ch ? 200 : 100), clearLabel);
+        y += 50;
     }
+    ImGui::SetCursorScreenPos({0, y});
+    ImGui::Dummy({1, 8});
+    ImGui::EndChild();
 
     // above it: a newer Tolga Player
     {
@@ -1113,7 +1222,7 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(size);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0, 0, 0, 0.45f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0, 0, 0, 0.55f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::Begin("##net_dim", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
@@ -1122,61 +1231,87 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    const ImVec2 dlg{std::min(600.0f, size.x - 40.0f), std::min(500.0f, size.y - 60.0f)};
+    const ImVec2 dlg{std::min(640.0f, size.x - 40.0f), std::min(560.0f, size.y - 60.0f)};
     const ImVec2 d0{(size.x - dlg.x) * 0.5f, (size.y - dlg.y) * 0.5f};
     ImGui::SetNextWindowPos(d0);
     ImGui::SetNextWindowSize(dlg);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.10f, 0.10f, 0.12f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.105f, 0.105f, 0.12f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_Border, TV(1, 1, 1, 0.10f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {22, 20});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 18.0f);
     ImGui::Begin("##net", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     m_hoveringPanel = true;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float inner = dlg.x - 44;
     const ImU32 white = TC(255, 255, 255, 235), dim = TC(255, 255, 255, 120);
-    const float rowH = 36.0f;
+    const float rowH = 50.0f;
+    const ImU32 teal = TC(43, 212, 205, 255), tile = TC(14, 46, 45, 255);
 
-    // a list row: an icon (folder, play, or a server), the name, something dim on the right
-    auto row = [&](const char* id, int icon, const std::string& name, const std::string& right) {
+    // a list row: a tile with its icon (0 folder, 1 video, 2 server, 3 phone, 4 song), the name
+    // and a dim second line under it, something dim on the right
+    auto row = [&](const char* id, int icon, const std::string& name, const std::string& right, const std::string& sub = std::string()) {
         const ImVec2 a = ImGui::GetCursorScreenPos();
         const float w = ImGui::GetContentRegionAvail().x;
-        const bool clicked = ImGui::InvisibleButton(id, {w, rowH});
+        const float h = sub.empty() ? rowH : rowH + 6;
+        const bool clicked = ImGui::InvisibleButton(id, {w, h});
         const bool hov = ImGui::IsItemHovered();
         ImDrawList* d = ImGui::GetWindowDrawList();
         if (hov) {
-            d->AddRectFilled(a, {a.x + w, a.y + rowH}, TC(255, 255, 255, 16), 8.0f);
+            d->AddRectFilled(a, {a.x + w, a.y + h}, TC(255, 255, 255, 14), 10.0f);
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         }
-        const ImVec2 c{a.x + 18, a.y + rowH * 0.5f};
-        if (icon == 0) {  // folder
-            d->AddRectFilled({c.x - 8, c.y - 5}, {c.x + 8, c.y + 6}, TC(92, 225, 214, 200), 2.0f);
-            d->AddRectFilled({c.x - 8, c.y - 7}, {c.x - 1, c.y - 4}, TC(92, 225, 214, 200), 1.5f);
-        } else if (icon == 1) {  // something to play
-            d->AddTriangleFilled({c.x - 4, c.y - 6}, {c.x - 4, c.y + 6}, {c.x + 6, c.y}, white);
-        } else {  // a server
-            d->AddRect({c.x - 8, c.y - 7}, {c.x + 8, c.y + 7}, white, 2.5f, 0, 1.5f);
-            d->AddLine({c.x - 5, c.y - 2}, {c.x + 5, c.y - 2}, white, 1.4f);
-            d->AddLine({c.x - 5, c.y + 3}, {c.x + 5, c.y + 3}, white, 1.4f);
+        const ImVec2 c{a.x + 8 + 18, a.y + h * 0.5f};
+        d->AddRectFilled({c.x - 18, c.y - 18}, {c.x + 18, c.y + 18}, tile, 9.0f);
+        if (icon == 0) {         // a folder
+            iconFolder(d, c, 17, teal, false);
+        } else if (icon == 1) {  // a video
+            d->AddTriangleFilled({c.x - 4, c.y - 7}, {c.x - 4, c.y + 7}, {c.x + 7, c.y}, teal);
+        } else if (icon == 3) {  // a phone
+            d->AddRect({c.x - 5.5f, c.y - 9}, {c.x + 5.5f, c.y + 9}, teal, 2.5f, 0, 1.6f);
+            d->AddLine({c.x - 1.5f, c.y + 6}, {c.x + 1.5f, c.y + 6}, teal, 1.5f);
+        } else if (icon == 4) {  // a song
+            d->AddLine({c.x + 3, c.y - 7}, {c.x + 3, c.y + 4}, teal, 1.7f);
+            d->AddLine({c.x + 3, c.y - 7}, {c.x + 8, c.y - 5}, teal, 1.7f);
+            d->AddCircleFilled({c.x, c.y + 4}, 3.3f, teal, 12);
+        } else {                 // a server
+            d->AddRect({c.x - 8, c.y - 7}, {c.x + 8, c.y + 7}, teal, 2.5f, 0, 1.6f);
+            d->AddLine({c.x - 5, c.y - 2}, {c.x + 5, c.y - 2}, teal, 1.5f);
+            d->AddLine({c.x - 5, c.y + 3}, {c.x + 5, c.y + 3}, teal, 1.5f);
         }
-        const float ty = a.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f;
-        const ImVec2 rs = ImGui::CalcTextSize(right.c_str());
-        d->PushClipRect({a.x + 36, a.y}, {a.x + w - rs.x - 20, a.y + rowH}, true);
-        d->AddText({a.x + 36, ty}, white, name.c_str());
+        ImFont* f = ImGui::GetFont();
+        const ImVec2 rs = f->CalcTextSizeA(13.5f, FLT_MAX, 0, right.c_str());
+        const float tx = a.x + 8 + 36 + 14, tr = a.x + w - (right.empty() ? 10 : rs.x + 24);
+        d->PushClipRect({tx, a.y}, {tr, a.y + h}, true);
+        if (sub.empty()) {
+            d->AddText(f, 15.0f, {tx, a.y + (h - 15.0f) * 0.5f - 1}, white, name.c_str());
+        } else {
+            d->AddText(f, 15.0f, {tx, a.y + h * 0.5f - 18}, white, name.c_str());
+            d->AddText(f, 13.0f, {tx, a.y + h * 0.5f + 2}, dim, sub.c_str());
+        }
         d->PopClipRect();
-        if (!right.empty()) d->AddText({a.x + w - rs.x - 10, ty}, dim, right.c_str());
+        if (!right.empty()) d->AddText(f, 13.5f, {a.x + w - rs.x - 12, a.y + (h - 13.5f) * 0.5f}, dim, right.c_str());
         return clicked;
     };
 
     // ---- header: title (or back + the folder's name), close on the right
     const ImVec2 h0 = ImGui::GetCursorScreenPos();
     float titleX = h0.x;
-    if (!m_netServer.empty()) {
+    // (a phone's page: its name, and back to the list)
+    std::string phoneName;
+    for (const LinkComputer& ph : m_net.phones)
+        if (ph.id == m_phone) phoneName = ph.name;
+    if (!m_phone.empty() && phoneName.empty()) m_phone.clear();   // (forgotten)
+    if (!m_netServer.empty() || !m_phone.empty()) {
         ImGui::SetCursorScreenPos(h0);
         if (ImGui::InvisibleButton("##netback", {28, 28})) {
-            if (!m_netPath.empty()) m_netPath.pop_back();
-            if (m_netPath.empty()) m_netServer.clear();
-            else { out.netServer = m_netServer; out.netObject = m_netPath.back().first; }
+            if (!m_phone.empty()) {
+                m_phone.clear();
+            } else {
+                if (!m_netPath.empty()) m_netPath.pop_back();
+                if (m_netPath.empty()) m_netServer.clear();
+                else { out.netServer = m_netServer; out.netObject = m_netPath.back().first; }
+            }
         }
         const bool hov = ImGui::IsItemHovered();
         dl->AddRectFilled(h0, {h0.x + 28, h0.y + 28}, TC(255, 255, 255, hov ? 34 : 18), 14.0f);
@@ -1184,7 +1319,8 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
         dl->AddLine({h0.x + 10, h0.y + 14}, {h0.x + 16, h0.y + 20}, white, 1.8f);
         titleX += 40;
     }
-    const std::string title = m_netServer.empty() || m_netPath.empty() ? std::string(T("Network")) : m_netPath.back().second;
+    const std::string title = !m_phone.empty() ? phoneName
+                            : m_netServer.empty() || m_netPath.empty() ? std::string(T("Files")) : m_netPath.back().second;
     dl->PushClipRect({titleX, h0.y}, {h0.x + inner - 40, h0.y + 30}, true);
     dl->AddText(ImGui::GetFont(), 19.0f, {titleX, h0.y + 3}, TC(255, 255, 255, 245), title.c_str());
     dl->PopClipRect();
@@ -1199,7 +1335,129 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
     }
     ImGui::SetCursorScreenPos({h0.x, h0.y + 44});
 
-    if (m_netServer.empty()) {
+    if (!m_phone.empty()) {
+        // ---- a phone's files: Tolga's own, the videos in Photos, the songs in Music
+        const LinkLibrary& lib = m_net.phoneLibrary;
+        const char* tabs[3] = {"Tolga Player", T("Photos"), T("Music")};
+        {   // a segmented control: the three side by side
+            const ImVec2 s0 = ImGui::GetCursorScreenPos();
+            float segW = 0;
+            for (const char* t : tabs) segW = std::max(segW, ImGui::CalcTextSize(t).x + 36);
+            const float sh = 34;
+            dl->AddRectFilled(s0, {s0.x + segW * 3 + 6, s0.y + sh}, TC(255, 255, 255, 16), 10.0f);
+            for (int i = 0; i < 3; ++i) {
+                const ImVec2 a{s0.x + 3 + segW * i, s0.y + 3}, b{a.x + segW, s0.y + sh - 3};
+                ImGui::SetCursorScreenPos(a);
+                ImGui::PushID(i);
+                if (ImGui::InvisibleButton("##ptab", {segW, sh - 6})) m_phoneTab = i;
+                ImGui::PopID();
+                const bool on = m_phoneTab == i, hov = ImGui::IsItemHovered();
+                if (on) dl->AddRectFilled(a, b, TC(255, 255, 255, 40), 8.0f);
+                else if (hov) dl->AddRectFilled(a, b, TC(255, 255, 255, 14), 8.0f);
+                const ImVec2 ts = ImGui::CalcTextSize(tabs[i]);
+                dl->AddText({(a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f}, on ? white : dim, tabs[i]);
+                if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
+            ImGui::SetCursorScreenPos({s0.x, s0.y + sh + 14});
+        }
+        const std::vector<LinkFile>& files = m_phoneTab == 1 ? lib.photos : m_phoneTab == 2 ? lib.music : lib.recent;
+        ImGui::BeginChild("##phonefiles", {inner, ImGui::GetContentRegionAvail().y}, ImGuiChildFlags_None);
+        auto length = [](double d) {
+            if (!(d > 0)) return std::string();
+            const long t = long(d + 0.5);
+            char b[32];
+            if (t >= 3600) std::snprintf(b, sizeof b, "%ld:%02ld:%02ld", t / 3600, t / 60 % 60, t % 60);
+            else std::snprintf(b, sizeof b, "%ld:%02ld", t / 60, t % 60);
+            return std::string(b);
+        };
+        if (!m_net.phoneState.ok) {
+            ImGui::Dummy({0, 8});
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner - 10);
+            ImGui::TextDisabled("%s", T("Open Tolga Player on the phone: it shares its files while it is on the screen."));
+            ImGui::PopTextWrapPos();
+        } else if (!lib.ok) {
+            ImGui::Dummy({0, 8});
+            ImGui::TextDisabled("%s", T("Loading..."));
+        } else if (files.empty()) {
+            ImGui::Dummy({0, 8});
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner - 10);
+            ImGui::TextDisabled("%s", m_phoneTab == 1 ? T("No videos here. If Photos has some, allow Tolga Player on the phone: Settings > Privacy & Security > Photos.")
+                                    : m_phoneTab == 2 ? T("No songs here. Songs from Apple Music can't be played outside the Music app; your own (synced, bought) can. Allow Tolga Player on the phone: Settings > Privacy & Security > Media & Apple Music.")
+                                                      : T("Nothing opened in Tolga Player on the phone yet."));
+            ImGui::PopTextWrapPos();
+        }
+        std::vector<std::string> seen;   // (the same file twice in a list: once)
+        for (size_t i = 0; i < files.size() && m_net.phoneState.ok; ++i) {
+            const LinkFile& f = files[i];
+            if (std::find(seen.begin(), seen.end(), f.key) != seen.end()) continue;
+            seen.push_back(f.key);
+            const std::string plain = f.name.substr(0, f.name.find_last_of('.'));
+            std::string name, sub, right = length(f.dur);
+            if (m_phoneTab == 1) {        // a video in Photos: its name, when it was taken
+                name = plain;
+                sub = f.title;
+            } else if (m_phoneTab == 2) { // a song: its title, the artist
+                name = f.title.empty() ? plain : f.title;
+                sub = f.sub;
+            } else {                      // Tolga's: the clean title, how far it was watched
+                const CleanTitle c = cleanTitle(f.name);
+                name = c.season > 0 ? c.title + " · " + TF("Season {0}, Episode {1}", {std::to_string(c.season), std::to_string(c.episode)})
+                       : c.year > 0 ? c.title + " (" + std::to_string(c.year) + ")" : c.title;
+                if (f.pos > 0) sub = TF("Continue: {}", {length(f.pos)});
+            }
+            ImGui::PushID(int(i));
+            if (row("##pf", m_phoneTab == 2 || mediaKind(f.name) == 2 ? 4 : 1, name, right, sub)) {
+                out.phonePlay = f;
+                out.phonePlay.title = name;
+                out.phonePlayFrom = m_phone;
+                m_netOpen = false;
+            }
+            ImGui::PopID();
+        }
+        if (m_net.phoneState.ok) {
+            ImGui::Dummy({0, 10});
+        }
+        ImGui::EndChild();
+    } else if (m_netServer.empty()) {
+        // ---- this computer: a file, an address (the one playing goes on until then)
+        label(T("This Computer"));
+        ImGui::Dummy({0, 4});
+        {
+            const ImVec2 bp = ImGui::GetCursorScreenPos();
+            if (pillButton(T("Open File..."), bp, 30.0f)) {
+                out.openFile = true;
+                m_netOpen = false;
+            }
+            const float w1 = ImGui::CalcTextSize(T("Open File...")).x + 40 + 10;
+            if (pillButton(T("Open URL..."), {bp.x + w1, bp.y}, 30.0f)) {
+                out.openUrlDialog = true;
+                m_netOpen = false;
+            }
+            ImGui::SetCursorScreenPos({bp.x, bp.y + 38});
+        }
+        ImGui::Dummy({0, 20});
+        // ---- Tolga Player on the user's phones: their videos and music
+        label(T("Phones and Tablets"));
+        ImGui::Dummy({0, 4});
+        if (m_net.phones.empty()) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner - 10);
+            ImGui::TextDisabled("%s", T("Tolga Player on your iPhone or iPad, connected to this computer (Settings > General > Phone Remote here), shares its videos and music here."));
+            ImGui::PopTextWrapPos();
+        }
+        for (size_t i = 0; i < m_net.phones.size(); ++i) {
+            const LinkComputer& ph = m_net.phones[i];
+            ImGui::PushID(int(i) + 1000);
+            if (row("##phone", 3, ph.name, ph.online ? ph.os : std::string(T("Off")))) {
+                m_phone = ph.id;
+                m_phoneTab = 0;
+            }
+            if (ImGui::BeginPopupContextItem("##phonemenu")) {
+                if (ImGui::MenuItem(T("Forget This Phone"))) out.phoneForget = ph.id;
+                ImGui::EndPopup();
+            }
+            ImGui::PopID();
+        }
+        ImGui::Dummy({0, 24});
         // ---- the media servers found
         label(T("Media Servers (DLNA)"));
         ImGui::Dummy({0, 4});
@@ -1306,6 +1564,6 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
         ImGui::EndChild();
     }
     ImGui::End();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
 }

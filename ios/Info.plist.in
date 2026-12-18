@@ -68,6 +68,9 @@
     <true/>
 
     <!-- sound goes on with the screen locked or in another app -->
+    <!-- the computer's film on the lock screen and in the Dynamic Island (LiveActivity/) -->
+    <key>NSSupportsLiveActivities</key>
+    <true/>
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
@@ -142,14 +145,43 @@
         </dict>
     </array>
 
-    <!-- finding the Apple TV and other TVs (AirPlay, Chromecast) -->
+    <!-- the languages the app is in (iOS shows the app in them, offers a choice in Settings >
+         Tolga > Language, and its own screens - the file picker... - follow) -->
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string><string>de</string><string>es</string><string>fr</string><string>it</string>
+        <string>ja</string><string>ko</string><string>nl</string><string>pl</string><string>pt</string>
+        <string>ru</string><string>tr</string><string>zh-Hans</string>
+    </array>
+
+    <!-- finding TVs (AirPlay, Google Cast), media servers and shared folders; translated in <lang>.lproj/InfoPlist.strings -->
+    <key>NSCameraUsageDescription</key>
+    <string>Tolga Player reads the code your computer's Tolga Player shows, to connect to it.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Tolga Player lists the videos in Photos for your computers' Tolga Player, so they can play them.</string>
+    <key>NSAppleMusicUsageDescription</key>
+    <string>Tolga Player lists your songs for your computers' Tolga Player, so they can play them.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Tolga Player looks for your Apple TV and other TVs on your network so it can play videos on them.</string>
+    <string>Tolga Player looks for TVs, media servers, shared folders and your computers with Tolga Player on your network to play your videos.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_airplay._tcp</string>
         <string>_raop._tcp</string>
         <string>_googlecast._tcp</string>
+        <string>_tolga._tcp</string>
+    </array>
+    <!-- "tolgaplayer://link?u=...": the link on a computer's Phone Remote page pairs that
+         computer (src/LinkClient.h, docs/ecosystem.md) -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>app.tolga.player.link</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>tolgaplayer</string>
+            </array>
+        </dict>
     </array>
 </dict>
 </plist>

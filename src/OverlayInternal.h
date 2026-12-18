@@ -75,6 +75,7 @@ void roundedTriangle(ImDrawList* dl, ImVec2 a, ImVec2 b, ImVec2 c, float r, ImU3
 void iconCast(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active, const float* waveAlpha = nullptr);
 void iconGear(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active);
 void iconPlaylist(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active);
+void iconFolder(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active);   // Files: a folder
 bool iconButton(const char* id, ImVec2 center, float radius, float alpha);
 // Liquid Glass touches for the controls on the glass
 // A value easing towards `target` (0..1 or a position), kept per `key` in the current window

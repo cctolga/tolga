@@ -3,3 +3,6 @@ Copyright 2026 Tolga Ç.
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 The Tolga AirPlay module is not part of this product: it is proprietary and licensed separately.
+
+third_party/mdns/mdns.h: mDNS/DNS-SD library by Mattias Jansson (https://github.com/mjansson/mdns),
+public domain. Used to announce Tolga Player on the home network on Linux and Windows.

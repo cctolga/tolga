@@ -8,14 +8,17 @@
 cmake_minimum_required(VERSION 3.28)   # links and embeds .xcframework folders
 
 set(CMAKE_SYSTEM_NAME iOS)
-set(CMAKE_OSX_DEPLOYMENT_TARGET 16.0 CACHE STRING "")
+set(CMAKE_OSX_DEPLOYMENT_TARGET 16.1 CACHE STRING "")
+if(CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 16.1)   # (ActivityKit: the Live Activity)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 16.1 CACHE STRING "" FORCE)
+endif()
 set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "")
 set(CMAKE_OSX_SYSROOT iphoneos CACHE STRING "")
 
 # the version is the desktop app's
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt _proj REGEX "^project\\(Tolga VERSION")
 string(REGEX REPLACE ".*VERSION ([0-9.]+).*" "\\1" TOLGA_VERSION "${_proj}")
-project(TolgaIOS VERSION ${TOLGA_VERSION} LANGUAGES C CXX OBJC OBJCXX)
+project(TolgaIOS VERSION ${TOLGA_VERSION} LANGUAGES C CXX OBJC OBJCXX Swift)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -94,6 +97,13 @@ if(EXISTS ${TOLGA_AIRPLAY_DIR}/CMakeLists.txt AND EXISTS ${TOLGA_IOS_OPENSSL}/li
   set(OPENSSL_USE_STATIC_LIBS TRUE)
   set(TOLGA_API_INCLUDE ${TOLGA_ROOT}/include)
   add_subdirectory(${TOLGA_AIRPLAY_DIR} airplay EXCLUDE_FROM_ALL)
+  # iOS can't start the ffmpeg program: the module packages HLS with the app's own FFmpeg
+  # libraries instead (src/airplay/InProcessFfmpeg.cpp; the frameworks are linked by the app)
+  target_sources(tolga_airplay PRIVATE ${TOLGA_AIRPLAY_DIR}/src/airplay/InProcessFfmpeg.cpp)
+  target_compile_definitions(tolga_airplay PRIVATE TOLGA_INPROCESS_FFMPEG=1)
+  # (CastController, in the module's other library, decides what can be cast: it has to know too)
+  target_compile_definitions(tolga_airplay_module PRIVATE TOLGA_INPROCESS_FFMPEG=1)
+  target_include_directories(tolga_airplay PRIVATE ${TOLGA_IOS_DEPS}/include)
   set(TOLGA_AIRPLAY_LIB tolga_airplay_module)
   message(STATUS "AirPlay module: ${TOLGA_AIRPLAY_DIR} (iPhone/iPad; not the simulator yet)")
 else()
@@ -108,15 +118,69 @@ add_executable(tolga_ios MACOSX_BUNDLE
   Assets.xcassets
   ${TOLGA_ROOT}/src/MpvPlayer.cpp
   ${TOLGA_ROOT}/src/I18n.cpp
+  ${TOLGA_ROOT}/src/OpenSubtitles.cpp
+  ${TOLGA_ROOT}/src/MediaUtils.cpp
+  ${TOLGA_ROOT}/src/ResumePositions.cpp
+  ${TOLGA_ROOT}/src/VideoSettings.cpp
+  ${TOLGA_ROOT}/src/Dlna.cpp
+  ${TOLGA_ROOT}/src/SubtitleOcr.cpp
+  ${TOLGA_ROOT}/src/SubtitleOcrMac.mm
+  IosLibrary.mm
+  IosThumbs.cpp
+  IosProbe.cpp
+  ${TOLGA_ROOT}/src/DurationCache.cpp
+  ${TOLGA_ROOT}/src/ImageCodec.cpp
+  ${TOLGA_ROOT}/src/LinkClient.cpp
+  ${TOLGA_ROOT}/src/RemoteServer.cpp
+  PhoneShare.mm
+  IosDownloads.mm
+  CurlShim.mm
+  LiveActivity/TolgaLiveShared.swift
+  LiveActivity/TolgaLiveActivity.swift
   ${TOLGA_AIRPLAY_NONE})
-target_include_directories(tolga_ios PRIVATE ${TOLGA_ROOT}/src ${TOLGA_ROOT}/include ${TOLGA_IOS_DEPS}/include ${CMAKE_BINARY_DIR}/lang)
+# the system texts (InfoPlist.strings) in each language, into <lang>.lproj in the app
+file(GLOB _lproj_strings ${CMAKE_CURRENT_SOURCE_DIR}/lproj/*.lproj/InfoPlist.strings)
+foreach(_f ${_lproj_strings})
+  get_filename_component(_dir ${_f} DIRECTORY)
+  get_filename_component(_lproj ${_dir} NAME)
+  target_sources(tolga_ios PRIVATE ${_f})
+  set_source_files_properties(${_f} PROPERTIES MACOSX_PACKAGE_LOCATION ${_lproj})
+endforeach()
+
+# shared folders (SMB): with libsmb2, once build-ios-deps.sh has made it (else built without)
+if(EXISTS ${TOLGA_IOS_DEPS}/xcframeworks/smb2.xcframework)
+  target_sources(tolga_ios PRIVATE IosSmb.cpp)
+  target_compile_definitions(tolga_ios PRIVATE TOLGA_SMB=1)
+  message(STATUS "SMB: libsmb2")
+else()
+  message(STATUS "SMB: libsmb2 not built yet (scripts/build-ios-deps.sh), built without shared folders")
+endif()
+
+# curlshim first: OpenSubtitles.cpp's <curl/curl.h> is NSURLSession here (CurlShim.mm)
+target_include_directories(tolga_ios PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/curlshim ${TOLGA_ROOT}/src ${TOLGA_ROOT}/include ${TOLGA_IOS_DEPS}/include ${CMAKE_BINARY_DIR}/lang)
 target_link_libraries(tolga_ios PRIVATE imgui SDL3::SDL3 nlohmann_json::nlohmann_json ${TOLGA_XCFRAMEWORKS} ${TOLGA_AIRPLAY_LIB}
   "-framework UIKit" "-framework AVFoundation" "-framework AudioToolbox" "-framework CoreMedia"
   "-framework CoreVideo" "-framework VideoToolbox" "-framework CoreText" "-framework CoreGraphics"
-  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security" "-framework MediaPlayer"
+  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security" "-framework MediaPlayer" "-framework Vision" "-framework Photos"
   iconv z)
-target_compile_definitions(tolga_ios PRIVATE TOLGA_VERSION="${TOLGA_VERSION}" GLES_SILENCE_DEPRECATION)
-set_source_files_properties(TolgaIOS.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+target_compile_definitions(tolga_ios PRIVATE TOLGA_VERSION="${TOLGA_VERSION}" TOLGA_IOS=1)
+set_source_files_properties(TolgaIOS.mm CurlShim.mm IosLibrary.mm PhoneShare.mm IosDownloads.mm ${TOLGA_ROOT}/src/SubtitleOcrMac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+
+# The OpenSubtitles API key built in, as the desktop app has it (opensubtitles.key in the
+# repository's root, kept out of git, or -DTOLGA_OPENSUBTITLES_KEY=...)
+set(TOLGA_OPENSUBTITLES_KEY "" CACHE STRING "OpenSubtitles.com API key built into the app")
+set(_os_key "${TOLGA_OPENSUBTITLES_KEY}")
+if(_os_key STREQUAL "" AND EXISTS "${TOLGA_ROOT}/opensubtitles.key")
+  file(READ "${TOLGA_ROOT}/opensubtitles.key" _os_key)
+  string(STRIP "${_os_key}" _os_key)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TOLGA_ROOT}/opensubtitles.key")
+endif()
+if(_os_key STREQUAL "")
+  message(STATUS "OpenSubtitles: no built-in API key")
+else()
+  message(STATUS "OpenSubtitles: built-in API key from the build")
+endif()
+target_compile_definitions(tolga_ios PRIVATE TOLGA_OPENSUBTITLES_KEY="${_os_key}")
 configure_file(Info.plist.in ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
 set_target_properties(tolga_ios PROPERTIES
   OUTPUT_NAME "Tolga"
@@ -138,4 +202,35 @@ set_target_properties(tolga_ios PROPERTIES
   # each LGPL library as its own framework inside the app (replaceable, as on the desktop)
   XCODE_EMBED_FRAMEWORKS "${TOLGA_XCFRAMEWORKS}"
   XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON
-  XCODE_EMBED_FRAMEWORKS_REMOVE_HEADERS_ON_COPY ON)
+  XCODE_EMBED_FRAMEWORKS_REMOVE_HEADERS_ON_COPY ON
+  XCODE_ATTRIBUTE_SWIFT_VERSION 5.0
+  # the Live Activity's widget, inside the app (PlugIns)
+  XCODE_EMBED_APP_EXTENSIONS tolga_live
+  XCODE_EMBED_APP_EXTENSIONS_CODE_SIGN_ON_COPY ON
+  XCODE_EMBED_APP_EXTENSIONS_REMOVE_HEADERS_ON_COPY ON)
+
+# ---------------------------------------------------------------- the Live Activity's widget
+# The computer's film on the lock screen and in the Dynamic Island, with its buttons (iOS 17).
+# A widget extension of the app (app.tolga.player.live), in Swift (LiveActivity/).
+configure_file(LiveActivity/Info.plist.in ${CMAKE_BINARY_DIR}/LiveInfo.plist @ONLY)
+add_executable(tolga_live MACOSX_BUNDLE
+  LiveActivity/TolgaLiveShared.swift
+  LiveActivity/TolgaLiveWidget.swift)
+set_target_properties(tolga_live PROPERTIES
+  OUTPUT_NAME "TolgaLive"
+  BUNDLE_EXTENSION appex
+  XCODE_PRODUCT_TYPE com.apple.product-type.app-extension
+  MACOSX_BUNDLE_INFO_PLIST ${CMAKE_BINARY_DIR}/LiveInfo.plist
+  XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER ${TOLGA_BUNDLE_ID}.live
+  XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${TOLGA_TEAM}"
+  XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
+  XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "Apple Development"
+  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+  XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET 17.0
+  XCODE_ATTRIBUTE_SUPPORTED_PLATFORMS "iphoneos iphonesimulator"
+  XCODE_ATTRIBUTE_SWIFT_VERSION 5.0
+  XCODE_ATTRIBUTE_APPLICATION_EXTENSION_API_ONLY YES
+  XCODE_ATTRIBUTE_SKIP_INSTALL YES
+  XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks @executable_path/../../Frameworks")
+target_link_libraries(tolga_live PRIVATE "-framework WidgetKit" "-framework SwiftUI" "-framework ActivityKit" "-framework AppIntents")
+add_dependencies(tolga_ios tolga_live)

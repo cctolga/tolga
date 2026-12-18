@@ -1,9 +1,16 @@
 #include "RemoteServer.h"
 
+#include "Paths.h"   // utf8Path
+
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <random>
+#include <nlohmann/json.hpp>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -25,6 +32,12 @@ static const socket_t kNoSocket = -1;
 #endif
 
 namespace {
+// (Linux: a peer gone mid-send must not end the program with SIGPIPE; macOS/iOS: SO_NOSIGPIPE)
+#ifdef MSG_NOSIGNAL
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;
+#endif
 
 #include "RemotePage.inc"  // kRemotePage: the page the phone shows (HTML, CSS and script in one)
 
@@ -36,7 +49,7 @@ uint64_t nowMs() {
 void sendAll(socket_t s, const std::string& data) {
     size_t sent = 0;
     while (sent < data.size()) {
-        const int n = int(::send(s, data.data() + sent, int(data.size() - sent), 0));
+        const int n = int(::send(s, data.data() + sent, int(data.size() - sent), kSendFlags));
         if (n <= 0) return;
         sent += size_t(n);
     }
@@ -193,6 +206,21 @@ void RemoteServer::stop() {
     if (!m_running) return;
     m_quit = true;
     if (m_thread.joinable()) m_thread.join();
+    // the connections still being answered see m_quit within a moment (a film being streamed
+    // stops between two pieces) and end; they use this object, so it waits for them. One
+    // waiting on a phone that stopped reading is cut off, not waited for (up to 30 s).
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (intptr_t c : m_open) {
+#ifdef _WIN32
+            ::shutdown(socket_t(c), SD_BOTH);
+#else
+            ::shutdown(socket_t(c), SHUT_RDWR);
+#endif
+        }
+    }
+    for (int i = 0; i < 500 && m_active > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (m_active > 0) std::fprintf(stderr, "[remote] %d connection(s) still open at stop\n", int(m_active));
     closeSocket(socket_t(m_listen));
     m_listen = -1;
     m_running = false;
@@ -202,6 +230,187 @@ void RemoteServer::stop() {
 void RemoteServer::setState(std::string json) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_state = std::move(json);
+}
+
+void RemoteServer::setInfo(std::string json) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_info = std::move(json);
+}
+
+void RemoteServer::setLibrary(std::string json, std::map<std::string, std::string> files) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    // its recent list alone too: the paired devices ask for it often, to show it with their own
+    // (the whole library can hold thousands of songs)
+    nlohmann::json r = nlohmann::json::object();
+    const nlohmann::json j = nlohmann::json::parse(json, nullptr, false);
+    r["recent"] = j.is_object() && j.contains("recent") && j["recent"].is_array() ? j["recent"] : nlohmann::json::array();
+    m_recent = r.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    if (j.is_object() && (j.contains("photos") || j.contains("music"))) {
+        nlohmann::json lite = j;
+        lite.erase("photos");
+        lite.erase("music");
+        m_libraryLite = lite.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    } else {
+        m_libraryLite = json;
+    }
+    m_library = std::move(json);
+    m_files = std::move(files);
+}
+
+void RemoteServer::setResolver(std::function<std::string(const std::string&)> resolve) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_resolve = std::move(resolve);
+}
+
+std::string RemoteServer::libraryPath(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const auto it = m_files.find(key);
+    if (it != m_files.end()) return it->second;
+    const auto b = m_browseFiles.find(key);   // (a file of a shared folder)
+    return b == m_browseFiles.end() ? std::string() : b->second;
+}
+
+void RemoteServer::offerFile(const std::string& key, const std::string& path) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_browseFiles[key] = path;
+}
+
+void RemoteServer::setThumbs(std::function<std::string(double)> picture) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_thumbs = std::move(picture);
+}
+
+void RemoteServer::setSharedFolders(std::vector<std::pair<std::string, std::string>> roots) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_roots = std::move(roots);
+    m_folderKeys.clear();
+    m_browseFiles.clear();
+}
+
+namespace {
+std::string pathKey(const std::string& path) {   // as tolgalink::fileKey: FNV-1a, 64 bits
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char ch : path) {
+        h ^= ch;
+        h *= 1099511628211ull;
+    }
+    char out[17];
+    std::snprintf(out, sizeof out, "%016llx", (unsigned long long)h);
+    return out;
+}
+// 1 a video, 2 a song, 0 something else (by its extension)
+int mediaOf(const std::string& name) {
+    const size_t dot = name.find_last_of('.');
+    if (dot == std::string::npos) return 0;
+    std::string e = name.substr(dot + 1);
+    for (char& ch : e) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    static const char* video[] = {"mkv", "mp4", "m4v", "mov", "avi", "webm", "wmv", "flv", "ts", "m2ts", "mts", "mpg",
+                                  "mpeg", "vob", "ogv", "3gp", "divx", "rmvb", "asf", "y4m"};
+    static const char* sound[] = {"mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "alac", "aiff", "aif", "wma", "ape", "mka", "dsf"};
+    for (const char* v : video) if (e == v) return 1;
+    for (const char* v : sound) if (e == v) return 2;
+    return 0;
+}
+// "Episode 2" before "Episode 10", case left aside
+bool naturalLess(const std::string& a, const std::string& b) {
+    size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        const unsigned char x = a[i], y = b[j];
+        if (std::isdigit(x) && std::isdigit(y)) {
+            size_t ie = i, je = j;
+            while (ie < a.size() && std::isdigit(static_cast<unsigned char>(a[ie]))) ++ie;
+            while (je < b.size() && std::isdigit(static_cast<unsigned char>(b[je]))) ++je;
+            const std::string na = a.substr(i, ie - i), nb = b.substr(j, je - j);
+            const std::string ta = na.substr(std::min(na.find_first_not_of('0'), na.size())),
+                              tb = nb.substr(std::min(nb.find_first_not_of('0'), nb.size()));
+            if (ta.size() != tb.size()) return ta.size() < tb.size();
+            if (ta != tb) return ta < tb;
+            i = ie;
+            j = je;
+            continue;
+        }
+        const int lx = std::tolower(x), ly = std::tolower(y);
+        if (lx != ly) return lx < ly;
+        ++i;
+        ++j;
+    }
+    return a.size() - i < b.size() - j;
+}
+}  // namespace
+
+// {"name":..., "entries":[{"k","n","d":true (a folder),"m":1 video / 2 sound}]}; "" = no such folder
+std::string RemoteServer::browse(const std::string& key) {
+    namespace fs = std::filesystem;
+    std::string path, name;
+    std::vector<std::pair<std::string, std::string>> roots;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        roots = m_roots;
+        if (!key.empty()) {
+            const auto it = m_folderKeys.find(key);
+            if (it == m_folderKeys.end()) return {};
+            path = it->second;
+        }
+    }
+    nlohmann::json entries = nlohmann::json::array();
+    std::map<std::string, std::string> folders, files;
+    if (key.empty()) {   // the shared folders themselves
+        for (const auto& [n, p] : roots) {
+            std::error_code ec;
+            if (!fs::is_directory(utf8Path(p), ec)) continue;
+            const std::string k = pathKey(p);
+            folders[k] = p;
+            entries.push_back({{"k", k}, {"n", n}, {"d", true}});
+        }
+    } else {
+        // (inside a shared folder only: its key was made from a listing of one)
+        struct E { std::string name, path; bool dir; int kind; };
+        std::vector<E> list;
+        std::error_code ec;
+        for (fs::directory_iterator it(utf8Path(path), fs::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end; it.increment(ec)) {
+            const fs::path p = it->path();
+#ifdef _WIN32
+            const std::string n = p.filename().u8string(), full = p.u8string();
+#else
+            const std::string n = p.filename().string(), full = p.string();
+#endif
+            if (n.empty() || n[0] == '.') continue;   // (hidden)
+            std::error_code e2;
+            const bool dir = it->is_directory(e2);
+            const int kind = dir ? 0 : mediaOf(n);
+            if (!dir && kind == 0) continue;
+            if (dir && (n.size() > 7 && n.substr(n.size() - 7) == ".photoslibrary")) continue;   // (Photos' own)
+            list.push_back({n, full, dir, kind});
+            if (list.size() >= 5000) break;
+        }
+        std::sort(list.begin(), list.end(), [](const E& a, const E& b) {
+            if (a.dir != b.dir) return a.dir;
+            return naturalLess(a.name, b.name);
+        });
+        for (const E& e : list) {
+            const std::string k = pathKey(e.path);
+            if (e.dir) {
+                folders[k] = e.path;
+                entries.push_back({{"k", k}, {"n", e.name}, {"d", true}});
+            } else {
+                files[k] = e.path;
+                entries.push_back({{"k", k}, {"n", e.name}, {"m", e.kind}});
+            }
+        }
+        const size_t slash = path.find_last_of("/\\");
+        name = slash == std::string::npos ? path : path.substr(slash + 1);
+        for (const auto& [n, p] : roots)
+            if (p == path) name = n;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_folderKeys.size() > 20000) m_folderKeys.clear();
+        if (m_browseFiles.size() > 50000) m_browseFiles.clear();
+        m_folderKeys.insert(folders.begin(), folders.end());
+        m_browseFiles.insert(files.begin(), files.end());
+    }
+    return nlohmann::json{{"name", name}, {"entries", entries}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 void RemoteServer::setTexts(const std::string& appName, const std::string& staleLink) {
@@ -243,17 +452,41 @@ void RemoteServer::serve() {
         if (::select(int(ls) + 1, &set, nullptr, nullptr, &tv) <= 0) continue;
         const socket_t c = ::accept(ls, nullptr, nullptr);
         if (c == kNoSocket) continue;
-        // one request at a time, each with a short deadline: the phone's requests are tiny,
-        // and a connection that sends nothing must not hold the others up
+        // each connection on a thread of its own, with short deadlines: the remote's requests
+        // are tiny, a film streamed to the app is long, and neither must hold the other up
+        // (a connection that sends nothing ends after 3 s; a phone that stops reading, after 30)
 #ifdef _WIN32
-        DWORD ms = 3000;
-        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&ms), sizeof ms);
+        DWORD rms = 3000, sms = 30000;
+        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&rms), sizeof rms);
+        setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&sms), sizeof sms);
 #else
-        timeval rt{3, 0};
+        timeval rt{3, 0}, st{30, 0};
         setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&rt), sizeof rt);
+        setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&st), sizeof st);
+#ifdef SO_NOSIGPIPE
+        int one = 1;   // (macOS: a phone gone mid-film must not end Tolga Player with SIGPIPE)
+        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-        handle(intptr_t(c));
-        closeSocket(c);
+#endif
+        if (m_active >= 16) {   // (more than a phone or two would ever open)
+            reply(c, 503, "Busy", "text/plain", "");
+            closeSocket(c);
+            continue;
+        }
+        ++m_active;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_open.push_back(intptr_t(c));
+        }
+        std::thread([this, c] {
+            handle(intptr_t(c));
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_open.erase(std::remove(m_open.begin(), m_open.end(), intptr_t(c)), m_open.end());
+            }
+            closeSocket(c);
+            --m_active;
+        }).detach();
     }
 }
 
@@ -298,6 +531,108 @@ void RemoteServer::handle(intptr_t client) {
         reply(c, 200, "OK", "text/html; charset=utf-8", kRemotePage);
         return;
     }
+    if (method == "GET" && rest == "/info") {
+        std::string info;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            info = m_info;
+        }
+        reply(c, 200, "OK", "application/json", info);
+        return;
+    }
+    // the picture at a time of the film playing (the app's seeking preview)
+    if (method == "GET" && rest.rfind("/thumb/", 0) == 0) {
+        std::function<std::string(double)> picture;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            picture = m_thumbs;
+        }
+        const std::string jpeg = picture ? picture(std::atof(rest.substr(7).c_str())) : std::string();
+        if (jpeg.empty()) reply(c, 404, "Not Found", "text/plain", "");
+        else reply(c, 200, "OK", "image/jpeg", jpeg);
+        return;
+    }
+    // the subtitle files beside one of its films (its name, then "." and anything: "Film.tr.srt"),
+    // for a phone downloading it: {"subs":[{"k","n"}]}, each then served as a file
+    if (method == "GET" && rest.rfind("/subs/", 0) == 0) {
+        const std::string film = libraryPath(rest.substr(6));
+        if (film.empty() || film.find("://") != std::string::npos) {
+            reply(c, 404, "Not Found", "text/plain", "");
+            return;
+        }
+        nlohmann::json list = nlohmann::json::array();
+        std::error_code ec;
+        const std::filesystem::path fp = utf8Path(film);
+        const std::string stem = fp.stem().u8string();
+        for (const auto& e : std::filesystem::directory_iterator(fp.parent_path(), ec)) {
+            if (!e.is_regular_file(ec)) continue;
+            const std::string n = e.path().filename().u8string();
+            std::string ext = e.path().extension().u8string();
+            for (char& ch : ext) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+            if (ext != ".srt" && ext != ".ass" && ext != ".ssa" && ext != ".vtt") continue;
+            if (n.size() <= stem.size() || n.compare(0, stem.size(), stem) != 0 || n[stem.size()] != '.') continue;
+            const std::string path = e.path().u8string(), key = pathKey(path);
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_browseFiles[key] = path;
+            }
+            list.push_back({{"k", key}, {"n", n}});
+        }
+        std::fprintf(stderr, "[remote] subtitle files beside %s: %zu\n", fp.filename().u8string().c_str(), list.size());
+        reply(c, 200, "OK", "application/json", nlohmann::json{{"subs", list}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        return;
+    }
+    // a shared folder (".../browse": the shared ones; ".../browse/<key>": one of them, or in one)
+    if (method == "GET" && (rest == "/browse" || rest.rfind("/browse/", 0) == 0)) {
+        m_lastSeenMs = nowMs();
+        const std::string json = browse(rest.size() > 8 ? rest.substr(8) : std::string());
+        if (json.empty()) reply(c, 404, "Not Found", "text/plain", "");
+        else reply(c, 200, "OK", "application/json", json);
+        return;
+    }
+    if (method == "GET" && (rest == "/library" || rest == "/library/lite")) {
+        m_lastSeenMs = nowMs();
+        std::string library;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            library = rest == "/library" ? m_library : m_libraryLite;
+        }
+        reply(c, 200, "OK", "application/json", library);
+        return;
+    }
+    if (method == "GET" && rest == "/recent") {   // (asked by the paired devices every few seconds)
+        std::string recent;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            recent = m_recent;
+        }
+        reply(c, 200, "OK", "application/json", recent);
+        return;
+    }
+    // "/file/<key>" or "/file/<key>/<its name>" (the name only for the player's title)
+    if ((method == "GET" || method == "HEAD") && rest.rfind("/file/", 0) == 0) {
+        std::string key = rest.substr(6);
+        if (const size_t sl = key.find('/'); sl != std::string::npos) key.erase(sl);
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            const auto it = m_files.find(key);
+            if (it != m_files.end()) path = it->second;
+            else if (const auto b = m_browseFiles.find(key); b != m_browseFiles.end()) path = b->second;
+        }
+        std::function<std::string(const std::string&)> resolve;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            resolve = m_resolve;
+        }
+        if (!path.empty() && resolve) path = resolve(path);
+        if (path.empty()) {
+            reply(c, 404, "Not Found", "text/plain", "");
+            return;
+        }
+        sendFile(client, path, req.substr(0, headEnd), method == "GET");
+        return;
+    }
     if (method == "GET" && rest == "/manifest.webmanifest") {
         reply(c, 200, "OK", "application/manifest+json", manifest(appName));
         return;
@@ -330,7 +665,7 @@ void RemoteServer::handle(intptr_t client) {
             if (n <= 0) break;
             body.append(buf, size_t(n));
         }
-        RemoteCommand cmd{formField(body, "c"), formField(body, "v")};
+        RemoteCommand cmd{formField(body, "c"), formField(body, "v"), formField(body, "p"), formField(body, "d"), formField(body, "o")};
         if (cmd.name.empty()) {
             reply(c, 400, "Bad Request", "text/plain", "");
             return;
@@ -345,6 +680,98 @@ void RemoteServer::handle(intptr_t client) {
         return;
     }
     reply(c, 404, "Not Found", "text/plain", "");
+}
+
+namespace {
+const char* mediaType(const std::string& path) {
+    std::string ext = path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.') + 1);
+    for (char& ch : ext) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    static const std::pair<const char*, const char*> types[] = {
+        {"mp4", "video/mp4"}, {"m4v", "video/mp4"}, {"mov", "video/quicktime"}, {"mkv", "video/x-matroska"},
+        {"webm", "video/webm"}, {"avi", "video/x-msvideo"}, {"ts", "video/mp2t"}, {"m2ts", "video/mp2t"},
+        {"mpg", "video/mpeg"}, {"mpeg", "video/mpeg"}, {"wmv", "video/x-ms-wmv"}, {"flv", "video/x-flv"},
+        {"mp3", "audio/mpeg"}, {"m4a", "audio/mp4"}, {"aac", "audio/aac"}, {"flac", "audio/flac"},
+        {"wav", "audio/wav"}, {"ogg", "audio/ogg"}, {"opus", "audio/ogg"},
+        {"srt", "text/plain; charset=utf-8"}, {"ass", "text/plain; charset=utf-8"}, {"vtt", "text/vtt"}};
+    for (const auto& t : types)
+        if (ext == t.first) return t.second;
+    return "application/octet-stream";
+}
+
+// "Range: bytes=a-b" (also "a-" and "-n") of a file of `size` bytes: false if the header has none
+bool parseRange(const std::string& head, uint64_t size, uint64_t& from, uint64_t& to, bool& bad) {
+    std::string h = head;
+    for (char& ch : h) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    const size_t at = h.find("\r\nrange:");
+    bad = false;
+    if (at == std::string::npos) return false;
+    size_t i = h.find("bytes=", at);
+    const size_t eol = h.find("\r\n", at + 2);
+    if (i == std::string::npos || (eol != std::string::npos && i > eol)) return false;
+    i += 6;
+    const std::string spec = h.substr(i, (eol == std::string::npos ? h.size() : eol) - i);
+    const size_t dash = spec.find('-');
+    if (dash == std::string::npos || spec.find(',') != std::string::npos) return false;   // (several ranges: the whole file)
+    const std::string a = spec.substr(0, dash), b = spec.substr(dash + 1);
+    if (a.empty()) {   // the last n bytes
+        const uint64_t n = std::strtoull(b.c_str(), nullptr, 10);
+        if (n == 0) { bad = true; return true; }
+        from = n >= size ? 0 : size - n;
+        to = size - 1;
+    } else {
+        from = std::strtoull(a.c_str(), nullptr, 10);
+        to = b.empty() ? size - 1 : std::min<uint64_t>(std::strtoull(b.c_str(), nullptr, 10), size - 1);
+    }
+    bad = size == 0 || from >= size || to < from;
+    return true;
+}
+}  // namespace
+
+void RemoteServer::sendFile(intptr_t client, const std::string& path, const std::string& head, bool body) {
+    const socket_t c = socket_t(client);
+    std::error_code ec;
+    const auto fsPath = utf8Path(path);
+    const uint64_t size = std::filesystem::file_size(fsPath, ec);
+    std::ifstream in(fsPath, std::ios::binary);
+    if (ec || !in) {
+        reply(c, 404, "Not Found", "text/plain", "");
+        return;
+    }
+    uint64_t from = 0, to = size ? size - 1 : 0;
+    bool bad = false;
+    const bool ranged = parseRange(head, size, from, to, bad);
+    if (bad) {
+        const std::string extra = "Content-Range: bytes */" + std::to_string(size) + "\r\n";
+        reply(c, 416, "Range Not Satisfiable", "text/plain", "", extra.c_str());
+        return;
+    }
+    const uint64_t length = size ? to - from + 1 : 0;
+    char h[640];
+    std::snprintf(h, sizeof h,
+                  "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %llu\r\nAccept-Ranges: bytes\r\n%s"
+                  "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+                  ranged ? "206 Partial Content" : "200 OK", mediaType(path), (unsigned long long)length,
+                  ranged ? ("Content-Range: bytes " + std::to_string(from) + "-" + std::to_string(to) + "/" +
+                            std::to_string(size) + "\r\n").c_str()
+                         : "");
+    sendAll(c, h);
+    if (!body || length == 0) return;
+    in.seekg(std::streamoff(from));
+    std::vector<char> buf(256 * 1024);
+    uint64_t left = length;
+    while (left > 0 && !m_quit) {
+        in.read(buf.data(), std::streamsize(std::min<uint64_t>(left, buf.size())));
+        const std::streamsize got = in.gcount();
+        if (got <= 0) break;
+        size_t sent = 0;
+        while (sent < size_t(got)) {
+            const int n = int(::send(c, buf.data() + sent, int(size_t(got) - sent), kSendFlags));
+            if (n <= 0) return;   // the phone stopped reading (a seek: it asks again from elsewhere)
+            sent += size_t(n);
+        }
+        left -= uint64_t(got);
+        m_lastSeenMs = nowMs();
+    }
 }
 
 std::string localNetworkAddress() {

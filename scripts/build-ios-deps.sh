@@ -19,6 +19,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # the versions the desktop builds use
 eval "$(grep -E '^(FFMPEG|MPV|PLACEBO|LIBASS|HARFBUZZ|FRIBIDI|DAV1D|UCHARDET|OPENSSL)_VER=|^FREETYPE_TAG=' "$ROOT/scripts/build-deps.sh")"
 IOS_MIN="${IOS_MIN:-16.0}"
+LIBSMB2_VER=6.0.0   # shared folders (SMB), iOS only: the desktop goes through the system's own
 SRC="$ROOT/deps/src-ios"   # its own sources: FFmpeg won't build out of a tree configured in place
 IOS="$ROOT/deps/ios"
 LOGS="$IOS/logs"
@@ -74,6 +75,7 @@ fetch     uchardet   "https://www.freedesktop.org/software/uchardet/releases/uch
 fetch_git ffmpeg     https://github.com/FFmpeg/FFmpeg.git      "n$FFMPEG_VER"
 fetch_git libplacebo https://github.com/haasn/libplacebo.git   "v$PLACEBO_VER" --recursive
 fetch_git mpv        https://github.com/mpv-player/mpv.git     "v$MPV_VER"
+fetch_git libsmb2    https://github.com/sahlberg/libsmb2.git   "v$LIBSMB2_VER"
 
 build_slice() {
     SLICE="$1"
@@ -240,6 +242,18 @@ PY
         -Dmacos-11-3-features=disabled -Dmacos-12-features=disabled
     grep -q "^#define HAVE_GPL 0" "$SRC/mpv/$B/config.h" || { echo "libmpv was not built in LGPL mode"; exit 1; }
 
+    # -------------------------------------------------- libsmb2 (LGPL-2.1): shared folders, read as they play
+    # (no Kerberos: a user name and password, as the Files app asks for)
+    if ! done_mark libsmb2; then
+        log "$SLICE: libsmb2"
+        (cd "$SRC/libsmb2" && rm -rf "$B" &&
+         run libsmb2 cmake -S . -B "$B" "${CMAKE_IOS[@]}" -DBUILD_SHARED_LIBS=ON -DENABLE_EXAMPLES=OFF \
+             -DCMAKE_DISABLE_FIND_PACKAGE_GSSAPI=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_LibKrb5=TRUE \
+             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 &&
+         run libsmb2-build cmake --build "$B" -j"$JOBS" && run libsmb2-install cmake --install "$B") || exit 1
+        mark libsmb2
+    fi
+
     # -------------------------------------------------- the libraries as frameworks
     # iOS apps can only carry dynamic libraries inside .framework bundles. Starting from
     # libmpv, every library of ours it needs (directly or not) becomes <name>.framework,
@@ -248,7 +262,8 @@ PY
     local fw="$OUT/Frameworks"
     rm -rf "$fw" && mkdir -p "$fw"
     local seen=" " files=() queue=()
-    queue=("$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$PREFIX/lib/libmpv.dylib")")
+    queue=("$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$PREFIX/lib/libmpv.dylib")"
+           "$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$PREFIX/lib/libsmb2.dylib")")
     while [ ${#queue[@]} -gt 0 ]; do
         local f="${queue[0]}"; queue=("${queue[@]:1}")
         case "$seen" in *" $f "*) continue ;; esac
@@ -299,7 +314,7 @@ EOF
     # licenses (part of the LGPL notices, as on the other systems)
     for p in "openssl LICENSE.txt" "dav1d COPYING" "freetype LICENSE.TXT" "fribidi COPYING" "harfbuzz COPYING" \
              "libass COPYING" "uchardet COPYING" "ffmpeg COPYING.LGPLv2.1" "ffmpeg LICENSE.md" \
-             "libplacebo LICENSE" "mpv LICENSE.LGPL" "mpv Copyright"; do
+             "libplacebo LICENSE" "mpv LICENSE.LGPL" "mpv Copyright" "libsmb2 LICENCE-LGPL-2.1.txt"; do
         set -- $p; mkdir -p "$LIC/$1"; cp "$SRC/$1/$2" "$LIC/$1/"
     done
 }

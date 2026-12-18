@@ -54,6 +54,7 @@ public:
     void seek(double) override {}
     void selectAudio(int64_t) override {}
     void selectSubtitle(int64_t) override {}
+    void setVolume(double) override {}
     CastStatus status() const override { return {}; }
     LicenseInfo license() const override { return {}; }
     bool castingAllowed() const override { return false; }

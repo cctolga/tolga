@@ -70,6 +70,7 @@ h2{font-size:14px;color:var(--mist);font-weight:600;margin:6px 4px 8px}
 .closed b{font-size:20px}.closed p{color:var(--mist);margin:0;max-width:300px}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 [hidden]{display:none!important}
+.app{display:block;text-align:center;margin:28px 0 4px;padding:12px;border-radius:14px;background:var(--card);color:var(--glow);font-size:15px;font-weight:600;text-decoration:none}
 </style></head><body>
 <div class="lost" id="lost"></div>
 <div class="toast" id="toast" role="status"></div>
@@ -99,6 +100,7 @@ h2{font-size:14px;color:var(--mist);font-weight:600;margin:6px 4px 8px}
 </div>
 <h2 id="listL">Playlist</h2>
 <div class="list" id="list"></div>
+<a class="app" id="app" hidden></a>
 <div class="sheet" id="sheet"><div class="panel"><h3 id="sheetTitle"></h3><p class="sub" id="sheetNote" hidden></p><div class="list" id="sheetList"></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -170,11 +172,16 @@ async function poll(){
     $("closed").classList.remove("show");
     S=j;at=Date.now();if(S.tx)TX=S.tx;
     if(S.lang&&document.documentElement.lang!==S.lang)document.documentElement.lang=S.lang;
-    $("brand").textContent=tx("Tolga Player Remote");document.title=tx("Tolga Player Remote");
+    $("brand").textContent=tx("Tolga Player Remote");document.title=tx("Tolga Player Remote");$("app").textContent=tx("Open in the Tolga Player app");
     if(S.toast&&S.toast.id!==toastId){if(toastId!==null||S.toast.t)toast(S.toast.t);toastId=S.toast.id}
     render()}
   catch(e){if($("closed").classList.contains("show"))return;if(Date.now()-lastOk>3500){$("lost").textContent=tx("Can't reach Tolga Player. Is it open, and is this phone on the same network?");$("lost").classList.add("show")}}
 }
+// Tolga Player on this iPhone or iPad (docs/ecosystem.md): the link hands it this computer's
+// address and secret, so the app finds it from then on (and plays its videos on the phone)
+if(/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)){
+  const a=$("app");a.href="tolgaplayer://link?u="+encodeURIComponent(location.origin+location.pathname.replace(/[^/]*$/,""));a.hidden=false;
+  a.textContent="Open in the Tolga Player app"}
 poll();setInterval(poll,1000);setInterval(paint,250);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll()});
 </script></body></html>)TOLGAPAGE";

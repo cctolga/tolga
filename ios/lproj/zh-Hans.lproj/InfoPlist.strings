@@ -1,0 +1,5 @@
+/* the text iOS shows when it asks for the local network */
+"NSLocalNetworkUsageDescription" = "Tolga Player 会在你的网络中查找电视、媒体服务器、共享文件夹和装有 Tolga Player 的电脑，以播放你的视频。";
+"NSCameraUsageDescription" = "Tolga Player 会读取电脑上 Tolga Player 显示的二维码，以连接到电脑。";
+"NSPhotoLibraryUsageDescription" = "Tolga Player 会把“照片”中的视频列给你电脑上的 Tolga Player，以便在电脑上播放。";
+"NSAppleMusicUsageDescription" = "Tolga Player 会把你的歌曲列给你电脑上的 Tolga Player，以便在电脑上播放。";

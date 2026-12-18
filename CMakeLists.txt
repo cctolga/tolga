@@ -186,6 +186,8 @@ add_executable(tolga
   src/RemoteState.cpp
   src/SingleInstance.cpp
   src/RemoteServer.cpp
+  src/LinkHost.cpp
+  src/LinkClient.cpp
   third_party/qrcodegen/qrcodegen.cpp
   src/VideoSettings.cpp
   src/RecentFiles.cpp
@@ -205,7 +207,8 @@ add_executable(tolga
   src/DefaultApp.cpp
   src/WindowChrome.cpp
   src/I18n.cpp)
-target_include_directories(tolga PRIVATE ${TOLGA_API_INCLUDE} ${CMAKE_SOURCE_DIR}/third_party/qrcodegen)
+target_include_directories(tolga PRIVATE ${TOLGA_API_INCLUDE} ${CMAKE_SOURCE_DIR}/third_party/qrcodegen
+                           ${CMAKE_SOURCE_DIR}/third_party/mdns)
 
 # Translations: resources/lang/<code>.json are built into the program (src/I18n.cpp)
 file(GLOB _lang_files CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/lang/*.json)
@@ -281,7 +284,8 @@ if(APPLE)
   set_source_files_properties(src/SubtitleOcrMac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_link_libraries(tolga PRIVATE "-framework Cocoa" "-framework CoreServices" "-framework UniformTypeIdentifiers"
                         "-framework Vision" "-framework CoreGraphics" "-framework MediaPlayer" "-framework QuartzCore" "-framework OpenGL"
-                        "-framework Metal" "-framework IOSurface" "-framework CoreVideo")
+                        "-framework Metal" "-framework IOSurface" "-framework CoreVideo"
+                        "-framework SystemConfiguration")   # (LinkHost.cpp: the computer's name)
   target_compile_definitions(tolga PRIVATE GL_SILENCE_DEPRECATION)
   target_compile_definitions(imgui PRIVATE GL_SILENCE_DEPRECATION)
 endif()

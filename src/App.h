@@ -9,11 +9,16 @@
 #include "SubtitleOcr.h"
 #include "DurationCache.h"
 #include "Thumbnailer.h"
+#include "LinkHost.h"
+#include "PlayStyle.h"
 #include "RecentFiles.h"
 #include "ResumePositions.h"
 #include "VideoSettings.h"
 #include "Dlna.h"
 #include "RemoteServer.h"
+#include "LinkClient.h"
+#include <array>
+#include <atomic>
 #include "DefaultApp.h"
 #include "MediaUtils.h"
 
@@ -115,6 +120,36 @@ struct App {
     Thumbnailer thumbnails;
     SubtitleOcr subtitleOcr;
     RemoteServer remote;
+    tolgalink::Advertiser linkAdvertiser;   // the remote's server on the home network (Bonjour), for the app
+    // Tolga Player on the user's phones (docs/ecosystem.md): a phone tells this computer where it
+    // is ("phone"), and its videos and music are listed in Network and played from it
+    std::unique_ptr<LinkClient> phones;
+    std::map<std::string, Uint64> phoneOffered;   // a phone's address it offered: when it was asked who it is
+    std::string linkStartPath;        // a film sent over from a phone (its address here): where it goes on
+    double linkStartAt = -1.0;
+    PendingStyle pendingStyle;    // how a film handed over from a phone played there (applied once it is loaded)
+    std::string styleForPhones(const PlayerState& st);   // how it plays here, for a phone taking it over
+    std::string phonesToldPath;   // the file the phones were told plays here (they become its remote)
+    std::string phoneStreamId, phoneStreamKey;   // one of a phone's files playing here (where it is goes back to it)
+    double phoneStreamPos = -1.0, phoneStreamDur = -1.0;
+    Uint64 phoneReportAt = 0;
+    void tickPhones(const OverlayActions& act);   // (AppCast.cpp)
+    // The home screen (AppCast.cpp): a picture of each film played (where it was left, every
+    // minute while it plays; <config>/posters/), on the GPU in RenderThread's poster slots when shown
+    struct PosterShared {
+        std::mutex mutex;
+        std::vector<std::string> done;   // pictures made since (read again)
+        std::atomic<bool> busy{false};
+    };
+    std::shared_ptr<PosterShared> posterShared = std::make_shared<PosterShared>();
+    std::string posterFor;
+    Uint64 posterAt = 0;
+    std::map<std::string, std::array<int, 3>> posterSlots;   // path: slot, width, height (slot -1: none)
+    std::map<std::string, Uint64> posterMissingAt;
+    std::vector<std::string> posterSlotOf = std::vector<std::string>(RenderThread::kPosterSlots);
+    int posterNext = 0;
+    void tickPosters();
+    Overlay::HomeView homeView();
 
     // --- casting state ---
     std::vector<AirPlayTarget> airplayDevices;

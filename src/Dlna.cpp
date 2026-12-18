@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -22,6 +23,10 @@ static const socket_t kNoSocket = INVALID_SOCKET;
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#if TOLGA_IOS
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 using socket_t = int;
 static void closeSocket(socket_t s) { close(s); }
 static const socket_t kNoSocket = -1;
@@ -213,6 +218,44 @@ std::vector<std::string> ssdpSearch(const std::atomic<bool>& quit) {
         }
     };
     send();
+#if TOLGA_IOS
+    // iOS lets an app send to a multicast address only with an entitlement from Apple; without
+    // it the search above goes nowhere. Asking every address of the home network directly
+    // (UPnP devices answer an M-SEARCH sent to them) needs no entitlement.
+    {
+        int asked = 0;
+        ifaddrs* list = nullptr;
+        if (getifaddrs(&list) == 0) {
+            for (ifaddrs* i = list; i; i = i->ifa_next) {
+                if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !i->ifa_netmask) continue;
+                if ((i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
+                const std::string name = i->ifa_name ? i->ifa_name : "";
+                if (name.rfind("en", 0) != 0) continue;   // Wi-Fi / Ethernet, not the phone network
+                const uint32_t addr = ntohl(reinterpret_cast<sockaddr_in*>(i->ifa_addr)->sin_addr.s_addr);
+                uint32_t mask = ntohl(reinterpret_cast<sockaddr_in*>(i->ifa_netmask)->sin_addr.s_addr);
+                if (mask < 0xFFFFFC00u) mask = 0xFFFFFC00u;   // at most 1022 addresses
+                const uint32_t net = addr & mask, last = net | ~mask;
+                for (uint32_t a = net + 1; a < last; ++a) {
+                    if (a == addr) continue;
+                    sockaddr_in one{};
+                    one.sin_family = AF_INET;
+                    one.sin_port = htons(1900);
+                    one.sin_addr.s_addr = htonl(a);
+                    // (a unicast search, as UPnP 1.1 has it: HOST is the device, no MX)
+                    char host[32];
+                    std::snprintf(host, sizeof host, "%u.%u.%u.%u:1900", a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255);
+                    const std::string msg = std::string("M-SEARCH * HTTP/1.1\r\nHOST: ") + host +
+                                            "\r\nMAN: \"ssdp:discover\"\r\nST: " + targets[0] +
+                                            "\r\nUSER-AGENT: Tolga Player UPnP/1.1\r\n\r\n";
+                    sendto(s, msg.data(), int(msg.size()), 0, reinterpret_cast<const sockaddr*>(&one), sizeof one);
+                    ++asked;
+                }
+            }
+            freeifaddrs(list);
+        }
+        std::fprintf(stderr, "[dlna] asked %d addresses one by one\n", asked);
+    }
+#endif
     std::set<std::string> seen;
     const auto start = std::chrono::steady_clock::now();
     bool sentAgain = false;

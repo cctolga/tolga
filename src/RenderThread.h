@@ -32,6 +32,9 @@ public:
     static constexpr ImTextureID kCover = ImTextureID(0x7f000002);
     // Stands for the music view's sphere (see setSphere).
     static constexpr ImTextureID kSphere = ImTextureID(0x7f000003);
+    // Stand for the home screen's pictures of the recent films: kPoster + slot (see setPoster).
+    static constexpr ImTextureID kPoster = ImTextureID(0x7f001000);
+    static constexpr int kPosterSlots = 64;
 
     using TraceFn = void (*)(const char* fmt, ...);
 
@@ -52,6 +55,9 @@ public:
     void setThumbnail(int w, int h, const std::vector<uint8_t>& rgba);
     // The cover (RGBA; empty: none), shown where the controls use kCover. Waits for the render thread.
     void setCover(int w, int h, const std::vector<uint8_t>& rgba);
+    // A home screen picture (RGBA) in its slot, shown where the controls use kPoster + slot.
+    // Waits for the render thread.
+    void setPoster(int slot, int w, int h, const std::vector<uint8_t>& rgba);
     // The music view's sphere (RGBA, straight alpha), drawn anew about 30 times a second and
     // shown where the controls use kSphere. Doesn't wait: uploaded with the next frame.
     void setSphere(int w, int h, const std::vector<uint8_t>& rgba);
@@ -146,6 +152,7 @@ private:
     std::unique_ptr<Frame> m_current;
     unsigned m_thumbTex = 0;
     unsigned m_coverTex = 0;
+    unsigned m_posterTex[kPosterSlots] = {};
     unsigned m_sphereTex = 0;
     SphereGl m_sphereGl;
     SphereParams m_sphereDraw;          // the parameters the frame being drawn uses

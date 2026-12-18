@@ -1085,6 +1085,9 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             ImGui::Dummy({inner, 0});
             note(T("Scan the code with the phone's camera. The phone has to be on the same network as this computer."), 0.6f);
             ImGui::Dummy({0, 4});
+            note(T("With Tolga Player on an iPhone or iPad, tap \"Open in the Tolga Player app\" on that page: the app "
+                   "finds this computer from then on, and plays its videos on the phone too."), 0.6f);
+            ImGui::Dummy({0, 4});
             note(m_remoteUrl, 0.4f);
             ImGui::Dummy({0, 6});
             if (m_remotePhone) {

@@ -260,6 +260,19 @@ void iconPlaylist(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active) {
     }
 }
 
+void iconFolder(ImDrawList* dl, ImVec2 c, float s, ImU32 color, bool active) {
+    const ImU32 col = active ? ImGui::GetColorU32(TV(0.18f, 0.80f, 0.76f, 1.0f)) : color;
+    const float w = s * 0.5f, h = s * 0.36f;
+    // the tab, then the body
+    dl->PathLineTo({c.x - w, c.y + h});
+    dl->PathLineTo({c.x - w, c.y - h - 2.0f});
+    dl->PathLineTo({c.x - w * 0.25f, c.y - h - 2.0f});
+    dl->PathLineTo({c.x, c.y - h + 1.0f});
+    dl->PathLineTo({c.x + w, c.y - h + 1.0f});
+    dl->PathLineTo({c.x + w, c.y + h});
+    dl->PathStroke(col, ImDrawFlags_Closed, 1.7f);
+}
+
 // Round hit area with a soft hover highlight. Returns true when clicked.
 uint64_t g_uiAnimUntil = 0;
 
@@ -553,12 +566,35 @@ std::string languageName(const std::string& code) {
         {"vie", "Vietnamese"}, {"vi", "Vietnamese"}, {"ind", "Indonesian"}, {"id", "Indonesian"},
         {"may", "Malay"}, {"msa", "Malay"}, {"ms", "Malay"}, {"hrv", "Croatian"}, {"hr", "Croatian"},
         {"srp", "Serbian"}, {"sr", "Serbian"}, {"slo", "Slovak"}, {"slk", "Slovak"}, {"sk", "Slovak"},
-        {"cat", "Catalan"}, {"ca", "Catalan"},
+        {"cat", "Catalan"}, {"ca", "Catalan"}, {"he", "Hebrew"}, {"hi", "Hindi"}, {"uk", "Ukrainian"},
+        {"da", "Danish"}, {"fi", "Finnish"}, {"no", "Norwegian"}, {"nb", "Norwegian"}, {"nob", "Norwegian"},
+        {"cs", "Czech"}, {"hu", "Hungarian"}, {"ro", "Romanian"}, {"bg", "Bulgarian"}, {"fil", "Filipino"},
+        {"tl", "Filipino"}, {"est", "Estonian"}, {"et", "Estonian"}, {"lav", "Latvian"}, {"lv", "Latvian"},
+        {"lit", "Lithuanian"}, {"lt", "Lithuanian"}, {"slv", "Slovenian"}, {"sl", "Slovenian"},
+        {"ice", "Icelandic"}, {"isl", "Icelandic"}, {"is", "Icelandic"}, {"fa", "Persian"},
     };
+    // "es-419", "en_GB", "pt-BR", "zh-Hans": the language, then where (or which writing) in brackets
+    static const std::pair<const char*, const char*> regions[] = {
+        {"419", "Latin America"}, {"gb", "UK"}, {"uk", "UK"}, {"us", "US"}, {"br", "Brazil"},
+        {"pt", "Portugal"}, {"es", "Spain"}, {"mx", "Mexico"}, {"ca", "Canada"}, {"fr", "France"},
+        {"be", "Belgium"}, {"ch", "Switzerland"}, {"at", "Austria"}, {"de", "Germany"}, {"au", "Australia"},
+        {"in", "India"}, {"cn", "China"}, {"tw", "Taiwan"}, {"hk", "Hong Kong"}, {"hans", "Simplified"},
+        {"hant", "Traditional"}, {"ar", "Argentina"}, {"nl", "Netherlands"}};
     std::string l = code;
     for (char& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
+    std::string where;
+    if (const size_t cut = l.find_first_of("-_"); cut != std::string::npos && cut > 0) {
+        const std::string r = l.substr(cut + 1);
+        l.erase(cut);
+        for (const auto& [k, n] : regions)
+            if (r == k) where = T(n);
+        if (where.empty() && !r.empty()) {
+            where = code.substr(cut + 1);
+            for (char& c : where) c = char(std::toupper(static_cast<unsigned char>(c)));
+        }
+    }
     for (const auto& [k, n] : names)
-        if (l == k) return T(n);
+        if (l == k) return where.empty() ? std::string(T(n)) : std::string(T(n)) + " (" + where + ")";
     if (l.empty() || l == "und") return {};
     return code;
 }

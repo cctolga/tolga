@@ -93,6 +93,10 @@ bool App::handleEvent(const SDL_Event& e) {
             if (const std::string given = givenTitle(st.path); !given.empty() && st.title != given)
                 player.setFileTitle(given);
             resumeAt = positions.get(st.path);
+            if (!linkStartPath.empty() && st.path == linkStartPath) {   // (sent over from a phone: from there)
+                resumeAt = linkStartAt;
+                linkStartPath.clear();
+            }
             if (resumeAt > 0 && (st.duration <= 0 || resumeAt < st.duration - 5)) {
                 player.seekAbsolute(resumeAt, true);
                 int t = int(resumeAt);
@@ -484,6 +488,9 @@ OverlayActions App::drawFrame() {
     licenseInfo = airplay->license();
     AirPlayView apView{&airplayDevices, airplay->searching(), castTarget, &castStatus};
     apView.available = hasAirPlay;
+    if (remote.running())   // (a phone streams the film from this computer's server)
+        for (const LinkComputer& ph : phones->computers())
+            if (ph.online) apView.phones.push_back({ph.id, ph.name});
     apView.license = hasAirPlay ? &licenseInfo : nullptr;
     apView.licenseError = licenseError;
     // grey out the Apple TVs in the AirPlay menu when this video can't be sent (e.g. AV1);
@@ -590,6 +597,7 @@ OverlayActions App::drawFrame() {
     {
         SlowTrace t("recent files checked");
         overlay.setRecentFiles(st.idle ? &recent.existing() : nullptr);
+        if (st.idle) overlay.setHome(homeView());
     }
     // ---- the playlist kept: written when it (or where it is) changes; offered when idle. A
     // single file counts too: "Continue" is always what played last (a file opened on its own
@@ -625,7 +633,13 @@ OverlayActions App::drawFrame() {
         SlowTrace t("default player, update, network, title bar");
         overlay.setDefaultPlayer(defaultAvailable, offerDefault, defaultNote);
         overlay.setUpdate(updater.status(), updater.automatic(), Updater::storeBuild());
-        if (overlay.networkOpen()) overlay.setNetwork({dlna.servers(), dlna.searching(), dlna.listing()});
+        if (overlay.networkOpen()) {
+            Overlay::NetworkView nv{dlna.servers(), dlna.searching(), dlna.listing()};
+            nv.phones = phones->computers();
+            nv.phoneState = phones->state();
+            nv.phoneLibrary = phones->library();
+            overlay.setNetwork(std::move(nv));
+        }
         overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
     }
     // the idle screen a little see-through (macOS through Metal; Windows and Linux where the
@@ -728,6 +742,19 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
         if (l.pos > 0) player.movePlaylistEntry(0, l.pos + 1);
         holdWhileCasting();
     }
+    if (!act.forgetRecent.empty()) recent.remove(act.forgetRecent);
+    if (!act.forgetRemoteKey.empty()) {   // (one list: the phone takes it off its own)
+        std::fprintf(stderr, "[recent] taking %s off %s's list\n", act.forgetRemoteKey.c_str(), act.forgetRemoteId.c_str());
+        phones->command(act.forgetRemoteId, "forget", act.forgetRemoteKey);
+        phones->readRecentsSoon();
+    }
+    if (act.clearRecentEverywhere)
+        for (const LinkComputer& ph : phones->computers())
+            if (ph.online) {
+                std::fprintf(stderr, "[recent] clearing %s's list too\n", ph.name.c_str());
+                phones->command(ph.id, "clearrecent", "");
+                phones->readRecentsSoon();
+            }
     if (act.clearRecent) {
         recent.clear();
         lastPlaylist = LastPlaylist{};  // also drop the "Continue" card

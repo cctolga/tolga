@@ -4,11 +4,44 @@
 #include "Overlay.h"        // Overlay, phoneTrackName, playlistEntryName
 #include "MpvPlayer.h"      // MpvPlayer, PlayerState, Track
 #include "I18n.h"           // T, TF, i18n::language
+#include "LinkHost.h"       // tolgalink::fileKey
+#include "RecentFiles.h"
+#include "ResumePositions.h"
+#include "DurationCache.h"
+#include "PlayStyle.h"
 
 #include <nlohmann/json.hpp>
 #include <SDL3/SDL.h>
 
+#include <cctype>
+#include <cstdio>
 #include <cmath>
+#include <map>
+
+std::string styleForPhones(RemoteServer& remote, Overlay& overlay, const PlayerState& ps) {
+    static std::string ip;   // (asked again every 5 s: the Wi-Fi can change)
+    static uint64_t ipAt = 0;
+    if (remote.running() && (ipAt == 0 || SDL_GetTicks() - ipAt > 5000)) {
+        ip = localNetworkAddress();
+        ipAt = SDL_GetTicks();
+    }
+    const std::string base = remote.running() && !ip.empty()
+                                 ? "http://" + ip + ":" + std::to_string(remote.port()) + "/" + overlay.remoteToken() + "/"
+                                 : std::string();
+    return playStyleOf(ps, [&](const Track& t) -> std::string {
+        if (t.externalFile.find("://") != std::string::npos) return t.externalFile;   // (one the phone reads too)
+        if (base.empty() || t.externalFile.empty()) return {};
+        const std::string key = tolgalink::fileKey(t.externalFile);
+        remote.offerFile(key, t.externalFile);
+        std::string file = t.externalFile.substr(t.externalFile.find_last_of("/\\") + 1), enc;
+        static const char* hex = "0123456789ABCDEF";
+        for (unsigned char ch : file) {
+            if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') enc += char(ch);
+            else { enc += '%'; enc += hex[ch >> 4]; enc += hex[ch & 15]; }
+        }
+        return base + "file/" + key + "/" + enc;
+    });
+}
 
 void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player,
                        const std::vector<AirPlayTarget>& airplayDevices, const CastStatus& castStatus,
@@ -20,8 +53,10 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
         static std::string ip;
         static uint64_t ipAt = 0;
         if (remote.running() && (ipAt == 0 || SDL_GetTicks() - ipAt > 5000)) {
+            const std::string was = ip;
             ip = localNetworkAddress();
             ipAt = SDL_GetTicks();
+            if (ip != was) std::fprintf(stderr, "[link] this computer's address: %s\n", ip.empty() ? "(none)" : ip.c_str());
         }
         if (remote.running() && !ip.empty())
             url = "http://" + ip + ":" + std::to_string(remote.port()) + "/" + overlay.remoteToken() + "/";
@@ -54,6 +89,8 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
     }
     j["audio"] = audio;
     j["subs"] = subs;
+    // (how it plays, for "Continue on This iPhone": its sound, subtitles, delays)
+    if (!ps.idle && !tv) j["style"] = styleForPhones(remote, overlay, ps);
     {  // speed (this computer only: the TV plays at its own) and the sleep timer
         char sp[16];
         std::snprintf(sp, sizeof sp, "%gx", std::round(ps.speed * 100.0) / 100.0);
@@ -100,10 +137,66 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
                               "This Computer", "Looking for Apple TVs...", "Tolga Player was closed.",
                               "This page comes back by itself when Tolga Player opens again.",
                               "The TV's volume is set with its own remote.",
-                              "Can't reach Tolga Player. Is it open, and is this phone on the same network?"})
+                              "Can't reach Tolga Player. Is it open, and is this phone on the same network?",
+                              "Open in the Tolga Player app"})
             tx[w] = T(w);
     }
     j["tx"] = tx;
     j["lang"] = i18n::language();
     remote.setState(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+}
+
+namespace {
+bool isLocalPath(const std::string& p) { return !p.empty() && p.find("://") == std::string::npos; }
+std::string baseName(const std::string& p) {
+    const size_t slash = p.find_last_of("/\\");
+    return slash == std::string::npos ? p : p.substr(slash + 1);
+}
+}  // namespace
+
+void publishLibrary(RemoteServer& remote, MpvPlayer& player, RecentFiles& recent, ResumePositions& positions,
+                    DurationCache& durations, bool castActive, const CastStatus& castStatus) {
+    static uint64_t publishedAt = 0;
+    if (!remote.running() || SDL_GetTicks() - publishedAt < 1500) return;
+    publishedAt = SDL_GetTicks();
+    const PlayerState& ps = player.state();
+    std::map<std::string, std::string> files;   // key -> path
+    auto entry = [&](const std::string& path) {
+        const std::string key = tolgalink::fileKey(path);
+        files[key] = path;
+        double dur = path == ps.path && ps.duration > 0 ? ps.duration : durations.get(path);
+        nlohmann::json e = {{"k", key}, {"n", baseName(path)}, {"pos", positions.get(path)}, {"dur", dur > 0 ? dur : -1.0}};
+        return e;
+    };
+    nlohmann::json j;
+    nlohmann::json rec = nlohmann::json::array(), list = nlohmann::json::array();
+    for (const std::string& path : recent.existing())
+        if (isLocalPath(path)) {
+            nlohmann::json e = entry(path);
+            e["w"] = recent.when(path);   // (the paired devices list it with theirs, by this)
+            rec.push_back(e);
+        }
+    for (size_t i = 0; i < ps.playlist.size() && i < 300; ++i)
+        if (isLocalPath(ps.playlist[i].path)) {
+            nlohmann::json e = entry(ps.playlist[i].path);
+            e["c"] = int(i) == ps.playlistPos;
+            list.push_back(e);
+        }
+    j["recent"] = rec;
+    j["playlist"] = list;
+    if (!ps.idle && !ps.path.empty()) {
+        // a stream (a phone's file, the network's) has no key here: its address instead, so the
+        // phone it comes from knows it as its own (and the remote shows it plays, not "nothing")
+        nlohmann::json now = isLocalPath(ps.path) ? entry(ps.path)
+                                                  : nlohmann::json{{"k", ""}, {"n", baseName(ps.path)}, {"u", ps.path},
+                                                                   {"pos", -1.0}, {"dur", ps.duration > 0 ? ps.duration : -1.0}};
+        now["title"] = ps.title;
+        now["pos"] = castActive ? castStatus.position : ps.timePos;   // (where it is now, not where it was left)
+        now["paused"] = castActive ? castStatus.phase != CastStatus::Phase::Playing : ps.paused;
+        now["tv"] = castActive ? castStatus.deviceName : std::string();
+        j["now"] = now;
+    } else {
+        j["now"] = nullptr;
+    }
+    remote.setLibrary(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), std::move(files));
 }

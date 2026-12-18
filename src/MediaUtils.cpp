@@ -1,8 +1,10 @@
 #include "MediaUtils.h"
 
 #include "Paths.h"      // utf8Path, utf8String
+#if !TOLGA_IOS  // (no programs to start on the iPhone/iPad: no ffmpeg, no yt-dlp)
 #include "Ffmpeg.h"     // findFfmpeg
 #include "Subprocess.h" // tolga_sub::Process
+#endif
 
 #include <SDL3/SDL.h>   // SDL_tolower
 
@@ -167,6 +169,10 @@ std::vector<ImVec4> coverPalette(const std::vector<uint8_t>& rgba, int w, int h)
 
 // A sound file's own cover, as a JPEG from ffmpeg ("" if none); on the caller's thread. (JPEG:
 // the Windows ffmpeg we ship has no zlib, so no PNG.)
+#if TOLGA_IOS
+std::string embeddedCover(const std::string&) { return {}; }
+std::string findYtDlp() { return {}; }
+#else
 std::string embeddedCover(const std::string& path) {
     const std::string ffmpeg = findFfmpeg();
     if (ffmpeg.empty()) return {};
@@ -217,6 +223,7 @@ std::string findYtDlp() {
         }
     return {};
 }
+#endif
 
 // a page, not a video file: its address is given to yt-dlp
 bool isVideoPage(const std::string& url) {

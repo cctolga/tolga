@@ -14,7 +14,10 @@
 namespace {
 constexpr unsigned long long kSaveEvery = 5000;  // ms
 
-bool localFile(const std::string& path) { return !path.empty() && path.find("://") == std::string::npos; }
+// (and a shared folder's file on the iPhone/iPad, "smb2://": it is there again next time too)
+bool localFile(const std::string& path) {
+    return !path.empty() && (path.find("://") == std::string::npos || path.rfind("smb2://", 0) == 0);
+}
 
 std::string baseName(const std::string& path) {
     const size_t slash = path.find_last_of("/\\");

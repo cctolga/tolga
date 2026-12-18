@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#define TOLGA_AIRPLAY_API_VERSION 2
+#define TOLGA_AIRPLAY_API_VERSION 3
 
 // An AirPlay receiver on the local network, as the menu shows it.
 struct AirPlayTarget {
@@ -90,6 +90,7 @@ struct CastStatus {
     int64_t     tvSub = -1;
     uint64_t    selectionSerial = 0;
     CastRoute   route;
+    double      volume = -1.0;        // the TV's volume, 0..1, as reported or last set; -1 unknown
 
     bool active() const { return phase != Phase::Idle && phase != Phase::Failed; }
     bool playing() const { return phase == Phase::Playing || phase == Phase::Loading; }
@@ -126,6 +127,7 @@ public:
     virtual void seek(double seconds) = 0;
     virtual void selectAudio(int64_t mpvId) = 0;     // only while status().hls
     virtual void selectSubtitle(int64_t mpvId) = 0;  // -1 = off
+    virtual void setVolume(double level) = 0;         // the TV's volume, 0..1 (API 3)
     virtual CastStatus status() const = 0;
 
     // ---- license of the official app

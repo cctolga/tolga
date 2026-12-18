@@ -112,6 +112,8 @@ public:
     void setNightMode(bool on);
     // The picture now, with its subtitles, as a JPEG at `path`
     void screenshot(const std::string& path);
+    // the picture alone (no subtitles, the video's own size), as JPEG: the home screen's picture
+    void snapshot(const std::string& path);
     double loudnessDb() const;
     // A property as text ("mpv-version", "ffmpeg-version"...), "" if unknown.
     std::string propertyString(const char* name) const;
@@ -120,6 +122,7 @@ public:
     // a video and its sound as two streams (as yt-dlp finds them for a web page), with a title
     void loadStreams(const std::string& video, const std::string& audio, const std::string& title);
     void togglePause();
+    void stop();   // nothing open any more (the playlist goes too)
     void setAudioDevice(const std::string& name);  // "auto": the system's
     void reloadAudio();  // opens the sound device again (one that went away left it silent)
     // Dolby Digital (Plus), DTS and TrueHD sent untouched to a receiver (it decodes them)
@@ -176,6 +179,8 @@ public:
     void setHardwareDecoding(bool on);
     // any mpv property by name, as text (experiments, e.g. the iOS app's TOLGA_MPV_SET)
     void setPropertyString(const std::string& name, const std::string& value);
+    // mpv itself, for what goes past this wrapper (iOS: the shared folders' stream protocol)
+    mpv_handle* handle() const { return m_mpv; }
     // "brightness", "contrast", "saturation", "gamma", "hue": -100..100
     void setPicture(const char* property, int value);
     // Back to defaults for a new file (aspect, crop, rotation, speed, picture).

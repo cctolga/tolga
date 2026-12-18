@@ -1,0 +1,5 @@
+/* the text iOS shows when it asks for the local network */
+"NSLocalNetworkUsageDescription" = "Tolga Player looks for TVs, media servers, shared folders and your computers with Tolga Player on your network to play your videos.";
+"NSCameraUsageDescription" = "Tolga Player reads the code your computer's Tolga Player shows, to connect to it.";
+"NSPhotoLibraryUsageDescription" = "Tolga Player lists the videos in Photos for your computers' Tolga Player, so they can play them.";
+"NSAppleMusicUsageDescription" = "Tolga Player lists your songs for your computers' Tolga Player, so they can play them.";

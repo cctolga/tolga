@@ -59,7 +59,15 @@ bool MpvPlayer::init(std::function<void()> wakeup) {
     mpv_set_option_string(m_mpv, "terminal", "yes");
     // TOLGA_MPV_LOG=v (or debug) enables verbose mpv logging for troubleshooting.
     const char* logLevel = std::getenv("TOLGA_MPV_LOG");
-    mpv_set_option_string(m_mpv, "msg-level", (std::string("all=") + (logLevel ? logLevel : "warn")).c_str());
+    // A single level (v, debug) is for everything; a list (vd=debug,ao=debug) only raises those
+    // parts. ("all=" in front of a list made mpv reject the whole option, and nothing changed.)
+    std::string levels = logLevel ? logLevel : "warn";
+    if (levels.find('=') != std::string::npos) levels = "all=status," + levels;
+    else levels = "all=" + levels;
+    if (mpv_set_option_string(m_mpv, "msg-level", levels.c_str()) < 0)
+        std::fprintf(stderr, "[mpv] log levels \"%s\" not understood\n", levels.c_str());
+    // with a detailed log, each line carries mpv's clock (seconds since it started): what took how long
+    if (logLevel) mpv_set_option_string(m_mpv, "msg-time", "yes");
     // TOLGA_TRACE=1 also keeps mpv's own detailed log next to the trace (tolga-mpv.log in the
     // temp folder): on Windows a windowed app has no terminal to print it to.
     if (const char* t = std::getenv("TOLGA_TRACE"); t && *t && *t != '0') {
@@ -329,6 +337,11 @@ void MpvPlayer::togglePause() {
     command(args);
 }
 
+void MpvPlayer::stop() {
+    const char* args[] = {"stop", nullptr};
+    command(args);
+}
+
 void MpvPlayer::setPause(bool paused) {
     setString(m_mpv, "pause", paused ? "yes" : "no");
 }
@@ -426,6 +439,13 @@ std::string MpvPlayer::extraFilters() const {
     if (m_nightMode) list += kNightMode;
     if (m_levelMeter) list += std::string(list.empty() ? "" : ",") + kLevelMeter;
     return list;
+}
+
+void MpvPlayer::snapshot(const std::string& path) {
+    if (!m_mpv) return;
+    setString(m_mpv, "screenshot-format", "jpg");
+    const char* args[] = {"screenshot-to-file", path.c_str(), "video", nullptr};
+    command(args);
 }
 
 void MpvPlayer::screenshot(const std::string& path) {

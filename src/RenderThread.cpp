@@ -160,6 +160,12 @@ void RenderThread::stop() {
             glDeleteTextures(1, &tex);
             m_coverTex = 0;
         }
+        for (unsigned& t : m_posterTex)
+            if (t) {
+                GLuint tex = t;
+                glDeleteTextures(1, &tex);
+                t = 0;
+            }
         if (m_sphereTex) {
             GLuint tex = m_sphereTex;
             glDeleteTextures(1, &tex);
@@ -212,6 +218,27 @@ void RenderThread::setCover(int w, int h, const std::vector<uint8_t>& rgba) {
             m_coverTex = tex;
         }
         glBindTexture(GL_TEXTURE_2D, m_coverTex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+    });
+}
+
+void RenderThread::setPoster(int slot, int w, int h, const std::vector<uint8_t>& rgba) {
+    if (!m_thread.joinable() || slot < 0 || slot >= kPosterSlots) return;
+    runThere([&] {
+        if (w <= 0 || h <= 0 || rgba.size() < size_t(w) * size_t(h) * 4) return;
+        if (!m_posterTex[slot]) {
+            GLuint tex = 0;
+            glGenTextures(1, &tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            m_posterTex[slot] = tex;
+        }
+        glBindTexture(GL_TEXTURE_2D, m_posterTex[slot]);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -534,6 +561,8 @@ void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
             if (!c.UserCallback && c.TexRef._TexID == kThumbnail) c.TexRef = ImTextureRef(ImTextureID(m_thumbTex));
             else if (!c.UserCallback && c.TexRef._TexID == kCover) c.TexRef = ImTextureRef(ImTextureID(m_coverTex));
             else if (!c.UserCallback && c.TexRef._TexID == kSphere) c.TexRef = ImTextureRef(ImTextureID(m_sphereTex));
+            else if (!c.UserCallback && c.TexRef._TexID >= kPoster && c.TexRef._TexID < kPoster + kPosterSlots)
+                c.TexRef = ImTextureRef(ImTextureID(m_posterTex[c.TexRef._TexID - kPoster]));
             else if (c.UserCallback == sphereCallback) c.UserCallbackData = this;
             else if (c.UserCallback == glassCallback) {
                 const uint64_t v = uint64_t(reinterpret_cast<uintptr_t>(c.UserCallbackData));

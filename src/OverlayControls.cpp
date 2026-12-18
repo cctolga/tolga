@@ -191,9 +191,15 @@ void Overlay::drawControls(const PlayerState& st, bool fullscreen, const AirPlay
     iconPlaylist(dl, listC, 18, white, m_playlistOpen);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) tooltip("%s", T("Playlist"));
 
+    // Files: this computer's, the phones', the network's (another one plays from there)
+    const ImVec2 filesC{listC.x + step, row1};
+    if (iconButton("##files", filesC, 15, a)) out.openNetwork = true;
+    iconFolder(dl, filesC, 18, white, false);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) tooltip("%s", T("Files"));
+
     // (by the room there is before the transport: the speaker almost always, its slider when
     // at least 50 points fit)
-    const ImVec2 spk{listC.x + step, row1};
+    const ImVec2 spk{filesC.x + step, row1};
     if (spk.x + 15 < mid.x - 56 - 20) {
         ImGui::BeginDisabled(cast != nullptr);  // the TV's own remote sets the volume
         if (iconButton("##mute", spk, 15, a)) out.toggleMute = true;
@@ -377,9 +383,18 @@ void Overlay::drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out) {
         ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - hw) * 0.5f));
         ImGui::TextDisabled("AIRPLAY");
     }
+    // Tolga Player on the user's phones that are on: the film goes on there, from here
+    auto phones = [&] {
+        for (const auto& [id, name] : airplay.phones) {
+            ImGui::PushID(id.c_str());
+            if (ImGui::MenuItem(name.c_str(), "Tolga Player")) out.sendToPhone = id;
+            ImGui::PopID();
+        }
+    };
     if (!airplay.available) {
         // built from source without the AirPlay module
         ImGui::MenuItem(T("This Computer"), nullptr, true);
+        phones();
         ImGui::Separator();
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 250);
         ImGui::TextDisabled("%s", T("Playing on an Apple TV is part of the official Tolga Player app."));
@@ -393,6 +408,7 @@ void Overlay::drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out) {
         out.selectCastTarget = true;
         out.castTarget.clear();
     }
+    phones();
 
     const size_t count = airplay.devices ? airplay.devices->size() : 0;
     // AirPlay receivers first, then Google Cast ones under their own heading (the module gives

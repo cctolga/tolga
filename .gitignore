@@ -12,3 +12,4 @@ build-release-*/
 # scratch / debug
 build-dev/
 *.log
+build-ios/

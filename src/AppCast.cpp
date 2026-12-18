@@ -31,6 +31,12 @@
 #include "RemoteServer.h"
 #include "RemoteState.h"
 #include "GivenTitles.h"
+#include "CleanTitle.h"
+#include "LinkHost.h"
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <thread>
 #include <nlohmann/json.hpp>
 
 #include <SDL3/SDL.h>
@@ -52,6 +58,8 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <cctype>
+#include <set>
 #include <map>
 #include <vector>
 #include <atomic>
@@ -215,6 +223,7 @@ void App::addTextSubtitle(const std::string& srt, int64_t fromTrack) {
 }
 
 void App::applyRemote() {
+    linkAdvertiser.stop();
     remote.stop();
     remoteProblem.clear();
     if (!overlay.remoteOn() || overlay.remoteToken().empty()) return;
@@ -222,7 +231,49 @@ void App::applyRemote() {
     if (!remote.start(7480, overlay.remoteToken(), pushWake, error)) {
         remoteProblem = "The phone remote couldn't start: this computer doesn't let it use the network.";
         std::fprintf(stderr, "[remote] %s\n", error.c_str());
+        return;
     }
+    // Tolga Player on a phone or tablet (docs/ecosystem.md): which computer this is, and this
+    // computer on the home network, so the app finds it again when its address changes
+    const std::string id = tolgalink::computerId(configDir), name = tolgalink::computerName();
+#if defined(__APPLE__)
+    const char* os = "macOS";
+#elif defined(_WIN32)
+    const char* os = "Windows";
+#else
+    const char* os = "Linux";
+#endif
+    nlohmann::json info = {{"api", tolgalink::kApi}, {"id", id}, {"name", name}, {"app", "Tolga Player"},
+                           {"version", TOLGA_VERSION}, {"os", os}};
+    remote.setInfo(info.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    // the folders the phone may look into: the user's films, music and downloads
+    {
+        std::vector<std::pair<std::string, std::string>> roots;
+        auto add = [&](SDL_Folder which, const char* name) {
+            const char* p = SDL_GetUserFolder(which);
+            if (!p || !*p) return;
+            std::string path = p;
+            while (path.size() > 1 && (path.back() == '/' || path.back() == '\\')) path.pop_back();
+            roots.push_back({T(name), path});
+        };
+#ifdef __APPLE__
+        add(SDL_FOLDER_VIDEOS, "Movies");
+#else
+        add(SDL_FOLDER_VIDEOS, "Videos");
+#endif
+        add(SDL_FOLDER_MUSIC, "Music");
+        add(SDL_FOLDER_DOWNLOADS, "Downloads");
+        remote.setSharedFolders(roots);
+    }
+    // the seeking preview on the phone: the seek bar's pictures (of the film playing here)
+    remote.setThumbs([this](double at) {
+        std::vector<uint8_t> pixels, jpeg;
+        int w = 0, h = 0;
+        if (thumbnails.frameAt(at, pixels, w, h) < 0 || w <= 0 || h <= 0) return std::string();
+        if (!encodeJpeg(pixels.data(), w, h, 80, jpeg)) return std::string();
+        return std::string(jpeg.begin(), jpeg.end());
+    });
+    linkAdvertiser.start(name, id, remote.port());
 }
 
 void App::artworkAt(double at) {
@@ -406,4 +457,328 @@ void App::connectShare(std::string u) {
     pendingShareSince = SDL_GetTicks();
     overlay.showToast(TF("Connecting to {}...", {share}));
 #endif
+}
+
+// Tolga Player on the user's phones (docs/ecosystem.md): the page of one in Network kept fresh,
+// one of its files played here (where it is goes back to it now and then, and when it ends
+// here), and the film sent over to one from the cast menu (it pauses here).
+// How the film plays here (its sound, subtitles, delays), for a phone taking it over: a subtitle
+// file loaded here is offered to it by the remote's server.
+std::string App::styleForPhones(const PlayerState& st) {
+    return ::styleForPhones(remote, overlay, st);
+}
+
+void App::tickPhones(const OverlayActions& act) {
+    const PlayerState& st = player.state();
+    const Uint64 now = SDL_GetTicks();
+    pendingStyle.tick(player, st, now);
+    phones->watch(overlay.networkOpen() ? overlay.phonePage() : std::string());
+    if (!act.phoneForget.empty()) phones->forget(act.phoneForget);
+    // one of its files, here: from where it was left there
+    if (!act.phonePlay.key.empty()) {
+        const std::string url = phones->fileUrl(act.phonePlayFrom, act.phonePlay.key, act.phonePlay.name);
+        std::fprintf(stderr, "[phones] playing %s from the phone (from %.1f s)\n", act.phonePlay.name.c_str(), act.phonePlay.pos);
+        if (!url.empty()) {
+            setGivenTitle(url, act.phonePlay.title);
+            linkStartPath = url;
+            linkStartAt = act.phonePlay.pos;
+            player.load(url, act.phonePlay.title);
+            holdWhileCasting();
+        }
+    }
+    // something starts playing here (wherever its file is: here, a phone's, the network's): the
+    // phones that are on become its remote at once
+    if (!st.idle && !st.path.empty() && st.path != phonesToldPath) {
+        phonesToldPath = st.path;
+        static const std::string self = tolgalink::computerId(configDir);
+        // (at once, on a thread each; to one marked off too: it may have just come on)
+        if (phones->computers().empty()) std::fprintf(stderr, "[phones] playing here: no phone paired to tell\n");
+        for (const LinkComputer& ph : phones->computers()) {
+            std::fprintf(stderr, "[phones] playing here: %s becomes the remote%s\n", ph.name.c_str(), ph.online ? "" : " (if it is on)");
+            phones->commandNow(ph.id, "remote", self + "|" + (st.title.empty() ? st.path.substr(st.path.find_last_of("/\\") + 1) : st.title));
+        }
+    } else if (st.idle) {
+        phonesToldPath.clear();
+    }
+    // a phone's file playing here
+    std::string id, key;
+    const bool phoneFile = !st.idle && phones->parseFileUrl(st.path, id, key);
+    auto report = [&] {
+        if (!phoneStreamKey.empty() && phoneStreamPos > 0)
+            phones->command(phoneStreamId, "resume", phoneStreamKey, phoneStreamPos, phoneStreamDur);
+    };
+    // ... while it plays (or waits at its end before that), the phone is asked whether it is still
+    // there: gone (Tolga closed there, the phone locked or off the network), the film stops, it
+    // is said why, and the home screen shows
+    const bool endedThere = st.ended && st.duration > 0 && st.timePos >= st.duration - 5;
+    phones->keepAlive(phoneFile && !endedThere ? id : std::string());
+    if (phoneFile && !endedThere && phones->gone(id)) {
+        std::string name = "iPhone";
+        for (const LinkComputer& ph : phones->computers())
+            if (ph.id == id) name = ph.name;
+        std::fprintf(stderr, "[phones] %s is gone while its file played (at %.1f s): stopped\n", name.c_str(), st.timePos);
+        phones->keepAlive("");
+        phoneStreamKey.clear();   // (its place can't reach it now)
+        player.stop();
+        overlay.showToast(TF("Lost the connection to {}. Tolga Player has to stay open on it.", {name}));
+        return;
+    }
+    if (phoneFile) {
+        if (key != phoneStreamKey) {
+            report();
+            phoneStreamId = id;
+            phoneStreamKey = key;
+            phoneStreamPos = -1.0;
+            phoneReportAt = now;
+        }
+        if (st.timePos > 0) phoneStreamPos = st.timePos;
+        if (st.duration > 0) phoneStreamDur = st.duration;
+        if (!st.paused && now - phoneReportAt > 15000) {
+            phoneReportAt = now;
+            report();
+        }
+    } else if (!phoneStreamKey.empty()) {
+        report();
+        phoneStreamKey.clear();
+    }
+    // the cast menu: the film goes on on a phone, from here
+    if (!act.sendToPhone.empty() && !st.idle) {
+        std::string name = "iPhone";
+        for (const LinkComputer& ph : phones->computers())
+            if (ph.id == act.sendToPhone) name = ph.name;
+        const double pos = castActive() ? castStatus.position : st.timePos;
+        if (phoneFile && id == act.sendToPhone) {   // its own file: back to it
+            std::fprintf(stderr, "[phones] %s goes back to %s at %.1f s\n", key.c_str(), name.c_str(), pos);
+            phones->command(id, "playkey", key, pos, st.duration, styleForPhones(st));
+            phoneStreamKey.clear();   // (the phone has it from here)
+        } else if (st.path.find("://") == std::string::npos && remote.running()) {
+            // a file of this computer: the phone streams it from the remote's server (it is in its
+            // library while it plays)
+            std::string file = st.path.substr(st.path.find_last_of("/\\") + 1), enc;
+            static const char* hex = "0123456789ABCDEF";
+            for (unsigned char ch : file) {
+                if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') enc += char(ch);
+                else { enc += '%'; enc += hex[ch >> 4]; enc += hex[ch & 15]; }
+            }
+            const std::string url = "http://" + localNetworkAddress() + ":" + std::to_string(remote.port()) + "/" +
+                                    overlay.remoteToken() + "/file/" + tolgalink::fileKey(st.path) + "/" + enc;
+            std::fprintf(stderr, "[phones] %s goes on on %s at %.1f s: %s\n", file.c_str(), name.c_str(), pos, url.c_str());
+            if (st.duration > 0) positions.update(st.path, pos, st.duration);
+            phones->command(act.sendToPhone, "playurl", url, pos, st.duration, styleForPhones(st));
+        } else {
+            overlay.showToast(T("Only a file on this computer can go on on the phone."));
+            return;
+        }
+        player.setPause(true);
+        overlay.showToast(TF("Continuing on {}.", {name}));
+    }
+}
+
+// ---------------------------------------------------------------- the home screen
+namespace {
+std::string posterFileOf(const std::string& configDir, const std::string& path) {
+    return configDir + "posters/" + tolgalink::fileKey(path) + ".jpg";
+}
+std::string lengthText(double s) {
+    const long t = long(s + 0.5);
+    if (t < 60) return TF("{} s", {std::to_string(std::max(0L, t))});
+    const long m = (t + 30) / 60;
+    if (m < 60) return TF("{} min", {std::to_string(m)});
+    return TF("{0} h {1} min", {std::to_string(m / 60), std::to_string(m % 60)});
+}
+std::string clockText(double s) {
+    const long t = long(std::max(0.0, s));
+    char b[32];
+    if (t >= 3600) std::snprintf(b, sizeof b, "%ld:%02ld:%02ld", t / 3600, t / 60 % 60, t % 60);
+    else std::snprintf(b, sizeof b, "%ld:%02ld", t / 60, t % 60);
+    return b;
+}
+}  // namespace
+
+// While a film plays: its picture where it is now (a minute in, then every minute), from
+// mpv's snapshot, made 800 wide on a thread.
+void App::tickPosters() {
+    const PlayerState& st = player.state();
+    if (configDir.empty() || st.idle || st.path.find("://") != std::string::npos || !(st.duration > 30.0) ||
+        st.videoW <= 0 || isSoundFile(st))
+        return;
+    const Uint64 now = SDL_GetTicks();
+    const bool first = st.path != posterFor;
+    if (first) {
+        if (st.timePos < std::min(60.0, st.duration * 0.1)) return;   // (a film's first minute: a logo, black)
+    } else if (st.paused || now - posterAt < 60000) {
+        return;
+    }
+    if (posterShared->busy.exchange(true)) return;
+    posterFor = st.path;
+    posterAt = now;
+    std::error_code ec;
+    std::filesystem::create_directories(utf8Path(configDir + "posters"), ec);
+    const std::string shot = configDir + "posters/snapshot.jpg", out = posterFileOf(configDir, st.path);
+    std::filesystem::remove(utf8Path(shot), ec);
+    player.snapshot(shot);
+    std::thread([shared = posterShared, shot, out, path = st.path, at = st.timePos] {
+        // (mpv writes it in a moment: waited for, its size settled)
+        std::vector<uint8_t> data;
+        for (int i = 0; i < 40 && data.empty(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::error_code e;
+            const auto n1 = std::filesystem::file_size(utf8Path(shot), e);
+            if (e || n1 == 0) continue;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            const auto n2 = std::filesystem::file_size(utf8Path(shot), e);
+            if (e || n2 != n1) continue;
+            std::ifstream in(utf8Path(shot), std::ios::binary);
+            data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        std::vector<uint8_t> rgba, small, jpeg;
+        int w = 0, h = 0;
+        bool ok = !data.empty() && decodeImage(data.data(), data.size(), rgba, w, h);
+        if (ok) {   // 800 wide at most (a box filter by a whole factor)
+            const int f = std::max(1, (w + 799) / 800), sw = w / f, sh = h / f;
+            small.assign(size_t(sw) * sh * 4, 0);
+            for (int y = 0; y < sh; ++y)
+                for (int x = 0; x < sw; ++x)
+                    for (int ch = 0; ch < 4; ++ch) {
+                        unsigned sum = 0;
+                        for (int dy = 0; dy < f; ++dy)
+                            for (int dx = 0; dx < f; ++dx) sum += rgba[(size_t(y * f + dy) * w + size_t(x * f + dx)) * 4 + ch];
+                        small[(size_t(y) * sw + x) * 4 + ch] = uint8_t(sum / unsigned(f * f));
+                    }
+            ok = encodeJpeg(small.data(), sw, sh, 82, jpeg);
+            if (ok) {
+                {
+                    std::ofstream o(utf8Path(out + ".part"), std::ios::binary | std::ios::trunc);
+                    o.write(reinterpret_cast<const char*>(jpeg.data()), std::streamsize(jpeg.size()));
+                }
+                std::error_code e;
+                std::filesystem::rename(utf8Path(out + ".part"), utf8Path(out), e);
+                ok = !e;
+            }
+            w = sw;
+            h = sh;
+        }
+        std::fprintf(stderr, "[home] picture at %.0f s: %s (%dx%d, %zu bytes)\n", at, ok ? "made" : "not made", w, h, jpeg.size());
+        std::error_code e;
+        std::filesystem::remove(utf8Path(shot), e);
+        if (ok) {
+            std::lock_guard<std::mutex> lock(shared->mutex);
+            shared->done.push_back(path);
+        }
+        shared->busy = false;
+    }).detach();
+}
+
+// What the home screen shows: the recent files (their pictures loaded into the render thread's
+// slots when first shown), the first one left halfway on top, the phones that are on.
+Overlay::HomeView App::homeView() {
+    Overlay::HomeView v;
+    {
+        std::lock_guard<std::mutex> lock(posterShared->mutex);
+        for (const std::string& p : posterShared->done) {
+            posterSlots.erase(p);
+            posterMissingAt.erase(p);
+        }
+        posterShared->done.clear();
+    }
+    const Uint64 now = SDL_GetTicks();
+    auto slotFor = [&](const std::string& path, int& w, int& h) {
+        const auto it = posterSlots.find(path);
+        if (it != posterSlots.end() && posterSlotOf[size_t(std::max(0, it->second[0]))] == path) {
+            w = it->second[1];
+            h = it->second[2];
+            return it->second[0];
+        }
+        const auto miss = posterMissingAt.find(path);
+        if (miss != posterMissingAt.end() && now - miss->second < 15000) return -1;
+        std::ifstream in(utf8Path(posterFileOf(configDir, path)), std::ios::binary);
+        const std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<uint8_t> rgba;
+        if (data.empty() || !decodeImage(data.data(), data.size(), rgba, w, h)) {
+            posterMissingAt[path] = now;
+            return -1;
+        }
+        // a slot: its old picture's, or the next one round (the oldest)
+        int slot = it != posterSlots.end() && it->second[0] >= 0 && posterSlotOf[size_t(it->second[0])] == path ? it->second[0] : -1;
+        if (slot < 0) {
+            slot = posterNext;
+            posterNext = (posterNext + 1) % RenderThread::kPosterSlots;
+            if (!posterSlotOf[size_t(slot)].empty()) posterSlots.erase(posterSlotOf[size_t(slot)]);
+            posterSlotOf[size_t(slot)] = path;
+        }
+        renderer.setPoster(slot, w, h, rgba);
+        posterSlots[path] = {slot, w, h};
+        return slot;
+    };
+    for (const std::string& path : recent.existing()) {
+        Overlay::HomeItem it;
+        it.path = path;
+        it.sound = mediaKind(path) == 2;
+        const std::string given = givenTitle(path);
+        const std::string file = path.substr(path.find_last_of("/\\") + 1);
+        if (!given.empty()) {
+            it.title = given;
+        } else {
+            const CleanTitle c = cleanTitle(file);
+            it.title = c.season > 0 ? c.title + " · " + TF("Season {0}, Episode {1}", {std::to_string(c.season), std::to_string(c.episode)})
+                     : c.year > 0 ? c.title + " (" + std::to_string(c.year) + ")" : c.title;
+        }
+        const double at = positions.get(path);
+        double len = positions.duration(path);   // (as it was when it played; else the probe's)
+        if (!(len > 0)) len = durations.get(path);
+        if (at > 0 && len > 0) it.progress = float(at / len);
+        it.meta = at > 0 ? (len > 0 ? clockText(at) + "  ·  " + TF("{} left", {lengthText(len - at)}) : TF("Continue: {}", {clockText(at)}))
+                         : len > 0 ? lengthText(len) : std::string();
+        if (!it.sound) it.poster = slotFor(path, it.posterW, it.posterH);
+        it.when = recent.when(path);
+        v.recent.push_back(std::move(it));
+    }
+    std::map<std::string, std::string> names;   // the phones that are on: ID -> name
+    for (const LinkComputer& ph : phones->computers())
+        if (ph.online) {
+            v.phones.push_back({ph.id, ph.name});
+            names[ph.id] = ph.name;
+        }
+    // the recent files of the phones paired (one user: one list), each streamed from there
+    for (const auto& [id, list] : phones->recents()) {
+        const auto name = names.find(id);
+        if (name == names.end()) continue;
+        for (const LinkFile& f : list) {
+            Overlay::HomeItem it;
+            it.device = id;
+            it.deviceName = name->second;
+            it.file = f;
+            it.path = id + ":" + f.key;   // (its picture's tint; what it is called on this list)
+            it.sound = mediaKind(f.name) == 2;
+            if (!f.title.empty()) {
+                it.title = f.title;
+            } else {
+                const CleanTitle c = cleanTitle(f.name);
+                it.title = c.season > 0 ? c.title + " · " + TF("Season {0}, Episode {1}", {std::to_string(c.season), std::to_string(c.episode)})
+                         : c.year > 0 ? c.title + " (" + std::to_string(c.year) + ")" : c.title;
+            }
+            const double at = f.pos, len = f.dur;
+            if (at > 0 && len > 0) it.progress = float(at / len);
+            it.meta = at > 0 ? (len > 0 ? clockText(at) + "  ·  " + TF("{} left", {lengthText(len - at)}) : TF("Continue: {}", {clockText(at)}))
+                             : len > 0 ? lengthText(len) : std::string();
+            it.meta = it.meta.empty() ? name->second : it.meta + "  ·  " + name->second;
+            it.when = f.when;
+            v.recent.push_back(std::move(it));
+        }
+    }
+    // newest first; a file on both (the same name) once: the one opened last
+    std::stable_sort(v.recent.begin(), v.recent.end(),
+                     [](const Overlay::HomeItem& a, const Overlay::HomeItem& b) { return a.when > b.when; });
+    std::set<std::string> seen;
+    v.recent.erase(std::remove_if(v.recent.begin(), v.recent.end(),
+                                  [&](const Overlay::HomeItem& it) {
+                                      std::string n = it.device.empty() ? it.path.substr(it.path.find_last_of("/\\") + 1) : it.file.name;
+                                      for (char& ch : n) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+                                      return !seen.insert(n).second;
+                                  }),
+                   v.recent.end());
+    if (v.recent.size() > 24) v.recent.resize(24);
+    for (size_t i = 0; i < v.recent.size() && v.hero < 0; ++i)
+        if (v.recent[i].progress > 0 && !v.recent[i].sound) v.hero = int(i);
+    return v;
 }

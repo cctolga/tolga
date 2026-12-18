@@ -9,6 +9,7 @@
 #include <vector>
 #include "Updater.h"  // (UpdateStatus)
 #include "Dlna.h"     // (the Network dialog)
+#include "LinkClient.h"  // (a phone's files, in the Network dialog)
 
 struct AirPlayTarget;
 struct CastStatus;
@@ -40,6 +41,13 @@ struct OverlayActions {
     std::vector<std::string> netOpen; // Network: play these (the one clicked, then the rest of its folder)
     std::vector<std::string> netTitles; // ...and their titles on the server
     std::string smbConnect;           // Network: connect to this shared folder (smb://host/share)
+    LinkFile phonePlay;               // Network: one of a phone's files, played here (its key; "" none)
+    std::string phonePlayFrom;        //  ... the phone's ID
+    std::string phoneForget;          // Network: a phone no longer listed
+    std::string sendToPhone;          // the cast menu: the film goes on on this phone (its ID)
+    std::string forgetRecent;         // the home screen: a recent file no longer listed
+    std::string forgetRemoteId, forgetRemoteKey;   // ... one of a paired device's (it is told)
+    bool   clearRecentEverywhere = false;  // "Clear Recent": the paired devices' lists too
     bool   openUrlDialog = false;     // Open URL... on the idle screen
     bool   nextPlayNow      = false;  // the next-episode card: start the next one now
     bool   nextCancel       = false;  //  ... or stay on this one at its end
@@ -154,6 +162,7 @@ struct AirPlayView {
     std::string licenseError;          // last activation error, shown in the license dialog
     bool        available = true;      // false: this build has no AirPlay module
     std::string castBlocked;           // why the open video can't go to an Apple TV ("" = it can)
+    std::vector<std::pair<std::string, std::string>> phones;   // Tolga Player on the user's phones that are on: ID, name
     bool        canConvertSubs = false;  // picture subtitles can be turned into text here
     int64_t     convertingSub = -1;      // the subtitle being turned into text (-1 = none)
     float       convertProgress = 0;     // 0..1
@@ -272,6 +281,26 @@ public:
     void setThumbnails(const Thumbnailer* thumbs) { m_thumbs = thumbs; }
     // recently opened files for the idle screen (nullptr / empty = no list)
     void setRecentFiles(const std::vector<std::string>* recent) { m_recent = recent; }
+    // The home screen (as the iPhone's): the recent files with their pictures and how far each
+    // was watched, the first one left halfway big on top; the user's phones that are on.
+    struct HomeItem {
+        std::string path, title, meta;   // the file, its clean title, "1 h 47 min left"
+        float progress = -1.0f;          // how far it was watched (-1 not started)
+        int poster = -1;                 // its picture (RenderThread::kPoster + this; -1 none)
+        int posterW = 0, posterH = 0;
+        bool sound = false;
+        // one of a paired phone's recent files (the list is one: the user's): the phone's ID
+        // ("" one of this computer's), its name, the file (it streams from there)
+        std::string device, deviceName;
+        LinkFile file;
+        long long when = 0;              // when it was opened (unix seconds; the list's order)
+    };
+    struct HomeView {
+        std::vector<HomeItem> recent;
+        int hero = -1;                   // the one left halfway, big on top (an index into recent)
+        std::vector<std::pair<std::string, std::string>> phones;   // on: ID, name
+    };
+    void setHome(HomeView v) { m_home = std::move(v); }
     // the last playlist, offered on the idle screen: "" = none; `count` e.g. "3 / 10"
     void setContinue(const std::string& name, const std::string& count) { m_continueName = name; m_continueCount = count; }
     // The idle screen offers "Make Tolga Player your default video player" while `offer` is
@@ -382,8 +411,12 @@ public:
         std::vector<DlnaServer> servers;
         bool searching = false;
         DlnaListing listing;
+        std::vector<LinkComputer> phones;   // Tolga Player on the user's phones (they offered their files)
+        LinkState phoneState;               // the one whose page is open
+        LinkLibrary phoneLibrary;
     };
-    void openNetworkDialog() { m_netOpen = true; m_netPath.clear(); m_netServer.clear(); poke(); }
+    const std::string& phonePage() const { return m_phone; }   // the phone whose files show ("" none)
+    void openNetworkDialog() { m_netOpen = true; m_netPath.clear(); m_netServer.clear(); m_phone.clear(); poke(); }
     bool networkOpen() const { return m_netOpen; }
     void closeNetwork() { m_netOpen = false; }
     void setNetwork(NetworkView v) { m_net = std::move(v); }
@@ -442,6 +475,8 @@ private:
     NetworkView m_net;
     std::string m_netServer;                                   // the server being browsed ("" = the list)
     std::vector<std::pair<std::string, std::string>> m_netPath;  // folders: id, title
+    std::string m_phone;                                        // a phone's files shown ("" none)
+    int m_phoneTab = 0;                                         // 0 Tolga's, 1 Photos, 2 Music
     char m_smbBuf[512] = {};
     bool m_urlOpen = false, m_urlFirst = false;
     int m_captureKey = -1;
@@ -524,6 +559,9 @@ private:
     bool        m_fullscreen = false;
     const Thumbnailer* m_thumbs = nullptr;
     const std::vector<std::string>* m_recent = nullptr;
+    HomeView m_home;
+    float m_homeScroll = 0.0f;
+    bool m_homeMenu = false;
     std::string m_continueName, m_continueCount;
     Theme m_theme = Theme::System;
     void loadTheme();
