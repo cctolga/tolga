@@ -42,6 +42,10 @@ std::string address();
 
 // Tolga's own files, as the computers list them (with Photos' and Music's, read on a thread)
 void setFiles(const std::vector<Item>& recent, const Item& now, const std::string& stateJson);
+// A film's picture for the computers' lists (GET poster/<key>; RemoteServer::setPosters).
+void setPosters(std::function<int(const std::string& key, const std::string& path, std::string& jpeg)> poster);
+// The folders a computer may look into (GET browse): (name, path) each.
+void setFolders(std::vector<std::pair<std::string, std::string>> roots);
 // the address a computer streams one of this phone's files from (it is added to what the server
 // gives); "" when the server isn't running
 std::string fileUrl(const std::string& path, const std::string& name);

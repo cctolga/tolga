@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ImageCodec.h"
 
 #define STBI_ONLY_JPEG
@@ -44,4 +45,18 @@ bool decodeJpeg(const uint8_t* data, size_t size, int width, int height, std::ve
     if (ok) rgba.assign(px, px + size_t(w) * size_t(h) * 4);
     stbi_image_free(px);
     return ok;
+}
+
+float pictureLight(const uint8_t* rgba, int width, int height) {
+    if (!rgba || width <= 0 || height <= 0) return 0.0f;
+    double sum = 0.0;
+    long n = 0;
+    const int step = std::max(1, std::min(width, height) / 64);
+    for (int y = 0; y < height; y += step)
+        for (int x = 0; x < width; x += step) {
+            const uint8_t* p = rgba + (size_t(y) * size_t(width) + size_t(x)) * 4;
+            sum += 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+            ++n;
+        }
+    return n ? float(sum / double(n)) : 0.0f;
 }

@@ -558,5 +558,22 @@
   "Not enough space": "Niet genoeg ruimte",
   "The computer didn't give the file": "De computer heeft het bestand niet gestuurd",
   "It stopped when the app was closed": "Gestopt toen de app werd gesloten",
-  "It couldn't be kept": "Het kon niet worden bewaard"
+  "It couldn't be kept": "Het kon niet worden bewaard",
+  "This folder can't be read now.": "Deze map kan nu niet worden gelezen.",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "Geen gedeelde mappen. Zet films in Bestanden > Op mijn iPhone > Tolga, of open een map in Tolga Player op de telefoon.",
+  "No videos or music in this folder.": "Geen video's of muziek in deze map.",
+  "On My iPhone": "Op mijn iPhone",
+  "On My iPad": "Op mijn iPad",
+  "The videos in Photos on {}.": "De video's in Foto's op {}.",
+  "The songs in the Music app on {}.": "De nummers in de Muziek-app op {}.",
+  "The folders Tolga Player can open on {}.": "De mappen die Tolga Player op {} kan openen.",
+  "The files opened lately in Tolga Player on {}.": "De bestanden die onlangs in Tolga Player op {} zijn geopend.",
+  "They play here, streamed from it.": "Ze spelen hier af, gestreamd vanaf dat apparaat.",
+  "Fill Screen": "Scherm vullen",
+  "Fit to Screen": "Aanpassen aan scherm",
+  "Save Picture to Photos": "Afbeelding bewaren in Foto's",
+  "There is no picture to save.": "Er is geen afbeelding om te bewaren.",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player mag niets aan Foto's toevoegen. Je kunt dit toestaan in Instellingen.",
+  "Picture saved to Photos.": "Afbeelding bewaard in Foto's.",
+  "The picture couldn't be saved.": "De afbeelding kon niet worden bewaard."
 }

@@ -558,5 +558,22 @@
   "Not enough space": "空き容量が足りません",
   "The computer didn't give the file": "コンピュータがファイルを送りませんでした",
   "It stopped when the app was closed": "アプリを閉じたため停止しました",
-  "It couldn't be kept": "保存できませんでした"
+  "It couldn't be kept": "保存できませんでした",
+  "This folder can't be read now.": "このフォルダは今は読み込めません。",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "共有フォルダがありません。ファイル > このiPhone内 > Tolga に映画を入れるか、電話の Tolga Player でフォルダを開いてください。",
+  "No videos or music in this folder.": "このフォルダにはビデオや音楽がありません。",
+  "On My iPhone": "このiPhone内",
+  "On My iPad": "このiPad内",
+  "The videos in Photos on {}.": "{} の写真アプリのビデオ。",
+  "The songs in the Music app on {}.": "{} のミュージックアプリの曲。",
+  "The folders Tolga Player can open on {}.": "{} で Tolga Player が開けるフォルダ。",
+  "The files opened lately in Tolga Player on {}.": "{} の Tolga Player で最近開いたファイル。",
+  "They play here, streamed from it.": "そこからストリーミングしてここで再生します。",
+  "Fill Screen": "画面いっぱいに表示",
+  "Fit to Screen": "画面に合わせる",
+  "Save Picture to Photos": "画像を写真に保存",
+  "There is no picture to save.": "保存できる画像がありません。",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Playerには写真への追加が許可されていません。設定で許可できます。",
+  "Picture saved to Photos.": "画像を写真に保存しました。",
+  "The picture couldn't be saved.": "画像を保存できませんでした。"
 }

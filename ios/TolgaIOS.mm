@@ -17,6 +17,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
+#import <Photos/Photos.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <imgui.h>
@@ -71,6 +72,8 @@
 #include <functional>
 #include <sstream>
 #include <set>
+#include <condition_variable>
+#include <deque>
 #include <tuple>
 #include <string>
 #include <vector>
@@ -106,6 +109,17 @@ struct State {
     float lastTapX = 0.0f;
     std::string flash;                // "-10 s" / "+10 s", shown for a moment
     Uint64 flashUntil = 0;
+    int holdDir = 0;                  // a finger held on a side: winding on (1) / back (-1)
+    Uint64 holdNextMs = 0;            // ... its next step
+    double holdTotal = 0.0;           // ... how far it has wound so far
+    bool holdEnded = false;           // ... lifted this frame (that lift is not a tap)
+    // two fingers on the video: pinched apart, it fills the screen (cut at the edges); together,
+    // all of it again (as Photos and the TV app do). Kept for the next films too.
+    std::map<uint64_t, ImVec2> fingers;       // where each finger on the screen is (0..1)
+    float pinchFrom = 0.0f;           // the two fingers' distance when the second came down
+    bool pinchDone = false;           // this pinch has switched already
+    bool pinched = false;             // two fingers were down: their lift is no tap
+    bool fill = false;
     Uint64 statsAt = 0;               // when to log how the file is being decoded
 
     int64_t videoBeforeBackground = 0; // the picture track, switched off while in the background
@@ -248,6 +262,7 @@ struct State {
     bool linkSeen = false;            // it has opened (before: another file may still be the one open)
     // this phone's files for the computers (ios/PhoneShare.h)
     Uint64 shareRetryAt = 0, shareFilesAt = 0, shareAnnounceAt = 0;
+    std::vector<std::pair<std::string, std::string>> shareRoots;   // the folders offered (tickShare)
     std::map<std::string, std::string> shareReadable;   // a recent file: its path made readable (bookmark)
     std::string shareStartPath;       // one of ours a computer gave back: where it goes on (pendingMutex)
     PendingStyle pendingStyle;        // how a film handed over from a computer played there (applied once loaded)
@@ -472,6 +487,12 @@ static void liveShow(const std::string& title, const std::string& subtitle, bool
                  pauseLabel:[NSString stringWithUTF8String:T("Pause")]];
 }
 static void liveEnd() { [TolgaLiveActivity end]; }
+
+// the app's Documents folder (Files > On My iPhone > Tolga)
+static std::string documentsFolder() {
+    NSString* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    return docs ? std::string(docs.UTF8String) : std::string();
+}
 
 // A computer started playing while something plays here: asked whether this iPhone becomes its
 // remote (what plays here stops then) or goes on playing.
@@ -1083,6 +1104,8 @@ void pauseIcon(ImDrawList* dl, ImVec2 c, float s, ImU32 col) {
 std::string fitText(const std::string& text, float size, float maxW);   // (below)
 void panelRect(ImVec2 size, const SDL_Rect& safe, ImVec2& a, ImVec2& b);
 void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now);
+void setFill(bool fill, Uint64 now);
+void savePicture(Uint64 now);
 
 const ImU32 kAccent = IM_COL32(10, 132, 255, 255);        // the system's blue: what is chosen
 const ImU32 kPanelFill = IM_COL32(28, 28, 32, 215);       // darker than the bar: long text on it
@@ -1505,6 +1528,55 @@ std::string urlName(const std::string& url) {   // ".../file/<key>/<name>": the 
 }
 
 double lengthOf(const std::string& path);   // (ios/HomeScreen.inc)
+std::string posterFile(const std::string& path);   // (ios/HomeScreen.inc)
+
+// A film of this phone's, its picture for a computer's lists (GET poster/<key>, on the server's
+// thread): the home screen's one if it has one (200); else 202 and a frame taken on a thread
+// (ten minutes in, or earlier in a short one) and kept as the home screen's too, there when the computer asks again.
+// 410: a Photos video or a song, or no frame could be taken.
+int phonePoster(const std::string& key, const std::string& path, std::string& jpeg) {
+    static std::mutex& mutex = *new std::mutex;
+    static std::set<std::string>& none = *new std::set<std::string>;     // (failed once: not tried again)
+    static std::set<std::string>& making = *new std::set<std::string>;
+    if (path.empty() || path[0] != '/') return 410;   // ("photos:", "music:" ...)
+    const std::string file = posterFile(path);
+    {
+        std::ifstream in(file, std::ios::binary);
+        std::ostringstream all;
+        all << in.rdbuf();
+        jpeg = all.str();
+        if (!jpeg.empty()) return 200;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (none.count(path)) return 410;
+        if (!making.insert(path).second) return 202;
+    }
+    const std::string dir = g->configDir + "posters";
+    std::thread([path, file, dir, key] {
+        std::vector<uint8_t> rgba, out;
+        int w = 0, h = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        bool ok = false;
+        for (const double at : {600.0, 120.0, 0.0})   // (ten minutes in; a short one: earlier)
+            if ((ok = grabVideoFrame(path, at, 640, rgba, w, h) && encodeJpeg(rgba.data(), w, h, 82, out))) break;
+        std::fprintf(stderr, "[share] picture of %s for a computer: %s (%.0f ms)\n", key.c_str(), ok ? "made" : "none",
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        if (ok) {
+            mkdir(dir.c_str(), 0755);
+            const std::string tmp = file + ".tmp";
+            {
+                std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+                o.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size()));
+            }
+            std::rename(tmp.c_str(), file.c_str());
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        making.erase(path);
+        if (!ok) none.insert(path);
+    }).detach();
+    return 202;
+}
 
 void forgetPoster(const std::string& path);   // (HomeScreen.inc)
 
@@ -1597,6 +1669,8 @@ void tickShare(Uint64 now) {
         }
         g->shareAnnounceAt = 0;
         g->shareFilesAt = 0;
+        g->shareRoots.clear();   // (a new server: its folders set again)
+        phoneshare::setPosters(phonePoster);
         phoneshare::askAccess();
     }
     const PlayerState& st = g->player.state();
@@ -1628,6 +1702,33 @@ void tickShare(Uint64 now) {
         nlohmann::json state{{"idle", st.idle}, {"title", st.idle ? "" : st.title}, {"pos", st.timePos},
                              {"dur", st.duration}, {"paused", st.paused}};
         phoneshare::setFiles(items, nowItem, state.dump());
+        // its folders for the computers' Files: Tolga's own (Files > On My iPhone > Tolga, where
+        // the downloads are too) and the ones opened in it (set again only when they change)
+        std::vector<std::pair<std::string, std::string>> roots;
+        const std::string docs = documentsFolder();
+        // (each with where it is: "On My iPhone › Tolga", "iCloud Drive")
+        const std::string mine = g->isPad ? T("On My iPad") : T("On My iPhone");
+        // (name, path; the name, a line break, where it is: the computer shows both)
+        if (!docs.empty()) roots.emplace_back("Tolga Player\n" + mine + " › Tolga", docs);
+        for (const std::string& f : library::folders()) {
+            std::string place;
+            const size_t icloud = f.find("/Mobile Documents/");
+            const size_t usb = f.find("/LiveFiles/com.apple.filesystems.userfsd/");
+            if (icloud != std::string::npos) {
+                place = "iCloud Drive";
+            } else if (usb != std::string::npos) {   // (a USB disk: its name)
+                const size_t a = usb + std::strlen("/LiveFiles/com.apple.filesystems.userfsd/"), b = f.find('/', a);
+                place = f.substr(a, b == std::string::npos ? std::string::npos : b - a);
+            } else if (f.rfind(docs, 0) == 0) {
+                place = mine;
+            }
+            roots.emplace_back(place.empty() ? fileName(f) : fileName(f) + "\n" + place, f);
+        }
+        if (roots != g->shareRoots) {
+            std::fprintf(stderr, "[share] folders offered: %zu\n", roots.size());
+            g->shareRoots = roots;
+            phoneshare::setFolders(roots);
+        }
     }
     // where it is, for each computer that is on (every 15 s; at once when one comes on)
     if (g->shareAnnounceAt == 0 || now - g->shareAnnounceAt > 15000) {
@@ -2225,10 +2326,11 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
             } else {
                 // its shared folders
                 const std::vector<LinkFolder::Entry> roots = sharedFolders(c.id, now);
-                if (!roots.empty()) header(T("Folders"));
+                // (with where they are: the computer's, not this phone's)
+                if (!roots.empty()) header((std::string(T("Folders")) + "  ·  " + TF("On {}", {c.name})).c_str());
                 for (const LinkFolder::Entry& r : roots)
-                    if (row(r.name, false, ">")) {
-                        folderOpen(c.id, r.key, r.name);
+                    if (row(T(r.name.c_str()), false, ">")) {
+                        folderOpen(c.id, r.key, T(r.name.c_str()));
                         g->panelScroll = 0.0f;
                     }
             }
@@ -2247,13 +2349,13 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
                 auto detail = [](const LinkFile& f) {
                     return f.pos > 0 ? TF("Continue: {}", {fmtTime(f.pos)}) : f.dur > 0 ? fmtLength(f.dur) : std::string();
                 };
-                if (!lib.recent.empty()) header(T("Recent"));
+                if (!lib.recent.empty()) header((std::string(T("Recent")) + "  ·  " + TF("On {}", {c.name})).c_str());
                 for (const LinkFile& f : lib.recent) {
                     const std::string d = detail(f);
                     if (row(niceTitle(f.name), false, d.empty() ? nullptr : d.c_str())) open(f, -1);
                 }
                 if (lib.playlist.size() > 1) {
-                    header(T("Playlist"));
+                    header((std::string(T("Playlist")) + "  ·  " + TF("On {}", {c.name})).c_str());
                     for (size_t i = 0; i < lib.playlist.size(); ++i) {
                         const LinkFile& f = lib.playlist[i];
                         const std::string d = detail(f);
@@ -2840,9 +2942,11 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
             if (ruler(200 + i, T(pics[i].name), v, -100.0, 100.0, 1.0, 10, std::to_string(int(std::lround(v))), ""))
                 p.setPicture(pics[i].prop, int(std::lround(v)));
         }
+        if (row(T("Save Picture to Photos"), false)) savePicture(now);
         if (row(T("Reset"), false)) {
             for (const Pic& x : pics) p.setPicture(x.prop, 0);
             g->aspect = g->crop = 0;
+            if (g->fill) setFill(false, SDL_GetTicks());
             p.setAspect("");
             p.setCrop("");
             p.setRotate(0);
@@ -2948,7 +3052,9 @@ void barRect(ImVec2 size, const SDL_Rect& safe, ImVec2& a, ImVec2& b);
 void drawControlBar(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now, bool remote, ImVec2& p0, ImVec2& p1);
 
 // Playing here: the video, its title on top and the control bar at the bottom (as on the Mac).
-// A tap shows/hides them; two taps on a side skip 10 s; with a panel open, a tap beside it closes it.
+// A tap shows/hides them; two taps on a side skip 10 s; a finger held on a side winds on (right)
+// or back (left), faster the longer it is held, until it is lifted; with a panel open, a tap
+// beside it closes it.
 void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     ImGuiIO& io = ImGui::GetIO();
     MpvPlayer& p = g->player;
@@ -2992,7 +3098,51 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
         if (panel) return inRect(pt, panA, panB);
         return inRect(pt, barA, barB);
     };
-    if (io.MouseReleased[0] && io.MouseDragMaxDistanceSqr[0] < 20.0f * 20.0f && !g->scrubbing && !g->volDrag &&
+    // a finger held still on a side (not on the controls, no panel): winding, in steps that grow
+    if (io.MouseDown[0] && g->holdDir == 0 && !g->pinched && !panel && !g->scrubbing && !g->volDrag && io.MouseDownDuration[0] > 0.4f &&
+        io.MouseDragMaxDistanceSqr[0] < 20.0f * 20.0f && !onControl(io.MouseClickedPos[0]) && !st.idle) {
+        const float x = io.MouseClickedPos[0].x;
+        if (x < size.x * 0.33f || x > size.x * 0.67f) {
+            g->holdDir = x < size.x * 0.5f ? -1 : 1;
+            g->holdTotal = 0.0;
+            g->holdNextMs = now;
+            g->lastTapX = x;
+            std::fprintf(stderr, "[player] held on the %s: winding %s\n", g->holdDir > 0 ? "right" : "left", g->holdDir > 0 ? "on" : "back");
+        }
+    }
+    if (g->holdDir != 0) {
+        if (!io.MouseDown[0] || g->scrubbing || st.idle) {   // lifted: where it got to
+            std::fprintf(stderr, "[player] winding stopped: %+.0f s\n", g->holdTotal);
+            g->holdDir = 0;
+            g->holdEnded = true;
+            g->lastTapMs = 0;
+            g->flashUntil = now + 600;
+        } else if (now >= g->holdNextMs) {
+            const float held = io.MouseDownDuration[0] - 0.4f;   // (seconds since it began)
+            const double step = held < 1.5f ? 3.0 : held < 3.0f ? 8.0 : held < 5.0f ? 20.0 : 45.0;
+            double d = g->holdDir * step;
+            if (st.duration > 0) d = std::max(-st.timePos, std::min(d, st.duration - 2.0 - st.timePos));   // (not past the ends)
+            if (std::fabs(d) > 0.01) {
+                p.seekRelative(d);
+                g->holdTotal += d;
+            }
+            g->holdNextMs = now + 150;
+            const long t = long(std::fabs(g->holdTotal) + 0.5);
+            char b[32];
+            if (t >= 3600) std::snprintf(b, sizeof b, "%c%ld:%02ld:%02ld", g->holdDir > 0 ? '+' : '-', t / 3600, t / 60 % 60, t % 60);
+            else std::snprintf(b, sizeof b, "%c%ld:%02ld", g->holdDir > 0 ? '+' : '-', t / 60, t % 60);
+            g->flash = b;
+        }
+        if (g->holdDir != 0) g->flashUntil = now + 600;
+    }
+    if (g->holdDir != 0 && g->fingers.size() >= 2) g->holdDir = 0, g->holdEnded = true;   // (a second finger: a pinch)
+    if (g->pinched) {   // (a pinch's fingers lifting: no tap; over when all are up)
+        if (!io.MouseDown[0] && g->fingers.empty()) g->pinched = false;
+        g->lastTapMs = 0;
+        g->holdEnded = false;
+    } else if (g->holdEnded) {
+        g->holdEnded = false;   // (the lift that ended a winding: not a tap)
+    } else if (io.MouseReleased[0] && io.MouseDragMaxDistanceSqr[0] < 20.0f * 20.0f && !g->scrubbing && !g->volDrag &&
         !onControl(io.MouseClickedPos[0])) {
         const float x = io.MouseClickedPos[0].x;
         const bool side = x < size.x * 0.33f || x > size.x * 0.67f;
@@ -3017,8 +3167,16 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     if (g->controls && !panel && !st.paused && !g->scrubbing && !g->volDrag && now > g->controlsUntil) g->controls = false;
 
     if (now < g->flashUntil) {
-        const ImVec2 fc(g->lastTapX < size.x * 0.5f ? size.x * 0.2f : size.x * 0.8f, size.y * 0.5f);
-        pill(dl, ImVec2(fc.x - 56, fc.y - 24), ImVec2(fc.x + 56, fc.y + 24), 24.0f);
+        const ImVec2 fc(g->lastTapX < 0.0f ? size.x * 0.5f : g->lastTapX < size.x * 0.5f ? size.x * 0.2f : size.x * 0.8f, size.y * 0.5f);
+        const float half = std::max(64.0f, ImGui::GetFont()->CalcTextSizeA(19.0f, FLT_MAX, 0.0f, g->flash.c_str()).x * 0.5f + 24.0f);
+        pill(dl, ImVec2(fc.x - half, fc.y - 24), ImVec2(fc.x + half, fc.y + 24), 24.0f);
+        if (g->holdDir != 0) {   // winding: two arrows the way it goes, over the time
+            const float dir = float(g->holdDir), ax = fc.x, ay = fc.y - 40.0f;
+            for (int i = 0; i < 2; ++i) {
+                const float x0 = ax + dir * (float(i) * 12.0f - 12.0f);
+                dl->AddTriangleFilled(ImVec2(x0, ay - 8.0f), ImVec2(x0, ay + 8.0f), ImVec2(x0 + dir * 12.0f, ay), kWhite);
+            }
+        }
         centeredText(dl, fc, kWhite, g->flash.c_str(), 19.0f);
     }
     if (!g->controls) {
@@ -3796,6 +3954,16 @@ void drawCastScreen(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 no
     }
 }
 
+// Fill the screen (the picture cut at its edges) or show all of it.
+void setFill(bool fill, Uint64 now) {
+    g->fill = fill;
+    g->player.setPropertyString("panscan", fill ? "1.0" : "0.0");
+    g->flash = fill ? T("Fill Screen") : T("Fit to Screen");
+    g->flashUntil = now + 900;
+    g->lastTapX = -1.0f;   // (the note in the middle)
+    std::fprintf(stderr, "[player] pinched: %s\n", fill ? "fill the screen" : "all of the picture");
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- lock screen and Control Center
@@ -4285,9 +4453,113 @@ static double mpvClock() {
     return g ? mpv_get_time_us(g->player.handle()) / 1e6 : 0.0;
 }
 
+namespace {
+// The picture on the screen now (the video's own, without the controls or subtitles' panel),
+// into Photos: mpv's snapshot to a file, then added (asking for permission to add the first time).
+void savePicture(Uint64 now) {
+    const PlayerState& st = g->player.state();
+    if (st.idle || st.videoW <= 0) {
+        g->note = T("There is no picture to save.");
+        g->noteUntil = now + 2500;
+        return;
+    }
+    const std::string file = std::string(NSTemporaryDirectory().UTF8String) + "tolga-picture.jpg";
+    std::remove(file.c_str());
+    g->player.snapshot(file);   // (mpv writes it on its own thread, a moment later: waited for below)
+    std::fprintf(stderr, "[player] picture at %.1f s: asked mpv for %s\n", st.timePos, file.c_str());
+    auto told = [](const char* text) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!g) return;
+            g->note = T(text);
+            g->noteUntil = SDL_GetTicks() + 2500;
+        });
+    };
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        // the file there, its size settled (up to 5 s)
+        const auto t0 = std::chrono::steady_clock::now();
+        long long size = -1;
+        for (int i = 0; i < 50; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            struct stat a {};
+            if (stat(file.c_str(), &a) != 0 || a.st_size <= 0) continue;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            struct stat b {};
+            if (stat(file.c_str(), &b) == 0 && b.st_size == a.st_size) {
+                size = b.st_size;
+                break;
+            }
+        }
+        const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        if (size <= 0) {
+            std::fprintf(stderr, "[player] picture: mpv wrote no file in %lld ms\n", ms);
+            told("The picture couldn't be saved.");
+            return;
+        }
+        std::fprintf(stderr, "[player] picture: %lld bytes after %lld ms\n", size, ms);
+        [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus status) {
+            std::fprintf(stderr, "[player] picture: permission to add to Photos: %d\n", int(status));
+            if (status != PHAuthorizationStatusAuthorized && status != PHAuthorizationStatusLimited) {
+                told("Tolga Player may not add to Photos. You can allow it in Settings.");
+                return;
+            }
+            NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:file.c_str()]];
+            [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+                [PHAssetChangeRequest creationRequestForAssetFromImageAtFileURL:url];
+            } completionHandler:^(BOOL ok, NSError* error) {
+                std::fprintf(stderr, "[player] picture to Photos: %s%s%s (%s %ld)\n", ok ? "saved" : "not saved",
+                             error ? ": " : "", error ? error.localizedDescription.UTF8String : "",
+                             error ? error.domain.UTF8String : "", error ? long(error.code) : 0L);
+                told(ok ? "Picture saved to Photos." : "The picture couldn't be saved.");
+            }];
+        }];
+    });
+}
+
+// The fingers on the screen (SDL's touch events): a pinch on the playing video.
+void pinchTouch(const SDL_Event& e) {
+    const SDL_TouchFingerEvent& f = e.tfinger;
+    float w = 1.0f, h = 1.0f;
+    {
+        int iw = 0, ih = 0;
+        if (g->window && SDL_GetWindowSize(g->window, &iw, &ih) && iw > 0 && ih > 0) {
+            w = float(iw);
+            h = float(ih);
+        }
+    }
+    if (e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED) {
+        g->fingers.erase(uint64_t(f.fingerID));
+        if (g->fingers.size() < 2) g->pinchFrom = 0.0f;
+        return;
+    }
+    g->fingers[uint64_t(f.fingerID)] = ImVec2(f.x * w, f.y * h);
+    if (g->fingers.size() != 2) return;
+    const ImVec2 a = g->fingers.begin()->second, b = std::next(g->fingers.begin())->second;
+    const float d = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+    if (e.type == SDL_EVENT_FINGER_DOWN || g->pinchFrom <= 0.0f) {   // the second finger: a pinch begins
+        g->pinchFrom = d;
+        g->pinchDone = false;
+        g->pinched = true;
+        return;
+    }
+    if (g->pinchDone || g->player.state().idle || g->cast.active() || g->panel != 0 || g->pinchFrom < 1.0f) return;
+    const float r = d / g->pinchFrom;
+    if (r > 1.2f && !g->fill) {
+        setFill(true, SDL_GetTicks());
+        g->pinchDone = true;
+    } else if (r < 0.83f && g->fill) {
+        setFill(false, SDL_GetTicks());
+        g->pinchDone = true;
+    }
+}
+
+}  // namespace
+
 SDL_AppResult SDL_AppEvent(void*, SDL_Event* event) {
     ImGui_ImplSDL3_ProcessEvent(event);
     if (g) g->drawFrames = std::max(g->drawFrames, 30);   // a touch (or anything else): half a second of frames
+    if (g && (event->type == SDL_EVENT_FINGER_DOWN || event->type == SDL_EVENT_FINGER_MOTION ||
+              event->type == SDL_EVENT_FINGER_UP || event->type == SDL_EVENT_FINGER_CANCELED))
+        pinchTouch(*event);
     switch (event->type) {
     case SDL_EVENT_WINDOW_RESIZED:   // turned: the subtitles' size follows
         applySubStyle();

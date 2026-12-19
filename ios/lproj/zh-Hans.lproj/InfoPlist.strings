@@ -3,3 +3,4 @@
 "NSCameraUsageDescription" = "Tolga Player 会读取电脑上 Tolga Player 显示的二维码，以连接到电脑。";
 "NSPhotoLibraryUsageDescription" = "Tolga Player 会把“照片”中的视频列给你电脑上的 Tolga Player，以便在电脑上播放。";
 "NSAppleMusicUsageDescription" = "Tolga Player 会把你的歌曲列给你电脑上的 Tolga Player，以便在电脑上播放。";
+"NSPhotoLibraryAddUsageDescription" = "Tolga Player 会将你从视频中截取的图片存储到照片。";

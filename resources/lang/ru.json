@@ -558,5 +558,22 @@
   "Not enough space": "Недостаточно места",
   "The computer didn't give the file": "Компьютер не отдал файл",
   "It stopped when the app was closed": "Остановлено при закрытии приложения",
-  "It couldn't be kept": "Не удалось сохранить"
+  "It couldn't be kept": "Не удалось сохранить",
+  "This folder can't be read now.": "Эту папку сейчас нельзя прочитать.",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "Нет общих папок. Положите фильмы в Файлы > На iPhone > Tolga или откройте папку в Tolga Player на телефоне.",
+  "No videos or music in this folder.": "В этой папке нет видео или музыки.",
+  "On My iPhone": "На iPhone",
+  "On My iPad": "На iPad",
+  "The videos in Photos on {}.": "Видео из «Фото» на {}.",
+  "The songs in the Music app on {}.": "Песни из приложения «Музыка» на {}.",
+  "The folders Tolga Player can open on {}.": "Папки, которые Tolga Player может открыть на {}.",
+  "The files opened lately in Tolga Player on {}.": "Файлы, недавно открытые в Tolga Player на {}.",
+  "They play here, streamed from it.": "Они воспроизводятся здесь, по сети с того устройства.",
+  "Fill Screen": "Заполнить экран",
+  "Fit to Screen": "По размеру экрана",
+  "Save Picture to Photos": "Сохранить кадр в Фото",
+  "There is no picture to save.": "Нет кадра для сохранения.",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player не может добавлять в Фото. Это можно разрешить в Настройках.",
+  "Picture saved to Photos.": "Кадр сохранён в Фото.",
+  "The picture couldn't be saved.": "Не удалось сохранить кадр."
 }

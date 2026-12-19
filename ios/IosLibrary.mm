@@ -133,6 +133,14 @@ void init(const std::string& configDir) {
 void noteOpened(const std::string& path) { note(path, false); }
 void noteFolder(const std::string& path) { note(path, true); }
 
+std::vector<std::string> folders() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::vector<std::string> out;
+    for (const Entry& e : g_entries)
+        if (e.folder) out.push_back(e.path);
+    return out;
+}
+
 std::vector<RecentItem> recent() {
     std::lock_guard<std::mutex> lock(g_mutex);
     std::vector<RecentItem> out;

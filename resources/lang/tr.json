@@ -559,5 +559,22 @@
   "Not enough space": "Yeterli yer yok",
   "The computer didn't give the file": "Bilgisayar dosyayı vermedi",
   "It stopped when the app was closed": "Uygulama kapatılınca durdu",
-  "It couldn't be kept": "Kaydedilemedi"
+  "It couldn't be kept": "Kaydedilemedi",
+  "This folder can't be read now.": "Bu klasör şu an okunamıyor.",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "Paylaşılan klasör yok. Filmleri Dosyalar > iPhone'umda > Tolga içine koy ya da telefondaki Tolga Player'da bir klasör aç.",
+  "No videos or music in this folder.": "Bu klasörde video ya da müzik yok.",
+  "On My iPhone": "iPhone'umda",
+  "On My iPad": "iPad'imde",
+  "The videos in Photos on {}.": "{} üzerindeki Fotoğraflar'da bulunan videolar.",
+  "The songs in the Music app on {}.": "{} üzerindeki Müzik uygulamasında bulunan şarkılar.",
+  "The folders Tolga Player can open on {}.": "{} üzerinde Tolga Player'ın açabildiği klasörler.",
+  "The files opened lately in Tolga Player on {}.": "{} üzerinde Tolga Player'da son açılan dosyalar.",
+  "They play here, streamed from it.": "Oradan aktarılarak burada oynatılır.",
+  "Fill Screen": "Ekranı Doldur",
+  "Fit to Screen": "Ekrana Sığdır",
+  "Save Picture to Photos": "Resmi Fotoğraflar'a Kaydet",
+  "There is no picture to save.": "Kaydedilecek bir görüntü yok.",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player'ın Fotoğraflar'a ekleme izni yok. Ayarlar'dan izin verebilirsiniz.",
+  "Picture saved to Photos.": "Resim Fotoğraflar'a kaydedildi.",
+  "The picture couldn't be saved.": "Resim kaydedilemedi."
 }

@@ -3,3 +3,4 @@
 "NSCameraUsageDescription" = "Tolga Player は、コンピュータの Tolga Player に表示されるコードを読み取って接続します。";
 "NSPhotoLibraryUsageDescription" = "コンピュータの Tolga Player で再生できるように、Tolga Player は写真アプリのビデオを一覧にします。";
 "NSAppleMusicUsageDescription" = "コンピュータの Tolga Player で再生できるように、Tolga Player は曲を一覧にします。";
+"NSPhotoLibraryAddUsageDescription" = "Tolga Playerは、ビデオから取り込んだ画像を写真に保存します。";

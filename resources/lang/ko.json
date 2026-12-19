@@ -558,5 +558,22 @@
   "Not enough space": "저장 공간이 부족합니다",
   "The computer didn't give the file": "컴퓨터가 파일을 보내지 않았습니다",
   "It stopped when the app was closed": "앱을 닫아서 중지되었습니다",
-  "It couldn't be kept": "저장할 수 없습니다"
+  "It couldn't be kept": "저장할 수 없습니다",
+  "This folder can't be read now.": "지금은 이 폴더를 읽을 수 없습니다.",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "공유된 폴더가 없습니다. 파일 > 나의 iPhone > Tolga에 영화를 넣거나 휴대폰의 Tolga Player에서 폴더를 여세요.",
+  "No videos or music in this folder.": "이 폴더에는 동영상이나 음악이 없습니다.",
+  "On My iPhone": "나의 iPhone",
+  "On My iPad": "나의 iPad",
+  "The videos in Photos on {}.": "{}의 사진 앱에 있는 동영상.",
+  "The songs in the Music app on {}.": "{}의 음악 앱에 있는 노래.",
+  "The folders Tolga Player can open on {}.": "{}에서 Tolga Player가 열 수 있는 폴더.",
+  "The files opened lately in Tolga Player on {}.": "{}의 Tolga Player에서 최근에 연 파일.",
+  "They play here, streamed from it.": "그 기기에서 스트리밍되어 여기서 재생됩니다.",
+  "Fill Screen": "화면 채우기",
+  "Fit to Screen": "화면에 맞추기",
+  "Save Picture to Photos": "사진에 이미지 저장",
+  "There is no picture to save.": "저장할 이미지가 없습니다.",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player가 사진에 추가할 권한이 없습니다. 설정에서 허용할 수 있습니다.",
+  "Picture saved to Photos.": "이미지를 사진에 저장했습니다.",
+  "The picture couldn't be saved.": "이미지를 저장할 수 없습니다."
 }

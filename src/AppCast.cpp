@@ -254,7 +254,7 @@ void App::applyRemote() {
             if (!p || !*p) return;
             std::string path = p;
             while (path.size() > 1 && (path.back() == '/' || path.back() == '\\')) path.pop_back();
-            roots.push_back({T(name), path});
+            roots.push_back({name, path});   // (in English: each phone says it in its own language)
         };
 #ifdef __APPLE__
         add(SDL_FOLDER_VIDEOS, "Movies");
@@ -272,6 +272,11 @@ void App::applyRemote() {
         if (thumbnails.frameAt(at, pixels, w, h) < 0 || w <= 0 || h <= 0) return std::string();
         if (!encodeJpeg(pixels.data(), w, h, 80, jpeg)) return std::string();
         return std::string(jpeg.begin(), jpeg.end());
+    });
+    // the pictures of its films for the phones' lists (made with ffmpeg the first time)
+    startPosterMaker();
+    remote.setPosters([this](const std::string& key, const std::string& path, std::string& jpeg) {
+        return int(posterMaker->poster(key, path, jpeg));
     });
     linkAdvertiser.start(name, id, remote.port());
 }
@@ -474,6 +479,10 @@ void App::tickPhones(const OverlayActions& act) {
     pendingStyle.tick(player, st, now);
     phones->watch(overlay.networkOpen() ? overlay.phonePage() : std::string());
     if (!act.phoneForget.empty()) phones->forget(act.phoneForget);
+    if (!act.phoneBrowse.empty() && !overlay.phonePage().empty()) {   // (a folder of the phone's, in Files)
+        std::fprintf(stderr, "[phones] listing a folder of the phone's: %s\n", act.phoneBrowse.c_str());
+        phones->browse(overlay.phonePage(), act.phoneBrowse == "/" ? std::string() : act.phoneBrowse);
+    }
     // one of its files, here: from where it was left there
     if (!act.phonePlay.key.empty()) {
         const std::string url = phones->fileUrl(act.phonePlayFrom, act.phonePlay.key, act.phonePlay.name);
@@ -575,6 +584,19 @@ void App::tickPhones(const OverlayActions& act) {
 }
 
 // ---------------------------------------------------------------- the home screen
+// The maker of the films' pictures (for the phones; and lighter ones for the home screen's dark
+// ones, read again when made). False with no config folder.
+bool App::startPosterMaker() {
+    if (posterMaker) return true;
+    if (configDir.empty()) return false;
+    posterMaker = std::make_unique<PosterMaker>(configDir);
+    posterMaker->onBetter([shared = posterShared](const std::string& path) {
+        std::lock_guard<std::mutex> lock(shared->mutex);
+        shared->done.push_back(path);
+    });
+    return true;
+}
+
 namespace {
 std::string posterFileOf(const std::string& configDir, const std::string& path) {
     return configDir + "posters/" + tolgalink::fileKey(path) + ".jpg";
@@ -634,6 +656,19 @@ void App::tickPosters() {
         std::vector<uint8_t> rgba, small, jpeg;
         int w = 0, h = 0;
         bool ok = !data.empty() && decodeImage(data.data(), data.size(), rgba, w, h);
+        if (ok) {   // (nearly) black, where the picture it has is lighter: that one kept
+            const float light = pictureLight(rgba.data(), w, h);
+            if (light < kDarkPicture) {
+                std::ifstream in(utf8Path(out), std::ios::binary);
+                const std::vector<uint8_t> old((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                std::vector<uint8_t> o;
+                int ow = 0, oh = 0;
+                if (!old.empty() && decodeImage(old.data(), old.size(), o, ow, oh) && pictureLight(o.data(), ow, oh) > light) {
+                    std::fprintf(stderr, "[home] picture at %.0f s: too dark (%.0f), the old one kept\n", at, light);
+                    ok = false;
+                }
+            }
+        }
         if (ok) {   // 800 wide at most (a box filter by a whole factor)
             const int f = std::max(1, (w + 799) / 800), sw = w / f, sh = h / f;
             small.assign(size_t(sw) * sh * 4, 0);
@@ -680,6 +715,12 @@ Overlay::HomeView App::homeView() {
             posterMissingAt.erase(p);
         }
         posterShared->done.clear();
+        if (phonePosterResult && phonePosterResult->second != 0) {   // (the last phone picture's answer)
+            const int r = phonePosterResult->second;
+            phonePosterState[phonePosterResult->first] = r == 5 ? 4 : r;
+            if (r >= 4) phonePosterAgain[phonePosterResult->first] = SDL_GetTicks() + (r == 5 ? 2500 : 15000);
+            phonePosterResult.reset();
+        }
     }
     const Uint64 now = SDL_GetTicks();
     auto slotFor = [&](const std::string& path, int& w, int& h) {
@@ -698,6 +739,10 @@ Overlay::HomeView App::homeView() {
             posterMissingAt[path] = now;
             return -1;
         }
+        // (nearly) black: a lighter frame of the film looked for, put in its place when found
+        const float light = pictureLight(rgba.data(), w, h);
+        if (light < kDarkPicture && path.rfind("phone:", 0) != 0 && startPosterMaker())
+            posterMaker->brighten(tolgalink::fileKey(path), path, light);
         // a slot: its old picture's, or the next one round (the oldest)
         int slot = it != posterSlots.end() && it->second[0] >= 0 && posterSlotOf[size_t(it->second[0])] == path ? it->second[0] : -1;
         if (slot < 0) {
@@ -733,6 +778,19 @@ Overlay::HomeView App::homeView() {
         it.when = recent.when(path);
         v.recent.push_back(std::move(it));
     }
+    // a phone's film's picture: on the disk (fetched before), else asked of the phone
+    auto phoneSlot = [&](const std::string& id, const std::string& key, int& w, int& h) {
+        const std::string name = "phone:" + id + ":" + key;
+        const int slot = slotFor(name, w, h);
+        if (slot >= 0) return slot;
+        int& st = phonePosterState[name];
+        if (st == 4 && now >= phonePosterAgain[name]) st = 0;
+        if (st == 0) {
+            st = 1;
+            phonePosterQueue.emplace_back(id, key);
+        }
+        return -1;
+    };
     std::map<std::string, std::string> names;   // the phones that are on: ID -> name
     for (const LinkComputer& ph : phones->computers())
         if (ph.online) {
@@ -763,8 +821,45 @@ Overlay::HomeView App::homeView() {
                              : len > 0 ? lengthText(len) : std::string();
             it.meta = it.meta.empty() ? name->second : it.meta + "  ·  " + name->second;
             it.when = f.when;
+            if (!it.sound) it.poster = phoneSlot(id, f.key, it.posterW, it.posterH);
             v.recent.push_back(std::move(it));
         }
+    }
+    // the next phone picture asked for: fetched on a thread (read from the disk on a later frame)
+    if (!phonePosterQueue.empty() && !phonePosterBusy.exchange(true)) {
+        const auto [id, key] = phonePosterQueue.front();
+        phonePosterQueue.pop_front();
+        const std::string name = "phone:" + id + ":" + key, file = posterFileOf(configDir, name);
+        LinkClient* link = phones.get();
+        auto shared = posterShared;
+        auto result = std::make_shared<std::pair<std::string, int>>(name, 0);
+        phonePosterResult = result;
+        std::filesystem::create_directories(utf8Path(configDir + "posters"));
+        std::thread([link, shared, result, id = id, key = key, file, this] {
+            int status = 0;
+            std::string jpeg;
+            const bool ok = link->get(id, "poster/" + key, 15000, status, jpeg);
+            int now;   // 2 here, 3 none, 4 again later
+            if (ok && status == 200 && !jpeg.empty()) {
+                {
+                    std::ofstream o(utf8Path(file + ".part"), std::ios::binary | std::ios::trunc);
+                    o.write(jpeg.data(), std::streamsize(jpeg.size()));
+                }
+                std::error_code e;
+                std::filesystem::rename(utf8Path(file + ".part"), utf8Path(file), e);
+                now = e ? 4 : 2;
+            } else {
+                now = ok && (status == 410 || status == 404) ? 3 : 4;
+            }
+            std::fprintf(stderr, "[home] the phone's picture of %s: %s (status %d)\n", key.c_str(),
+                         now == 2 ? "here" : now == 3 ? "none" : ok && status == 202 ? "being made" : "no answer", status);
+            {
+                std::lock_guard<std::mutex> lock(shared->mutex);
+                result->second = ok && status == 202 ? 5 : now;   // (5: being made there: again soon)
+                if (now == 2) shared->done.push_back(result->first);
+            }
+            phonePosterBusy = false;
+        }).detach();
     }
     // newest first; a file on both (the same name) once: the one opened last
     std::stable_sort(v.recent.begin(), v.recent.end(),
@@ -778,6 +873,12 @@ Overlay::HomeView App::homeView() {
                                   }),
                    v.recent.end());
     if (v.recent.size() > 24) v.recent.resize(24);
+    // (the list has a phone's files: this computer's say where they are too)
+    bool mixed = false;
+    for (const Overlay::HomeItem& it : v.recent) mixed |= !it.device.empty();
+    if (mixed)
+        for (Overlay::HomeItem& it : v.recent)
+            if (it.device.empty()) it.meta = it.meta.empty() ? std::string(T("This Computer")) : it.meta + "  ·  " + T("This Computer");
     for (size_t i = 0; i < v.recent.size() && v.hero < 0; ++i)
         if (v.recent[i].progress > 0 && !v.recent[i].sound) v.hero = int(i);
     return v;

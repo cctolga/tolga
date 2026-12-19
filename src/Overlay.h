@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <set>
+#include <map>
 #include <vector>
 #include "Updater.h"  // (UpdateStatus)
 #include "Dlna.h"     // (the Network dialog)
@@ -44,6 +46,7 @@ struct OverlayActions {
     LinkFile phonePlay;               // Network: one of a phone's files, played here (its key; "" none)
     std::string phonePlayFrom;        //  ... the phone's ID
     std::string phoneForget;          // Network: a phone no longer listed
+    std::string phoneBrowse;          // Network: a folder of the phone's listed ("/": its folders themselves)
     std::string sendToPhone;          // the cast menu: the film goes on on this phone (its ID)
     std::string forgetRecent;         // the home screen: a recent file no longer listed
     std::string forgetRemoteId, forgetRemoteKey;   // ... one of a paired device's (it is told)
@@ -414,6 +417,7 @@ public:
         std::vector<LinkComputer> phones;   // Tolga Player on the user's phones (they offered their files)
         LinkState phoneState;               // the one whose page is open
         LinkLibrary phoneLibrary;
+        LinkFolder phoneFolder;             // ... a folder of its (the Files tab), as listed last
     };
     const std::string& phonePage() const { return m_phone; }   // the phone whose files show ("" none)
     void openNetworkDialog() { m_netOpen = true; m_netPath.clear(); m_netServer.clear(); m_phone.clear(); poke(); }
@@ -476,7 +480,13 @@ private:
     std::string m_netServer;                                   // the server being browsed ("" = the list)
     std::vector<std::pair<std::string, std::string>> m_netPath;  // folders: id, title
     std::string m_phone;                                        // a phone's files shown ("" none)
-    int m_phoneTab = 0;                                         // 0 Tolga's, 1 Photos, 2 Music
+    int m_phoneTab = 0;                                         // 0 Recent, 1 Photos, 2 Music, 3 Files
+    // Files: its folders as a tree: the listings come (key -> what is in it; "" the top), the
+    // folders open, the listing asked for now
+    std::map<std::string, std::vector<LinkFolder::Entry>> m_phoneTree;
+    std::set<std::string> m_phoneOpen;
+    std::string m_phoneAsked;
+    bool m_phoneAsking = false;
     char m_smbBuf[512] = {};
     bool m_urlOpen = false, m_urlFirst = false;
     int m_captureKey = -1;

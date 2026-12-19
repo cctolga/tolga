@@ -54,13 +54,16 @@ public:
     // Folders the app may look into (GET .../browse: these; GET .../browse/<key>: the folders and
     // the video and sound files in one of them). Their files can then be streamed by their keys
     // too, and nothing outside them is listed. `name`, `path` each.
+    void setSharedFolders(std::vector<std::pair<std::string, std::string>> roots);
     // One more file the paired devices may read by its key (file/<key>/<name>): a subtitle file
     // loaded here, for a film going on there with it
     void offerFile(const std::string& key, const std::string& path);
-    void setSharedFolders(std::vector<std::pair<std::string, std::string>> roots);
     // The picture at a time of the film playing (GET .../thumb/<seconds>: a JPEG, for the app's
     // seeking preview): `picture` gives its bytes ("" none yet). Called on a connection's thread.
     void setThumbs(std::function<std::string(double)> picture);
+    // A film's picture for the phones' lists (GET poster/<key>): 200 and its JPEG, 202 being
+    // made (asked again later), 410 none. With the film's key and path (a file it serves).
+    void setPosters(std::function<int(const std::string& key, const std::string& path, std::string& jpeg)> poster);
     // A file behind a key that has to be made readable first (the iPhone: a video in Photos, a
     // song in Music, copied out of their libraries): called on the connection's thread with what
     // setLibrary gave for the key, returns the file to send ("" none). Can take a while.
@@ -99,6 +102,7 @@ private:
     std::map<std::string, std::string> m_files;  // key -> path
     std::function<std::string(const std::string&)> m_resolve;
     std::function<std::string(double)> m_thumbs;
+    std::function<int(const std::string&, const std::string&, std::string&)> m_posters;
     std::vector<std::pair<std::string, std::string>> m_roots;   // shared folders: name, path
     std::map<std::string, std::string> m_folderKeys;            // a folder listed: key -> path
     std::map<std::string, std::string> m_browseFiles;           // a file listed in one: key -> path

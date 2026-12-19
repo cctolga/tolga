@@ -281,6 +281,16 @@ std::string address() {
     return "http://" + ip + ":" + std::to_string(s->server.port()) + "/" + s->token + "/";
 }
 
+void setPosters(std::function<int(const std::string&, const std::string&, std::string&)> poster) {
+    if (!s) return;
+    s->server.setPosters(std::move(poster));
+}
+
+void setFolders(std::vector<std::pair<std::string, std::string>> roots) {
+    if (!s) return;
+    s->server.setSharedFolders(std::move(roots));
+}
+
 void setFiles(const std::vector<Item>& recent, const Item& now, const std::string& stateJson) {
     if (!s) return;
     nlohmann::json list = nlohmann::json::array();

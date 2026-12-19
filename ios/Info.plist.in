@@ -159,6 +159,8 @@
     <string>Tolga Player reads the code your computer's Tolga Player shows, to connect to it.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Tolga Player lists the videos in Photos for your computers' Tolga Player, so they can play them.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Tolga Player saves the pictures you take of a video to Photos.</string>
     <key>NSAppleMusicUsageDescription</key>
     <string>Tolga Player lists your songs for your computers' Tolga Player, so they can play them.</string>
     <key>NSLocalNetworkUsageDescription</key>

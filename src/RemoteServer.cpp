@@ -275,6 +275,11 @@ void RemoteServer::offerFile(const std::string& key, const std::string& path) {
     m_browseFiles[key] = path;
 }
 
+void RemoteServer::setPosters(std::function<int(const std::string&, const std::string&, std::string&)> poster) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_posters = std::move(poster);
+}
+
 void RemoteServer::setThumbs(std::function<std::string(double)> picture) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_thumbs = std::move(picture);
@@ -550,6 +555,21 @@ void RemoteServer::handle(intptr_t client) {
         const std::string jpeg = picture ? picture(std::atof(rest.substr(7).c_str())) : std::string();
         if (jpeg.empty()) reply(c, 404, "Not Found", "text/plain", "");
         else reply(c, 200, "OK", "image/jpeg", jpeg);
+        return;
+    }
+    // a film's picture for the phones' lists (made on a thread the first time: 202, ask again)
+    if (method == "GET" && rest.rfind("/poster/", 0) == 0) {
+        const std::string key = rest.substr(8), path = libraryPath(key);
+        std::function<int(const std::string&, const std::string&, std::string&)> poster;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            poster = m_posters;
+        }
+        std::string jpeg;
+        const int status = path.empty() || path.find("://") != std::string::npos || !poster ? 404 : poster(key, path, jpeg);
+        if (status == 200) reply(c, 200, "OK", "image/jpeg", jpeg);
+        else if (status == 202) reply(c, 202, "Accepted", "text/plain", "");
+        else reply(c, status == 410 ? 410 : 404, status == 410 ? "Gone" : "Not Found", "text/plain", "");
         return;
     }
     // the subtitle files beside one of its films (its name, then "." and anything: "Film.tr.srt"),

@@ -746,6 +746,9 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
             m_netServer.clear();
             m_phone = id;
             m_phoneTab = 0;
+            m_phoneTree.clear();
+            m_phoneOpen.clear();
+            m_phoneAsking = false;
             poke();
         }
         const bool h = ImGui::IsItemHovered();
@@ -1338,27 +1341,48 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
     if (!m_phone.empty()) {
         // ---- a phone's files: Tolga's own, the videos in Photos, the songs in Music
         const LinkLibrary& lib = m_net.phoneLibrary;
-        const char* tabs[3] = {"Tolga Player", T("Photos"), T("Music")};
-        {   // a segmented control: the three side by side
+        // (shown in this order: its recent files, its folders, Photos, Music)
+        const char* tabs[4] = {T("Recent"), T("Files"), T("Photos"), T("Music")};
+        static const int tabOf[4] = {0, 3, 1, 2};
+        {   // a segmented control: the four side by side
             const ImVec2 s0 = ImGui::GetCursorScreenPos();
             float segW = 0;
             for (const char* t : tabs) segW = std::max(segW, ImGui::CalcTextSize(t).x + 36);
             const float sh = 34;
-            dl->AddRectFilled(s0, {s0.x + segW * 3 + 6, s0.y + sh}, TC(255, 255, 255, 16), 10.0f);
-            for (int i = 0; i < 3; ++i) {
+            dl->AddRectFilled(s0, {s0.x + segW * 4 + 6, s0.y + sh}, TC(255, 255, 255, 16), 10.0f);
+            for (int i = 0; i < 4; ++i) {
                 const ImVec2 a{s0.x + 3 + segW * i, s0.y + 3}, b{a.x + segW, s0.y + sh - 3};
                 ImGui::SetCursorScreenPos(a);
                 ImGui::PushID(i);
-                if (ImGui::InvisibleButton("##ptab", {segW, sh - 6})) m_phoneTab = i;
+                if (ImGui::InvisibleButton("##ptab", {segW, sh - 6})) {
+                    m_phoneTab = tabOf[i];
+                    if (m_phoneTab == 3) {   // (its folders: listed again, from the top; the open ones stay open)
+                        m_phoneTree.clear();
+                        m_phoneAsking = false;
+                    }
+                }
                 ImGui::PopID();
-                const bool on = m_phoneTab == i, hov = ImGui::IsItemHovered();
+                const bool on = m_phoneTab == tabOf[i], hov = ImGui::IsItemHovered();
                 if (on) dl->AddRectFilled(a, b, TC(255, 255, 255, 40), 8.0f);
                 else if (hov) dl->AddRectFilled(a, b, TC(255, 255, 255, 14), 8.0f);
                 const ImVec2 ts = ImGui::CalcTextSize(tabs[i]);
                 dl->AddText({(a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f}, on ? white : dim, tabs[i]);
                 if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             }
-            ImGui::SetCursorScreenPos({s0.x, s0.y + sh + 14});
+            ImGui::SetCursorScreenPos({s0.x, s0.y + sh + 10});
+        }
+        {   // what the tab shows, and that it is the phone's (not this computer's)
+            std::string phone = "iPhone";
+            for (const LinkComputer& ph : m_net.phones)
+                if (ph.id == m_phone) phone = ph.name;
+            const std::string what = m_phoneTab == 1 ? TF("The videos in Photos on {}.", {phone})
+                                   : m_phoneTab == 2 ? TF("The songs in the Music app on {}.", {phone})
+                                   : m_phoneTab == 3 ? TF("The folders Tolga Player can open on {}.", {phone})
+                                                     : TF("The files opened lately in Tolga Player on {}.", {phone});
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner - 10);
+            ImGui::TextDisabled("%s %s", what.c_str(), T("They play here, streamed from it."));
+            ImGui::PopTextWrapPos();
+            ImGui::Dummy({0, 6});
         }
         const std::vector<LinkFile>& files = m_phoneTab == 1 ? lib.photos : m_phoneTab == 2 ? lib.music : lib.recent;
         ImGui::BeginChild("##phonefiles", {inner, ImGui::GetContentRegionAvail().y}, ImGuiChildFlags_None);
@@ -1375,6 +1399,98 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner - 10);
             ImGui::TextDisabled("%s", T("Open Tolga Player on the phone: it shares its files while it is on the screen."));
             ImGui::PopTextWrapPos();
+        } else if (m_phoneTab == 3) {
+            // ---- its folders as a tree: Tolga's own (Files > On My iPhone > Tolga) and the ones
+            // opened in it; a folder opens in place (its listing asked of the phone once)
+            const LinkFolder& fo = m_net.phoneFolder;
+            if (m_phoneAsking && fo.id == m_phone && fo.done && fo.key == m_phoneAsked) {
+                m_phoneTree[fo.key] = fo.ok ? fo.entries : std::vector<LinkFolder::Entry>{};
+                m_phoneAsking = false;
+            }
+            if (!m_phoneAsking) {   // (the next listing it needs: the top, then each folder opened)
+                std::string next = "-";
+                if (!m_phoneTree.count("")) next.clear();
+                else
+                    for (const std::string& k : m_phoneOpen)
+                        if (!m_phoneTree.count(k)) {
+                            next = k;
+                            break;
+                        }
+                if (next != "-") {
+                    out.phoneBrowse = next.empty() ? "/" : next;
+                    m_phoneAsked = next;
+                    m_phoneAsking = true;
+                }
+            }
+            const auto top = m_phoneTree.find("");
+            if (top == m_phoneTree.end()) {
+                ImGui::Dummy({0, 8});
+                ImGui::TextDisabled("%s", T("Loading..."));
+            } else if (top->second.empty()) {
+                ImGui::Dummy({0, 8});
+                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner - 10);
+                ImGui::TextDisabled("%s", T("No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone."));
+                ImGui::PopTextWrapPos();
+            } else {
+                int n = 0;
+                // a folder's rows, indented by its depth; a folder: open or closed (its arrow)
+                std::function<void(const std::string&, int)> rows = [&](const std::string& key, int depth) {
+                    const auto it = m_phoneTree.find(key);
+                    if (it == m_phoneTree.end()) {
+                        ImGui::Indent(float(depth) * 26.0f);
+                        ImGui::TextDisabled("%s", T("Loading..."));
+                        ImGui::Unindent(float(depth) * 26.0f);
+                        return;
+                    }
+                    if (it->second.empty() && depth > 0) {
+                        ImGui::Indent(float(depth) * 26.0f + 12.0f);
+                        ImGui::TextDisabled("%s", T("No videos or music in this folder."));
+                        ImGui::Unindent(float(depth) * 26.0f + 12.0f);
+                        return;
+                    }
+                    for (const LinkFolder::Entry& e : it->second) {
+                        ImGui::PushID(++n + 5000);
+                        if (depth > 0) ImGui::Indent(float(depth) * 26.0f);
+                        if (e.dir) {
+                            // (a top folder's name can carry where it is: "Downloads\niCloud Drive")
+                            const size_t nl = e.name.find('\n');
+                            const std::string name = e.name.substr(0, nl), where = nl == std::string::npos ? "" : e.name.substr(nl + 1);
+                            const bool open = m_phoneOpen.count(e.key) > 0;
+                            if (row("##pdir", 0, name, "", where)) {
+                                if (open) m_phoneOpen.erase(e.key);
+                                else m_phoneOpen.insert(e.key);
+                            }
+                            // its arrow: right closed, down open
+                            const ImVec2 r1 = ImGui::GetItemRectMax(), r0 = ImGui::GetItemRectMin();
+                            const ImVec2 ac{r1.x - 20, (r0.y + r1.y) * 0.5f};
+                            ImDrawList* d = ImGui::GetWindowDrawList();
+                            if (open) {
+                                d->AddLine({ac.x - 5, ac.y - 2.5f}, {ac.x, ac.y + 2.5f}, dim, 1.6f);
+                                d->AddLine({ac.x, ac.y + 2.5f}, {ac.x + 5, ac.y - 2.5f}, dim, 1.6f);
+                            } else {
+                                d->AddLine({ac.x - 2.5f, ac.y - 5}, {ac.x + 2.5f, ac.y}, dim, 1.6f);
+                                d->AddLine({ac.x + 2.5f, ac.y}, {ac.x - 2.5f, ac.y + 5}, dim, 1.6f);
+                            }
+                        } else {
+                            const CleanTitle c = cleanTitle(e.name);
+                            const std::string name = c.season > 0 ? c.title + " · " + TF("Season {0}, Episode {1}", {std::to_string(c.season), std::to_string(c.episode)})
+                                                     : c.year > 0 ? c.title + " (" + std::to_string(c.year) + ")" : c.title;
+                            if (row("##pfile", e.kind == 2 ? 4 : 1, name, "", e.name)) {
+                                out.phonePlay = LinkFile{};
+                                out.phonePlay.key = e.key;
+                                out.phonePlay.name = e.name;
+                                out.phonePlay.title = name;
+                                out.phonePlayFrom = m_phone;
+                                m_netOpen = false;
+                            }
+                        }
+                        if (depth > 0) ImGui::Unindent(float(depth) * 26.0f);
+                        ImGui::PopID();
+                        if (e.dir && m_phoneOpen.count(e.key)) rows(e.key, depth + 1);
+                    }
+                };
+                rows("", 0);
+            }
         } else if (!lib.ok) {
             ImGui::Dummy({0, 8});
             ImGui::TextDisabled("%s", T("Loading..."));
@@ -1387,7 +1503,7 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
             ImGui::PopTextWrapPos();
         }
         std::vector<std::string> seen;   // (the same file twice in a list: once)
-        for (size_t i = 0; i < files.size() && m_net.phoneState.ok; ++i) {
+        for (size_t i = 0; i < files.size() && m_net.phoneState.ok && m_phoneTab != 3; ++i) {
             const LinkFile& f = files[i];
             if (std::find(seen.begin(), seen.end(), f.key) != seen.end()) continue;
             seen.push_back(f.key);
@@ -1450,6 +1566,9 @@ void Overlay::drawNetworkDialog(OverlayActions& out) {
             if (row("##phone", 3, ph.name, ph.online ? ph.os : std::string(T("Off")))) {
                 m_phone = ph.id;
                 m_phoneTab = 0;
+                m_phoneTree.clear();
+                m_phoneOpen.clear();
+                m_phoneAsking = false;
             }
             if (ImGui::BeginPopupContextItem("##phonemenu")) {
                 if (ImGui::MenuItem(T("Forget This Phone"))) out.phoneForget = ph.id;

@@ -638,6 +638,7 @@ OverlayActions App::drawFrame() {
             nv.phones = phones->computers();
             nv.phoneState = phones->state();
             nv.phoneLibrary = phones->library();
+            nv.phoneFolder = phones->folder();
             overlay.setNetwork(std::move(nv));
         }
         overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);

@@ -558,5 +558,22 @@
   "Not enough space": "Za mało miejsca",
   "The computer didn't give the file": "Komputer nie wysłał pliku",
   "It stopped when the app was closed": "Przerwano po zamknięciu aplikacji",
-  "It couldn't be kept": "Nie udało się zapisać"
+  "It couldn't be kept": "Nie udało się zapisać",
+  "This folder can't be read now.": "Tego folderu nie można teraz odczytać.",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "Brak udostępnionych folderów. Umieść filmy w Pliki > Na moim iPhonie > Tolga lub otwórz folder w Tolga Player na telefonie.",
+  "No videos or music in this folder.": "W tym folderze nie ma filmów ani muzyki.",
+  "On My iPhone": "Na moim iPhonie",
+  "On My iPad": "Na moim iPadzie",
+  "The videos in Photos on {}.": "Filmy w aplikacji Zdjęcia na {}.",
+  "The songs in the Music app on {}.": "Utwory w aplikacji Muzyka na {}.",
+  "The folders Tolga Player can open on {}.": "Foldery, które Tolga Player może otworzyć na {}.",
+  "The files opened lately in Tolga Player on {}.": "Pliki ostatnio otwarte w Tolga Player na {}.",
+  "They play here, streamed from it.": "Odtwarzane są tutaj, przesyłane strumieniowo z tamtego urządzenia.",
+  "Fill Screen": "Wypełnij ekran",
+  "Fit to Screen": "Dopasuj do ekranu",
+  "Save Picture to Photos": "Zapisz obraz w Zdjęciach",
+  "There is no picture to save.": "Nie ma obrazu do zapisania.",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player nie może dodawać do Zdjęć. Możesz na to zezwolić w Ustawieniach.",
+  "Picture saved to Photos.": "Obraz zapisany w Zdjęciach.",
+  "The picture couldn't be saved.": "Nie udało się zapisać obrazu."
 }

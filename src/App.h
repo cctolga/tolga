@@ -11,6 +11,7 @@
 #include "Thumbnailer.h"
 #include "LinkHost.h"
 #include "PlayStyle.h"
+#include "PosterMaker.h"
 #include "RecentFiles.h"
 #include "ResumePositions.h"
 #include "VideoSettings.h"
@@ -19,6 +20,7 @@
 #include "LinkClient.h"
 #include <array>
 #include <atomic>
+#include <deque>
 #include "DefaultApp.h"
 #include "MediaUtils.h"
 
@@ -127,6 +129,8 @@ struct App {
     std::map<std::string, Uint64> phoneOffered;   // a phone's address it offered: when it was asked who it is
     std::string linkStartPath;        // a film sent over from a phone (its address here): where it goes on
     double linkStartAt = -1.0;
+    std::unique_ptr<PosterMaker> posterMaker;   // the films' pictures for the phones' lists
+    bool startPosterMaker();
     PendingStyle pendingStyle;    // how a film handed over from a phone played there (applied once it is loaded)
     std::string styleForPhones(const PlayerState& st);   // how it plays here, for a phone taking it over
     std::string phonesToldPath;   // the file the phones were told plays here (they become its remote)
@@ -142,6 +146,13 @@ struct App {
         std::atomic<bool> busy{false};
     };
     std::shared_ptr<PosterShared> posterShared = std::make_shared<PosterShared>();
+    // a phone's films' pictures (GET poster/<key> of it), by "phone:<id>:<key>": 1 asked, 2 here,
+    // 3 none, 4 asked again at phonePosterAgain; fetched one at a time
+    std::map<std::string, int> phonePosterState;
+    std::map<std::string, Uint64> phonePosterAgain;
+    std::deque<std::pair<std::string, std::string>> phonePosterQueue;   // id, key
+    std::atomic<bool> phonePosterBusy{false};
+    std::shared_ptr<std::pair<std::string, int>> phonePosterResult;   // (its answer; under posterShared->mutex)
     std::string posterFor;
     Uint64 posterAt = 0;
     std::map<std::string, std::array<int, 3>> posterSlots;   // path: slot, width, height (slot -1: none)

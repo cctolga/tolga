@@ -3,3 +3,4 @@
 "NSCameraUsageDescription" = "Tolga Player lit le code affiché par Tolga Player sur votre ordinateur pour s'y connecter.";
 "NSPhotoLibraryUsageDescription" = "Tolga Player présente les vidéos de Photos au Tolga Player de vos ordinateurs pour qu’ils puissent les lire.";
 "NSAppleMusicUsageDescription" = "Tolga Player présente vos morceaux au Tolga Player de vos ordinateurs pour qu’ils puissent les lire.";
+"NSPhotoLibraryAddUsageDescription" = "Tolga Player enregistre dans Photos les images que vous prenez d'une vidéo.";

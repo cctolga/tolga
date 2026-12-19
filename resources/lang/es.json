@@ -558,5 +558,22 @@
   "Not enough space": "No hay espacio suficiente",
   "The computer didn't give the file": "El ordenador no envió el archivo",
   "It stopped when the app was closed": "Se detuvo al cerrar la app",
-  "It couldn't be kept": "No se pudo guardar"
+  "It couldn't be kept": "No se pudo guardar",
+  "This folder can't be read now.": "Ahora no se puede leer esta carpeta.",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "No hay carpetas compartidas. Pon películas en Archivos > En mi iPhone > Tolga, o abre una carpeta en Tolga Player en el teléfono.",
+  "No videos or music in this folder.": "No hay vídeos ni música en esta carpeta.",
+  "On My iPhone": "En mi iPhone",
+  "On My iPad": "En mi iPad",
+  "The videos in Photos on {}.": "Los vídeos de Fotos en {}.",
+  "The songs in the Music app on {}.": "Las canciones de la app Música en {}.",
+  "The folders Tolga Player can open on {}.": "Las carpetas que Tolga Player puede abrir en {}.",
+  "The files opened lately in Tolga Player on {}.": "Los archivos abiertos hace poco en Tolga Player en {}.",
+  "They play here, streamed from it.": "Se reproducen aquí, transmitidos desde allí.",
+  "Fill Screen": "Llenar pantalla",
+  "Fit to Screen": "Ajustar a la pantalla",
+  "Save Picture to Photos": "Guardar imagen en Fotos",
+  "There is no picture to save.": "No hay ninguna imagen que guardar.",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player no puede añadir a Fotos. Puedes permitirlo en Ajustes.",
+  "Picture saved to Photos.": "Imagen guardada en Fotos.",
+  "The picture couldn't be saved.": "No se ha podido guardar la imagen."
 }

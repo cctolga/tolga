@@ -466,6 +466,13 @@ bool LinkClient::gone(const std::string& id) const {
     return !id.empty() && m_alive == id && m_aliveMissed >= 2;
 }
 
+bool LinkClient::get(const std::string& id, const std::string& path, int timeoutMs, int& status, std::string& body) const {
+    std::string host, token;
+    int port = 0;
+    if (!target(id, host, port, token)) return false;
+    return linkHttp(host, port, "GET", "/" + token + "/" + path, "", timeoutMs, status, body);
+}
+
 void LinkClient::checkSoon() {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -656,6 +663,20 @@ void LinkClient::refresh(const std::string& id) {
             st.title = j.value("title", "");
             st.tv = j.value("tv", "");
             st.style = j.value("style", "");
+            if (j.contains("speed") && j["speed"].is_object()) {
+                st.speed = j["speed"].value("v", 1.0);
+                st.speedText = j["speed"].value("t", "");
+            }
+            if (j.contains("sleep") && j["sleep"].is_object()) {
+                st.sleep = j["sleep"].value("c", -1);
+                st.sleepText = j["sleep"].value("t", "");
+                for (const auto& o : j["sleep"].value("opts", nlohmann::json::array()))
+                    if (o.is_string()) st.sleepChoices.push_back(o.get<std::string>());
+                for (const auto& m : j["sleep"].value("m", nlohmann::json::array()))
+                    if (m.is_number_integer()) st.sleepMinutes.push_back(m.get<int>());
+                st.sleepLeft = j["sleep"].value("left", 0);
+                if (st.sleepMinutes.size() != st.sleepChoices.size()) st.sleepMinutes.clear();
+            }
             st.pos = j.value("pos", 0.0);
             st.dur = j.value("dur", 0.0);
             st.volume = j.value("vol", 100);

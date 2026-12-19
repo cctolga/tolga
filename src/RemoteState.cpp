@@ -99,12 +99,16 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
         std::string label = T("Off");
         if (sc == Overlay::kSleepEndOfVideo) label = T("End of video");
         else if (sc > 0) label = TF("{} min left", {std::to_string(std::max(1, (overlay.sleepLeft() + 59) / 60))});
-        nlohmann::json opts = nlohmann::json::array();
-        for (int i = 0; i < 6; ++i)
+        nlohmann::json opts = nlohmann::json::array(), mins = nlohmann::json::array();
+        for (int i = 0; i < 6; ++i) {
             opts.push_back(i == 0 ? std::string(T("Off"))
                            : i == Overlay::kSleepEndOfVideo ? std::string(T("End of video"))
                            : TF("{} min", {std::to_string(Overlay::kSleepMinutes[i])}));
-        j["sleep"] = {{"c", sc}, {"t", label}, {"opts", opts}};
+            mins.push_back(i == 0 ? 0 : i == Overlay::kSleepEndOfVideo ? -1 : Overlay::kSleepMinutes[i]);
+        }
+        // (and as numbers, for a phone to say them in its own language: "m" each choice's minutes,
+        // 0 off, -1 the end of the video; "left" the seconds left)
+        j["sleep"] = {{"c", sc}, {"t", label}, {"opts", opts}, {"m", mins}, {"left", sc > 0 ? overlay.sleepLeft() : 0}};
     }
     for (size_t i = 0; i < ps.playlist.size() && i < 500; ++i)
         list.push_back({{"t", playlistEntryName(ps.playlist[i])}, {"c", int(i) == ps.playlistPos}});

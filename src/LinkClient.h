@@ -79,6 +79,13 @@ struct LinkState {           // what the computer's player is doing (its remote'
     double pos = 0.0, dur = 0.0;
     int volume = 100;
     std::vector<LinkTrack> audio, subs;
+    double speed = 1.0;              // its speed, and how the computer says it ("1.25x")
+    std::string speedText;
+    int sleep = -1;                  // its sleep timer's choice (an index of sleepChoices; -1 none there)
+    std::string sleepText;           // "Off", "12 min left", "End of video" (in the computer's language)
+    std::vector<std::string> sleepChoices;
+    std::vector<int> sleepMinutes;   // each choice's minutes (0 off, -1 the end of the video; empty: not said)
+    int sleepLeft = 0;               // seconds left
     uint64_t atMs = 0;       // when it was read (the position moves on from there while playing)
 };
 
@@ -116,6 +123,8 @@ public:
     // "resume" with a library file's key, where it is, and its length)
     void command(const std::string& id, const std::string& name, const std::string& value,
                  double pos = -1.0, double dur = -1.0, const std::string& style = {});
+    // GET <its address><path> now, on the caller's thread (a picture, say); false: no answer
+    bool get(const std::string& id, const std::string& path, int timeoutMs, int& status, std::string& body) const;
     // The same, sent at once on a thread of its own (not behind the worker's reading), and to a
     // device marked off too (it may have just come on): for what must happen right away
     void commandNow(const std::string& id, const std::string& name, const std::string& value);

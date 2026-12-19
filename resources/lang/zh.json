@@ -558,5 +558,22 @@
   "Not enough space": "空间不足",
   "The computer didn't give the file": "电脑未发送该文件",
   "It stopped when the app was closed": "应用关闭时已停止",
-  "It couldn't be kept": "无法保存"
+  "It couldn't be kept": "无法保存",
+  "This folder can't be read now.": "现在无法读取此文件夹。",
+  "No folders shared. Put films in Files > On My iPhone > Tolga, or open a folder in Tolga Player on the phone.": "没有共享的文件夹。把影片放到“文件 > 我的 iPhone > Tolga”，或在手机上的 Tolga Player 中打开一个文件夹。",
+  "No videos or music in this folder.": "此文件夹中没有视频或音乐。",
+  "On My iPhone": "我的 iPhone",
+  "On My iPad": "我的 iPad",
+  "The videos in Photos on {}.": "{} 上“照片”中的视频。",
+  "The songs in the Music app on {}.": "{} 上“音乐”App 中的歌曲。",
+  "The folders Tolga Player can open on {}.": "{} 上 Tolga Player 可以打开的文件夹。",
+  "The files opened lately in Tolga Player on {}.": "最近在 {} 上的 Tolga Player 中打开的文件。",
+  "They play here, streamed from it.": "它们从该设备传输，在这里播放。",
+  "Fill Screen": "填满屏幕",
+  "Fit to Screen": "适合屏幕",
+  "Save Picture to Photos": "将图片存储到照片",
+  "There is no picture to save.": "没有可存储的图片。",
+  "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player 无权添加到照片。你可以在设置中允许。",
+  "Picture saved to Photos.": "图片已存储到照片。",
+  "The picture couldn't be saved.": "无法存储图片。"
 }

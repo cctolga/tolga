@@ -34,6 +34,7 @@ All under `http://<ip>:<port>/<secret>/` (the remote's 24-hex-digit secret; anyt
 | `GET info` | `{"api":1,"id","name","app","version","os"}` |
 | `GET state` | the remote's state (what plays, tracks, volume...) |
 | `GET library` | `{"recent":[...], "playlist":[...], "now":{...}\|null}`; each file `{"k","n","pos","dur"}` (a recent one also `"w"`: when it was opened, unix seconds) |
+| `GET poster/<key>` | a library file's picture (JPEG, about 480 px wide): `200`; `202` while it is being made (a frame by ffmpeg, the first time: ask again in a few seconds); `410` none (a song, a film it can't read) |
 | `GET subs/<key>` | `{"subs":[{"k","n"}]}`: the subtitle files beside a library file (its name, a dot, anything: `Film.tr.srt`), each then served as `file/<k>/<n>` (a phone downloading the film takes them too) |
 | `GET recent` | `{"recent":[...]}`: the library's recent list alone (the paired devices read it every 5 s) |
 | `GET/HEAD file/<k>[/<name>]` | the file, with byte ranges (seeking) |

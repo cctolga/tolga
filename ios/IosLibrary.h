@@ -23,6 +23,7 @@ void noteOpened(const std::string& path);
 // A folder the user picked: its access is kept (the next episodes in it play after a restart too).
 void noteFolder(const std::string& path);
 std::vector<RecentItem> recent();  // the most recent first
+std::vector<std::string> folders();  // the folders opened (readable now), the most recent first
 // Makes the file readable again (its bookmark); "" if it is gone. The path may have moved.
 std::string reopen(const RecentItem& item);
 void forget(const std::string& path);

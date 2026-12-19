@@ -173,6 +173,87 @@ void forgetPoster(const std::string& path) {
     std::remove(posterFile(path).c_str());
 }
 
+// ---------------------------------------------------------------- a computer's films' pictures
+// Asked of the computer (GET poster/<key>: made there with ffmpeg the first time, "202, ask
+// again" meanwhile), one at a time on a thread, kept as the home screen's pictures are (by
+// "remote:<computer>:<key>"): read from the disk at once the next time.
+
+namespace rposter {
+// (made once and never taken down: the thread waits on them until the app ends)
+std::mutex& mutex = *new std::mutex;
+std::condition_variable& cv = *new std::condition_variable;
+std::deque<std::pair<std::string, std::string>>& queue = *new std::deque<std::pair<std::string, std::string>>;   // computer, key
+std::map<std::string, int>& state = *new std::map<std::string, int>;   // its name: 1 asked, 2 here, 3 none, 4 later
+std::map<std::string, Uint64>& again = *new std::map<std::string, Uint64>;   // ... when it is asked again
+bool started = false;
+
+std::string nameOf(const std::string& computer, const std::string& key) { return "remote:" + computer + ":" + key; }
+
+void worker() {
+    for (;;) {
+        std::pair<std::string, std::string> job;
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            cv.wait(lock, [] { return !queue.empty(); });
+            job = queue.front();
+            queue.pop_front();
+        }
+        const std::string name = nameOf(job.first, job.second);
+        int status = 0;
+        std::string jpeg;
+        const bool ok = g->link && g->link->get(job.first, "poster/" + job.second, 8000, status, jpeg);
+        int now;   // 2 here, 3 none, 4 asked again later
+        if (ok && status == 200 && !jpeg.empty()) {
+            mkdir((g->configDir + "posters").c_str(), 0755);
+            const std::string file = posterFile(name), tmp = file + ".tmp";
+            {
+                std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+                out.write(jpeg.data(), std::streamsize(jpeg.size()));
+            }
+            std::rename(tmp.c_str(), file.c_str());
+            {
+                std::lock_guard<std::mutex> lock(g->posterMutex);
+                g->posterDone.push_back(name);   // (read again on the next frame)
+            }
+            g->frameReady = true;
+            now = 2;
+        } else if (ok && (status == 410 || status == 404)) {
+            now = 3;
+        } else {   // 202 (being made there), or no answer: again in a moment
+            now = 4;
+        }
+        if (now != 4 || !ok)
+            std::fprintf(stderr, "[home] the computer's picture of %s: %s\n", job.second.c_str(),
+                         now == 2 ? "here" : now == 3 ? "none" : "no answer");
+        std::lock_guard<std::mutex> lock(mutex);
+        state[name] = now;
+        if (now == 4) again[name] = SDL_GetTicks() + (ok && status == 202 ? 2500 : 15000);
+    }
+}
+}  // namespace rposter
+
+// a computer's film's picture (its texture when it is here; asked of the computer otherwise)
+bool remotePoster(const std::string& computer, const std::string& key, unsigned& tex, int& w, int& h) {
+    const std::string name = rposter::nameOf(computer, key);
+    if (posterTexture(name, tex, w, h)) return true;
+    std::lock_guard<std::mutex> lock(rposter::mutex);
+    int& st = rposter::state[name];
+    if (st == 4) {   // (being made there: asked again after a moment)
+        const auto it = rposter::again.find(name);
+        if (it != rposter::again.end() && SDL_GetTicks() < it->second) return false;
+        st = 0;
+    }
+    if (st != 0) return false;
+    st = 1;
+    rposter::queue.emplace_back(computer, key);
+    if (!rposter::started) {
+        rposter::started = true;
+        std::thread(rposter::worker).detach();
+    }
+    rposter::cv.notify_one();
+    return false;
+}
+
 // ---------------------------------------------------------------- drawing pieces
 void boldText(ImDrawList* dl, float size, ImVec2 p, ImU32 col, const char* text) {
     dl->AddText(ImGui::GetFont(), size, p, col, text);
@@ -366,6 +447,33 @@ void computerMark(ImDrawList* dl, const HomeRow& h, ImVec2 b) {
     dl->AddLine(ImVec2(m.x - 8.5f, m.y + 5.5f), ImVec2(m.x + 8.5f, m.y + 5.5f), IM_COL32(255, 255, 255, 220), 1.4f);
 }
 
+// ---------------------------------------------------------------- the computer's sleep timer
+// in this phone's language (the computer says its choices as minutes too)
+std::string sleepChoiceText(const LinkState& ls, size_t i) {
+    if (i >= ls.sleepMinutes.size()) return i < ls.sleepChoices.size() ? ls.sleepChoices[i] : std::string();
+    const int m = ls.sleepMinutes[i];
+    return m == 0 ? std::string(T("Off")) : m < 0 ? std::string(T("End of video")) : TF("{} min", {std::to_string(m)});
+}
+std::string sleepNowText(const LinkState& ls) {
+    if (ls.sleep < 0 || size_t(ls.sleep) >= ls.sleepMinutes.size()) return ls.sleepText;
+    const int m = ls.sleepMinutes[size_t(ls.sleep)];
+    return m == 0 ? std::string(T("Off")) : m < 0 ? std::string(T("End of video"))
+                                       : TF("{} min left", {std::to_string(std::max(1, (ls.sleepLeft + 59) / 60))});
+}
+
+// ---------------------------------------------------------------- where a thing is
+// A section's heading with where its things are under it: "Folders" / "on Tolga's MacBook Pro"
+// (a small computer before it), so a computer's folders aren't taken for this phone's.
+void placeHeading(ImDrawList* dl, float L, float& y, const char* heading, const std::string& computer) {
+    boldText(dl, 21.0f, ImVec2(L, y), kWhite, heading);
+    y += 30;
+    const ImVec2 m(L + 9, y + 8);
+    dl->AddRect(ImVec2(m.x - 7, m.y - 5), ImVec2(m.x + 7, m.y + 3), kGrey, 1.5f, 0, 1.3f);
+    dl->AddLine(ImVec2(m.x - 9, m.y + 5.5f), ImVec2(m.x + 9, m.y + 5.5f), kGrey, 1.3f);
+    dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(L + 24, y), kGrey, TF("On {}", {computer}).c_str());
+    y += 30;
+}
+
 // ---------------------------------------------------------------- downloads (IosDownloads.h)
 
 std::string fmtSize(int64_t b) {
@@ -505,6 +613,8 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
             break;
         }
     const double heroAt = hero ? hero->at : -1.0;
+    bool mixed = false;   // (the list has a computer's files: each says where it is)
+    for (const HomeRow& h : all) mixed |= h.local < 0;
 
     const float top = barY + 58.0f, bottom = size.y;
     Scroller sc = scroller(g->idleScroll, g->idleDrag, g->idleDragY, g->idleContentH, top, bottom, live);
@@ -542,7 +652,7 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
         dl->AddRectFilled(ca, cb, pressed ? kCardHi : kCard, 18.0f);
         unsigned tex = 0;
         int tw = 0, th = 0;
-        if (hero->local >= 0 && posterTexture(hero->id, tex, tw, th))
+        if (hero->local >= 0 ? posterTexture(hero->id, tex, tw, th) : remotePoster(hero->device, hero->file.key, tex, tw, th))
             coverImage(dl, tex, tw, th, ca, ImVec2(R, y + imgH), 18.0f, ImDrawFlags_RoundCornersTop);
         else placeholder(dl, ca, ImVec2(R, y + imgH), 18.0f, hero->name, false, ImDrawFlags_RoundCornersTop);
         computerMark(dl, *hero, ImVec2(R - 6, y + imgH - 8));
@@ -556,6 +666,7 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
         std::string meta = len > 0 ? fmtTime(heroAt) + "  ·  " + TF("{} left", {fmtLength(len - heroAt)})
                                    : TF("Continue: {}", {fmtTime(heroAt)});
         if (!hero->deviceName.empty()) meta += "  ·  " + hero->deviceName;
+        else if (mixed) meta += std::string("  ·  ") + (g->isPad ? T("This iPad") : T("This iPhone"));
         dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(L + 16, ty + 53), kGrey, fitText(meta, 13.5f, pc.x - 30 - (L + 16)).c_str());
         dl->AddCircleFilled(pc, 26, kTeal, 40);
         playIcon(dl, ImVec2(pc.x + 1, pc.y), 17.0f, kTealInk);
@@ -690,7 +801,8 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
                 const bool sound = r->sound;
                 unsigned tex = 0;
                 int tw = 0, th = 0;
-                if (!sound && r->local >= 0 && posterTexture(r->id, tex, tw, th)) coverImage(dl, tex, tw, th, pa, pb, 9.0f);
+                if (!sound && (r->local >= 0 ? posterTexture(r->id, tex, tw, th) : remotePoster(r->device, r->file.key, tex, tw, th)))
+                    coverImage(dl, tex, tw, th, pa, pb, 9.0f);
                 else placeholder(dl, pa, pb, 9.0f, r->name, sound);
                 computerMark(dl, *r, ImVec2(pb.x + 2, pb.y + 2));
                 const double at = r->at, len = r->len;
@@ -704,7 +816,10 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
                 std::string meta = at > 0.0 ? (len > 0 ? TF("{} left", {fmtLength(len - at)}) : TF("Continue: {}", {fmtTime(at)}))
                                             : len > 0 ? fmtLength(len) : std::string();
                 if (meta.empty()) meta = withoutExtension(r->name) != niceTitle(r->name) ? withoutExtension(r->name) : "";
-                if (!r->deviceName.empty()) meta = meta.empty() ? r->deviceName : meta + "  ·  " + r->deviceName;
+                // where it is: a computer's (its name), or, when the list has a computer's too, this phone's
+                const std::string where = !r->deviceName.empty() ? r->deviceName
+                                        : mixed ? std::string(g->isPad ? T("This iPad") : T("This iPhone")) : std::string();
+                if (!where.empty()) meta = meta.empty() ? where : meta + "  ·  " + where;
                 if (!meta.empty()) dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(tx, y + 38), kGrey, fitText(meta, 13.5f, tr - tx).c_str());
                 dl->PopClipRect();
             }
@@ -863,6 +978,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
     folderReset(id);
     const bool inFolder = !g->compSub && !g->folderStack.empty();
     const char* subPage = g->compSub == 1 ? T("Audio") : g->compSub == 2 ? T("Subtitles")
+                        : g->compSub == 3 ? T("Speed") : g->compSub == 4 ? T("Sleep Timer")
                         : inFolder ? g->folderStack.back().second.c_str() : nullptr;
     boldText(dl, 22.0f, ImVec2(L + 26, barY + (subPage ? 12 : 4)), kWhite,
              fitText(subPage ? std::string(subPage) : c.name, 22.0f, R - L - 30).c_str());
@@ -893,13 +1009,30 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
 
     // ---- a list of its sound or subtitle tracks
     if (g->compSub) {
+        // one list to pick from: its sound, its subtitles, its speed, its sleep timer
         const bool audio = g->compSub == 1;
         std::vector<std::pair<int64_t, std::string>> items;   // id, name (-1: Off)
         int64_t chosen = audio ? 0 : -1;
-        if (!audio) items.push_back({-1, T("Off")});
-        for (const LinkTrack& t : audio ? ls.audio : ls.subs) {
-            items.push_back({t.id, t.name});
-            if (t.selected) chosen = t.id;
+        static const double kSpeeds[] = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0};
+        const char* command = audio ? "audio" : "sub";
+        if (g->compSub == 3) {   // (the speeds of the computer's own remote page)
+            command = "speed";
+            for (int i = 0; i < 6; ++i) {
+                char t[16];
+                std::snprintf(t, sizeof t, "%gx", kSpeeds[i]);
+                items.push_back({i, t});
+                if (std::fabs(ls.speed - kSpeeds[i]) < 0.001) chosen = i;
+            }
+        } else if (g->compSub == 4) {
+            command = "sleep";
+            for (size_t i = 0; i < ls.sleepChoices.size(); ++i) items.push_back({int64_t(i), sleepChoiceText(ls, i)});
+            chosen = ls.sleep;
+        } else {
+            if (!audio) items.push_back({-1, T("Off")});
+            for (const LinkTrack& t : audio ? ls.audio : ls.subs) {
+                items.push_back({t.id, t.name});
+                if (t.selected) chosen = t.id;
+            }
         }
         const float rowH = 54.0f;
         const ImVec2 ca(L, y), cb(R, y + rowH * items.size());
@@ -914,7 +1047,14 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             dl->AddText(ImGui::GetFont(), 16.5f, ImVec2(L + 18, y + 17), kWhite, fitText(items[i].second, 16.5f, W - 70).c_str());
             if (on) checkMark(dl, ImVec2(R - 26, y + rowH * 0.5f), kTeal);
             if (tap && inRect(io.MouseClickedPos[0], ra, rb)) {
-                g->link->command(id, audio ? "audio" : "sub", std::to_string(items[i].first));
+                std::string v = std::to_string(items[i].first);
+                if (g->compSub == 3) {
+                    char t[16];
+                    std::snprintf(t, sizeof t, "%g", kSpeeds[items[i].first]);
+                    v = t;
+                }
+                std::fprintf(stderr, "[link] %s %s\n", command, v.c_str());
+                g->link->command(id, command, v);
                 g->compSub = 0;
                 g->compScroll = 0.0f;
             }
@@ -967,7 +1107,10 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                     chevron(dl, ImVec2(R - 14, y + rowH * 0.5f), 1, 0, kGrey);
                 } else {
                     const ImVec2 pa(L, y + 7), pb(L + 86, y + 57);
-                    placeholder(dl, pa, pb, 9.0f, e.name, e.kind == 2);
+                    unsigned tex = 0;
+                    int tw = 0, th = 0;
+                    if (e.kind != 2 && remotePoster(id, e.key, tex, tw, th)) coverImage(dl, tex, tw, th, pa, pb, 9.0f);
+                    else placeholder(dl, pa, pb, 9.0f, e.name, e.kind == 2);
                     const float tx = pb.x + 14, tr = R - 44;
                     dl->AddText(ImGui::GetFont(), 16.5f, ImVec2(tx, y + 13), kWhite, fitText(niceTitle(e.name), 16.5f, tr - tx).c_str());
                     dl->AddText(ImGui::GetFont(), 13.0f, ImVec2(tx, y + 36), kGrey, fitText(e.name, 13.0f, tr - tx).c_str());
@@ -1004,7 +1147,6 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             const double pos = std::min(ls.dur > 0 ? ls.dur : 1e9,
                                         ls.pos + (ls.paused || ls.idle ? 0.0 : double(steadyMs() - ls.atMs) / 1000.0));
             const bool tv = !lib.nowTv.empty();
-            const bool tracks = ls.audio.size() > 1 || !ls.subs.empty();
             // upright: one column (the pad, the bar, the buttons, the volume, the tracks, then
             // "Continue" under the card). Sideways: the screen's height is the card's, the pad on
             // the left, all the rest beside it on the right.
@@ -1013,15 +1155,17 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             const float cR = wide ? safe.x + safe.w - (cL - safe.x) : R;
             const std::string ownKey = lib.now.key.empty() ? ownKeyOf(lib.now.url) : std::string();
             const bool canContinue = !lib.now.key.empty() || !ownKey.empty();
-            const int nLines = int(ls.audio.size() > 1) + int(!ls.subs.empty());
+            // its lines: sound and subtitles (when there is a choice), speed (not on a TV), sleep timer
+            const bool hasSpeed = !tv && !ls.speedText.empty(), hasSleep = !ls.sleepChoices.empty();
+            const int nLines = int(ls.audio.size() > 1) + int(!ls.subs.empty()) + int(hasSpeed) + int(hasSleep);
             const float lineH = wide ? 46.0f : 54.0f;
             float padH, cardH;
             if (wide) {
                 cardH = std::clamp(bottom - y - 14.0f, 290.0f, 520.0f);   // (an iPad: not the whole screen)
-                padH = cardH - 84.0f;
+                padH = cardH - 84.0f - (canContinue ? 58.0f : 0.0f);   // ("Continue" under it)
             } else {   // (most of an upright screen's room)
                 padH = std::clamp((bottom - top) * 0.32f, 170.0f, 280.0f);
-                cardH = 18 + 18 + 30 + padH + 14 + 46 + 84 + (tv ? 0 : 40) + 8 + (tracks ? nLines * lineH : 0);
+                cardH = 18 + 18 + 30 + padH + 14 + 46 + 84 + (tv ? 0 : 40) + 8 + nLines * lineH;
             }
             const float colR = wide ? cL + (cR - cL) * 0.55f : cR;   // the pad's column ends here
             const ImVec2 ca(cL, y), cb(cR, y + cardH);
@@ -1151,7 +1295,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             // the rest: under the pad (upright), or beside it, in the middle of its height
             const float xL = wide ? colR + 22 : cL + 18, xR = cR - (wide ? 24 : 18);
             if (wide) {
-                const float h = 46 + 74 + (tv ? 0 : 40) + 8 + (nLines ? 52 : 0) + (canContinue ? 62 : 0);
+                const float h = 46 + 74 + (tv ? 0 : 40) + 8 + float((nLines + 1) / 2) * 52;
                 cy = y + std::max(16.0f, (cardH - h) * 0.5f);
             }
             // the seek bar: a finger on it moves the knob; let go, the computer goes there
@@ -1244,12 +1388,20 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 if (t.selected) subsNow = t.name;
             if (wide && nLines > 0) {
                 // sideways: side by side, each a small card (what it is, above what is on)
+                // (two to a row)
                 std::vector<std::tuple<const char*, std::string, int>> chips;
                 if (ls.audio.size() > 1) chips.emplace_back(T("Audio"), audioNow, 1);
                 if (!ls.subs.empty()) chips.emplace_back(T("Subtitles"), subsNow, 2);
-                const float gap = 10.0f, cw = (xR - xL - gap * float(chips.size() - 1)) / float(chips.size());
+                if (hasSpeed) chips.emplace_back(T("Speed"), ls.speedText, 3);
+                if (hasSleep) chips.emplace_back(T("Sleep Timer"), sleepNowText(ls), 4);
+                const float gap = 10.0f, cw = chips.size() > 1 ? (xR - xL - gap) * 0.5f : xR - xL;
                 float cx = xL;
-                for (const auto& [label, value, page] : chips) {
+                for (size_t ci = 0; ci < chips.size(); ++ci) {
+                    const auto& [label, value, page] = chips[ci];
+                    if (ci > 0 && ci % 2 == 0) {   // (the next row)
+                        cx = xL;
+                        cy += 52;
+                    }
                     const ImVec2 ra(cx, cy), rb(cx + cw, cy + 46);
                     const bool down = io.MouseDown[0] && !g->compDrag && g->compGrab == 0 && inRect(io.MouseClickedPos[0], ra, rb) &&
                                       io.MouseDragMaxDistanceSqr[0] < 14 * 14;
@@ -1265,16 +1417,20 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 }
                 cy += 52;
             } else {
-                if (ls.audio.size() > 1) line(T("Audio"), audioNow, 1, ls.subs.empty());
-                if (!ls.subs.empty()) line(T("Subtitles"), subsNow, 2, true);
+                if (ls.audio.size() > 1) line(T("Audio"), audioNow, 1, ls.subs.empty() && !hasSpeed && !hasSleep);
+                if (!ls.subs.empty()) line(T("Subtitles"), subsNow, 2, !hasSpeed && !hasSleep);
+                if (hasSpeed) line(T("Speed"), ls.speedText, 3, !hasSleep);
+                if (hasSleep) line(T("Sleep Timer"), sleepNowText(ls), 4, true);
             }
             y = cb.y + 16;
             // the page's one big action: on here, from where it is there (the computer pauses). A
             // stream there: only when it is one of this phone's files (played from here then).
-            // Upright under the card; sideways at the foot of the right column.
+            // Upright under the card; sideways under the pad.
             if (canContinue) {
             const float bH = wide ? 48.0f : 54.0f;
-            const ImVec2 ba = wide ? ImVec2(xL, cy + 14) : ImVec2(L, y), bb = wide ? ImVec2(xR, cy + 14 + bH) : ImVec2(R, y + bH);
+            // (sideways: under the pad)
+            const float padFoot = ca.y + 66 + 4 + padH;
+            const ImVec2 ba = wide ? ImVec2(cL + 12, padFoot + 10) : ImVec2(L, y), bb = wide ? ImVec2(colR - 4, padFoot + 10 + bH) : ImVec2(R, y + bH);
             const bool bDown = io.MouseDown[0] && !g->compDrag && inRect(io.MouseClickedPos[0], ba, bb);
             dl->AddRectFilled(ba, bb, bDown ? IM_COL32(36, 186, 180, 255) : kTeal, bH * 0.5f);
             const char* label = g->isPad ? T("Continue on This iPad") : T("Continue on This iPhone");
@@ -1325,8 +1481,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
         // ---- its folders (Movies, Music...): each opens as a page of its own
         const std::vector<LinkFolder::Entry> roots = ls.ok ? sharedFolders(id, now) : std::vector<LinkFolder::Entry>{};
         if (!roots.empty()) {
-            boldText(dl, 21.0f, ImVec2(L, y), kWhite, T("Folders"));
-            y += 38;
+            placeHeading(dl, L, y, T("Folders"), c.name);
             const ImVec2 ca(L, y), cb(R, y + 54.0f * roots.size());
             dl->AddRectFilled(ca, cb, kCard, 16.0f);
             for (size_t i = 0; i < roots.size(); ++i) {
@@ -1336,10 +1491,10 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                                       i == 0 ? ImDrawFlags_RoundCornersTop : i + 1 == roots.size() ? ImDrawFlags_RoundCornersBottom : ImDrawFlags_RoundCornersNone);
                 if (i > 0) dl->AddLine(ImVec2(L + 52, y), ImVec2(R, y), kLine, 1.0f);
                 folderIcon(dl, ImVec2(L + 26, y + 27), kTeal);
-                dl->AddText(ImGui::GetFont(), 16.5f, ImVec2(L + 52, y + 17), kWhite, roots[i].name.c_str());
+                dl->AddText(ImGui::GetFont(), 16.5f, ImVec2(L + 52, y + 17), kWhite, T(roots[i].name.c_str()));   // ("Movies": in this phone's language)
                 chevron(dl, ImVec2(R - 20, y + 27), 1, 0, kGrey);
                 if (tap && inRect(io.MouseClickedPos[0], ra, rb)) {
-                    folderOpen(id, roots[i].key, roots[i].name);
+                    folderOpen(id, roots[i].key, T(roots[i].name.c_str()));
                     g->compScroll = 0.0f;
                 }
                 y += 54;
@@ -1376,7 +1531,11 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                         io.MouseDragMaxDistanceSqr[0] < 14 * 14)
                         dl->AddRectFilled(ImVec2(L - 8, ra.y), ImVec2(R + 8, rb.y), IM_COL32(255, 255, 255, 18), 12.0f);
                     const ImVec2 pa(L, y + (kRowH - kThumbH) * 0.5f), pb(pa.x + kThumbW, pa.y + kThumbH);
-                    placeholder(dl, pa, pb, 9.0f, f.name, mediaKind(f.name) == 2);
+                    unsigned tex = 0;
+                    int tw = 0, th = 0;
+                    const bool song = mediaKind(f.name) == 2;
+                    if (!song && remotePoster(id, f.key, tex, tw, th)) coverImage(dl, tex, tw, th, pa, pb, 9.0f);
+                    else placeholder(dl, pa, pb, 9.0f, f.name, song);
                     if (f.pos > 0 && f.dur > 0) {
                         dl->PushClipRect(pa, pb, true);
                         progressLine(dl, ImVec2(pa.x, pb.y - 3.5f), pb, float(f.pos / f.dur), kTeal, IM_COL32(0, 0, 0, 140));
@@ -1401,15 +1560,13 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 return hit;
             };
             if (!lib.recent.empty()) {
-                boldText(dl, 21.0f, ImVec2(L, y), kWhite, T("Recent"));
-                y += 38;
+                placeHeading(dl, L, y, T("Recent"), c.name);
                 for (const LinkFile& f : lib.recent)
                     if (fileRow(f, false)) open(f, -1);
                 y += 14;
             }
             if (lib.playlist.size() > 1) {
-                boldText(dl, 21.0f, ImVec2(L, y), kWhite, T("Playlist"));
-                y += 38;
+                placeHeading(dl, L, y, T("Playlist"), c.name);
                 for (size_t i = 0; i < lib.playlist.size(); ++i)
                     if (fileRow(lib.playlist[i], lib.playlist[i].current)) open(lib.playlist[i], int(i));
                 y += 14;
