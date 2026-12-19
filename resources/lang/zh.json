@@ -575,5 +575,12 @@
   "There is no picture to save.": "没有可存储的图片。",
   "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player 无权添加到照片。你可以在设置中允许。",
   "Picture saved to Photos.": "图片已存储到照片。",
-  "The picture couldn't be saved.": "无法存储图片。"
+  "The picture couldn't be saved.": "无法存储图片。",
+  "Unlock AirPlay and Google Cast": "解锁 AirPlay 和 Google Cast",
+  "Restore Purchase": "恢复购买",
+  "AirPlay and Google Cast are unlocked. Thank you!": "AirPlay 和 Google Cast 已解锁。谢谢!",
+  "The purchase is waiting for approval.": "购买正在等待批准。",
+  "No earlier purchase was found.": "未找到以前的购买。",
+  "The purchase couldn't be completed.": "无法完成购买。",
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "试用期已结束。你可以在下方解锁 AirPlay 和 Google Cast。"
 }

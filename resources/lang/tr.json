@@ -576,5 +576,12 @@
   "There is no picture to save.": "Kaydedilecek bir görüntü yok.",
   "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player'ın Fotoğraflar'a ekleme izni yok. Ayarlar'dan izin verebilirsiniz.",
   "Picture saved to Photos.": "Resim Fotoğraflar'a kaydedildi.",
-  "The picture couldn't be saved.": "Resim kaydedilemedi."
+  "The picture couldn't be saved.": "Resim kaydedilemedi.",
+  "Unlock AirPlay and Google Cast": "AirPlay ve Google Cast'in Kilidini Aç",
+  "Restore Purchase": "Satın Alımı Geri Yükle",
+  "AirPlay and Google Cast are unlocked. Thank you!": "AirPlay ve Google Cast açıldı. Teşekkürler!",
+  "The purchase is waiting for approval.": "Satın alma onay bekliyor.",
+  "No earlier purchase was found.": "Daha önce yapılmış bir satın alma bulunamadı.",
+  "The purchase couldn't be completed.": "Satın alma tamamlanamadı.",
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "Deneme süresi bitti. AirPlay ve Google Cast'in kilidini aşağıdan açabilirsiniz."
 }

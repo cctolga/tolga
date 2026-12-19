@@ -575,5 +575,12 @@
   "There is no picture to save.": "Er is geen afbeelding om te bewaren.",
   "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player mag niets aan Foto's toevoegen. Je kunt dit toestaan in Instellingen.",
   "Picture saved to Photos.": "Afbeelding bewaard in Foto's.",
-  "The picture couldn't be saved.": "De afbeelding kon niet worden bewaard."
+  "The picture couldn't be saved.": "De afbeelding kon niet worden bewaard.",
+  "Unlock AirPlay and Google Cast": "AirPlay en Google Cast ontgrendelen",
+  "Restore Purchase": "Aankoop herstellen",
+  "AirPlay and Google Cast are unlocked. Thank you!": "AirPlay en Google Cast zijn ontgrendeld. Bedankt!",
+  "The purchase is waiting for approval.": "De aankoop wacht op goedkeuring.",
+  "No earlier purchase was found.": "Er is geen eerdere aankoop gevonden.",
+  "The purchase couldn't be completed.": "De aankoop kon niet worden voltooid.",
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "De proefperiode is voorbij. Hieronder kun je AirPlay en Google Cast ontgrendelen."
 }

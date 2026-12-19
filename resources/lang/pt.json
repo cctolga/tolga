@@ -575,5 +575,12 @@
   "There is no picture to save.": "Não há nenhuma imagem para guardar.",
   "Tolga Player may not add to Photos. You can allow it in Settings.": "O Tolga Player não pode adicionar a Fotografias. Pode permitir nas Definições.",
   "Picture saved to Photos.": "Imagem guardada em Fotografias.",
-  "The picture couldn't be saved.": "Não foi possível guardar a imagem."
+  "The picture couldn't be saved.": "Não foi possível guardar a imagem.",
+  "Unlock AirPlay and Google Cast": "Desbloquear AirPlay e Google Cast",
+  "Restore Purchase": "Restaurar compra",
+  "AirPlay and Google Cast are unlocked. Thank you!": "O AirPlay e o Google Cast estão desbloqueados. Obrigado!",
+  "The purchase is waiting for approval.": "A compra aguarda aprovação.",
+  "No earlier purchase was found.": "Não foi encontrada nenhuma compra anterior.",
+  "The purchase couldn't be completed.": "Não foi possível concluir a compra.",
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "O período experimental terminou. Pode desbloquear o AirPlay e o Google Cast abaixo."
 }

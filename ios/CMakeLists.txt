@@ -20,12 +20,21 @@ file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt _proj REGEX "^project
 string(REGEX REPLACE ".*VERSION ([0-9.]+).*" "\\1" TOLGA_VERSION "${_proj}")
 project(TolgaIOS VERSION ${TOLGA_VERSION} LANGUAGES C CXX OBJC OBJCXX Swift)
 
+# Product > Archive: only the app goes into the archive (an App Store "iOS App Archive"); every
+# other target (the static libraries) stays out of it, or the archive is a "Generic Xcode Archive"
+set(CMAKE_XCODE_ATTRIBUTE_SKIP_INSTALL YES)
+# ... and with the app's debug symbols (dSYM), for App Store crash reports
+set(CMAKE_XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT "dwarf-with-dsym")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(TOLGA_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
 set(TOLGA_IOS_DEPS ${TOLGA_ROOT}/deps/ios)
 set(TOLGA_TEAM "" CACHE STRING "Apple Developer Team ID, for signing")
 set(TOLGA_BUNDLE_ID "app.tolga.player" CACHE STRING "The app's bundle identifier")
+# The App Store version of the iPhone app (its own numbering; the code still reports the desktop's
+# TOLGA_VERSION to the computers it talks to). Raise TOLGA_BUILD for every upload of the same version.
+set(TOLGA_IOS_VERSION "1.0" CACHE STRING "App Store version (CFBundleShortVersionString)")
 set(TOLGA_BUILD "1" CACHE STRING "Build number (CFBundleVersion)")
 
 if(NOT EXISTS ${TOLGA_IOS_DEPS}/xcframeworks/mpv.xcframework)
@@ -137,6 +146,7 @@ add_executable(tolga_ios MACOSX_BUNDLE
   CurlShim.mm
   LiveActivity/TolgaLiveShared.swift
   LiveActivity/TolgaLiveActivity.swift
+  TolgaStore.swift
   ${TOLGA_AIRPLAY_NONE})
 # the system texts (InfoPlist.strings) in each language, into <lang>.lproj in the app
 file(GLOB _lproj_strings ${CMAKE_CURRENT_SOURCE_DIR}/lproj/*.lproj/InfoPlist.strings)
@@ -161,7 +171,7 @@ target_include_directories(tolga_ios PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/curlshi
 target_link_libraries(tolga_ios PRIVATE imgui SDL3::SDL3 nlohmann_json::nlohmann_json ${TOLGA_XCFRAMEWORKS} ${TOLGA_AIRPLAY_LIB}
   "-framework UIKit" "-framework AVFoundation" "-framework AudioToolbox" "-framework CoreMedia"
   "-framework CoreVideo" "-framework VideoToolbox" "-framework CoreText" "-framework CoreGraphics"
-  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security" "-framework MediaPlayer" "-framework Vision" "-framework Photos"
+  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security" "-framework MediaPlayer" "-framework Vision" "-framework Photos" "-framework StoreKit"
   iconv z)
 target_compile_definitions(tolga_ios PRIVATE TOLGA_VERSION="${TOLGA_VERSION}" TOLGA_IOS=1)
 set_source_files_properties(TolgaIOS.mm CurlShim.mm IosLibrary.mm PhoneShare.mm IosDownloads.mm ${TOLGA_ROOT}/src/SubtitleOcrMac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
@@ -190,10 +200,12 @@ set_target_properties(tolga_ios PROPERTIES
   XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${TOLGA_TEAM}"
   XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
   XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "Apple Development"
-  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"              # iPhone and iPad
+  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"                # iPhone (1.0; on an iPad it opens as the iPhone app)
   XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET ${CMAKE_OSX_DEPLOYMENT_TARGET}
   XCODE_ATTRIBUTE_SUPPORTED_PLATFORMS "iphoneos iphonesimulator"
   XCODE_ATTRIBUTE_SUPPORTS_MACCATALYST NO
+  XCODE_ATTRIBUTE_SKIP_INSTALL NO                           # (Archive: the app is installed into it,
+  XCODE_ATTRIBUTE_INSTALL_PATH "$(LOCAL_APPS_DIR)"          #  under Products/Applications)
   XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks"
   XCODE_ATTRIBUTE_ENABLE_BITCODE NO
   # the app icon (ios-icon.svg drawn at 1024 px, in Assets.xcassets)
@@ -225,7 +237,7 @@ set_target_properties(tolga_live PROPERTIES
   XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${TOLGA_TEAM}"
   XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
   XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "Apple Development"
-  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"
   XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET 17.0
   XCODE_ATTRIBUTE_SUPPORTED_PLATFORMS "iphoneos iphonesimulator"
   XCODE_ATTRIBUTE_SWIFT_VERSION 5.0

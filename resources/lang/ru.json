@@ -575,5 +575,12 @@
   "There is no picture to save.": "Нет кадра для сохранения.",
   "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Player не может добавлять в Фото. Это можно разрешить в Настройках.",
   "Picture saved to Photos.": "Кадр сохранён в Фото.",
-  "The picture couldn't be saved.": "Не удалось сохранить кадр."
+  "The picture couldn't be saved.": "Не удалось сохранить кадр.",
+  "Unlock AirPlay and Google Cast": "Разблокировать AirPlay и Google Cast",
+  "Restore Purchase": "Восстановить покупку",
+  "AirPlay and Google Cast are unlocked. Thank you!": "AirPlay и Google Cast разблокированы. Спасибо!",
+  "The purchase is waiting for approval.": "Покупка ожидает подтверждения.",
+  "No earlier purchase was found.": "Предыдущая покупка не найдена.",
+  "The purchase couldn't be completed.": "Не удалось завершить покупку.",
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "Пробный период закончился. Ниже можно разблокировать AirPlay и Google Cast."
 }

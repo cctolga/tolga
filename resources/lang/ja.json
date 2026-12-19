@@ -575,5 +575,12 @@
   "There is no picture to save.": "保存できる画像がありません。",
   "Tolga Player may not add to Photos. You can allow it in Settings.": "Tolga Playerには写真への追加が許可されていません。設定で許可できます。",
   "Picture saved to Photos.": "画像を写真に保存しました。",
-  "The picture couldn't be saved.": "画像を保存できませんでした。"
+  "The picture couldn't be saved.": "画像を保存できませんでした。",
+  "Unlock AirPlay and Google Cast": "AirPlayとGoogle Castのロックを解除",
+  "Restore Purchase": "購入を復元",
+  "AirPlay and Google Cast are unlocked. Thank you!": "AirPlayとGoogle Castのロックが解除されました。ありがとうございます!",
+  "The purchase is waiting for approval.": "購入は承認待ちです。",
+  "No earlier purchase was found.": "以前の購入は見つかりませんでした。",
+  "The purchase couldn't be completed.": "購入を完了できませんでした。",
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "試用期間が終了しました。下でAirPlayとGoogle Castのロックを解除できます。"
 }

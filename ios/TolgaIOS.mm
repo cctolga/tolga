@@ -469,6 +469,18 @@ static void showOpenSubtitlesAccount() {
 
 // The computer's film on the lock screen and in the Dynamic Island (iOS 17; Swift:
 // LiveActivity/TolgaLiveActivity.swift, these its Objective-C names)
+// The App Store purchase of AirPlay and Google Cast (TolgaStore.swift; these its Objective-C names)
+@interface TolgaStore : NSObject
+@property(class, readonly) BOOL owned;
+@property(class, readonly) NSString* price;
+@property(class, readonly) BOOL busy;
+@property(class, readonly) NSString* result;
++ (void)start:(void (^)(void))onChange;
++ (void)buy;
++ (void)restore;
++ (void)clearResult;
+@end
+
 @interface TolgaLiveActivity : NSObject
 + (void)show:(NSString*)title subtitle:(NSString*)subtitle paused:(BOOL)paused position:(double)position
     duration:(double)duration commandUrl:(NSString*)commandUrl playLabel:(NSString*)playLabel pauseLabel:(NSString*)pauseLabel;
@@ -1105,6 +1117,9 @@ std::string fitText(const std::string& text, float size, float maxW);   // (belo
 void panelRect(ImVec2 size, const SDL_Rect& safe, ImVec2& a, ImVec2& b);
 void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now);
 void setFill(bool fill, Uint64 now);
+std::string storePrice();   // the App Store purchase (TolgaStore.swift): its price, "…" while busy
+void storeBuy();
+void storeRestore();
 void savePicture(Uint64 now);
 
 const ImU32 kAccent = IM_COL32(10, 132, 255, 255);        // the system's blue: what is chosen
@@ -1188,7 +1203,7 @@ void startCastTo(const AirPlayTarget& d, Uint64 now) {
     const PlayerState& st = g->player.state();
     if (!g->airplay) return;
     if (!g->airplay->castingAllowed()) {
-        g->note = T("AirPlay trial ended");
+        g->note = T("The trial has ended. You can unlock AirPlay and Google Cast below.");
         g->noteUntil = now + 3000;
         return;
     }
@@ -2282,6 +2297,20 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
             if (lic.state == LicenseInfo::State::Trial) {
                 header(lic.trialDaysLeft == 1 ? T("AirPlay trial: 1 day left")
                                               : TF("AirPlay trial: {} days left", {std::to_string(lic.trialDaysLeft)}).c_str());
+            } else if (lic.state == LicenseInfo::State::Expired) {
+                header(T("AirPlay trial ended"));
+            }
+            // (in the trial and after it) bought once in the App Store, on all of the user's devices
+            if (lic.state == LicenseInfo::State::Trial || lic.state == LicenseInfo::State::Expired) {
+                const std::string price = storePrice();
+                if (row(T("Unlock AirPlay and Google Cast"), false, price.empty() ? nullptr : price.c_str())) {
+                    std::fprintf(stderr, "[store] buy tapped (price %s)\n", price.c_str());
+                    storeBuy();
+                }
+                if (row(T("Restore Purchase"), false)) {
+                    std::fprintf(stderr, "[store] restore tapped\n");
+                    storeRestore();
+                }
             }
         }
     } else if (g->panel == 7) {   // Files, while a film plays: another one from here, a computer or the network
@@ -4440,6 +4469,24 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     if (g->airplay) {
         g->airplay->start();
         std::fprintf(stderr, "[ios] AirPlay module: on\n");
+        // bought in the App Store: AirPlay and Google Cast unlocked (told again when it changes)
+        [TolgaStore start:^{
+            if (!g || !g->airplay) return;
+            g->airplay->setStorePurchase(TolgaStore.owned);
+            const std::string r = TolgaStore.result.UTF8String ?: "";
+            if (!r.empty()) {
+                [TolgaStore clearResult];
+                const char* text = r == "bought" || r == "restored" ? "AirPlay and Google Cast are unlocked. Thank you!"
+                                 : r == "pending" ? "The purchase is waiting for approval."
+                                 : r == "none" ? "No earlier purchase was found."
+                                 : r == "failed" ? "The purchase couldn't be completed." : nullptr;
+                if (text) {
+                    g->note = T(text);
+                    g->noteUntil = SDL_GetTicks() + 4000;
+                }
+            }
+            g->drawFrames = std::max(g->drawFrames, 30);
+        }];
     } else {
         std::fprintf(stderr, "[ios] AirPlay module: not in this build\n");
     }
@@ -4454,6 +4501,10 @@ static double mpvClock() {
 }
 
 namespace {
+std::string storePrice() { return TolgaStore.busy ? "…" : std::string(TolgaStore.price.UTF8String ?: ""); }
+void storeBuy() { [TolgaStore buy]; }
+void storeRestore() { [TolgaStore restore]; }
+
 // The picture on the screen now (the video's own, without the controls or subtitles' panel),
 // into Photos: mpv's snapshot to a file, then added (asking for permission to add the first time).
 void savePicture(Uint64 now) {

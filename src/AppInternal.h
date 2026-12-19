@@ -62,6 +62,7 @@ public:
         error = T("This build has no AirPlay.");
         return false;
     }
+    void setStorePurchase(bool) override {}
     void shutdown() override {}
 };
 

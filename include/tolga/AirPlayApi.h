@@ -134,6 +134,9 @@ public:
     virtual LicenseInfo license() const = 0;
     virtual bool castingAllowed() const = 0;
     virtual bool activate(const std::string& key, std::string& error) = 0;
+    // iOS: whether the App Store purchase (AirPlay and Google Cast) is owned, as StoreKit says;
+    // owned makes license() Licensed. Ignored on the other platforms (API 3).
+    virtual void setStorePurchase(bool owned) = 0;
 
     // Stops discovery and casting; called once before exit.
     virtual void shutdown() = 0;
