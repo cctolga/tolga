@@ -893,7 +893,7 @@ static void askForgetComputer(const std::string& id, const std::string& name, bo
     [alert addAction:[UIAlertAction actionWithTitle:[NSString stringWithUTF8String:T("Forget This Computer")]
                                               style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
         std::fprintf(stderr, "[link] forgot %s (%s)\n", cname.c_str(), cid.substr(0, 8).c_str());
-        if (g->link) g->link->forget(cid);
+        if (g->link) g->link->unpair(cid, phoneshare::id());   // (the computer told too: the link ends both ways)
         if (g->linkPage == cid) {
             g->linkPage.clear();
             g->compScroll = 0.0f;
@@ -1830,6 +1830,21 @@ void tickShare(Uint64 now) {
             std::fprintf(stderr, "[share] recent %s taken off by a computer%s\n", c.value.c_str(), gone ? "" : " (not ours now)");
             g->recentRead = false;
             g->shareFilesAt = 0;
+        } else if (c.name == "unpair") {   // a computer took this phone off its list: taken off here too
+            std::string name;
+            for (const LinkComputer& k : g->link->computers())
+                if (k.id == c.value) name = k.name;
+            std::fprintf(stderr, "[share] %s took this phone off its list: taken off here too\n",
+                         name.empty() ? c.value.substr(0, 8).c_str() : name.c_str());
+            if (name.empty()) continue;
+            g->link->forget(c.value);
+            if (g->linkPage == c.value) {
+                g->linkPage.clear();
+                g->compScroll = 0.0f;
+            }
+            if (g->filesComputer == c.value) g->filesComputer.clear();
+            g->note = TF("{} removed this phone.", {name});
+            g->noteUntil = now + 4000;
         } else if (c.name == "clearrecent") {
             std::fprintf(stderr, "[share] a computer cleared the recent list\n");
             library::clear();

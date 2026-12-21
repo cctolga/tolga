@@ -46,6 +46,7 @@ struct OverlayActions {
     LinkFile phonePlay;               // Network: one of a phone's files, played here (its key; "" none)
     std::string phonePlayFrom;        //  ... the phone's ID
     std::string phoneForget;          // Network: a phone no longer listed
+    bool        phoneAddOpened = false;   // the home screen's "Add" (a phone's code shown)
     std::string phoneBrowse;          // Network: a folder of the phone's listed ("/": its folders themselves)
     std::string sendToPhone;          // the cast menu: the film goes on on this phone (its ID)
     std::string forgetRecent;         // the home screen: a recent file no longer listed
@@ -303,6 +304,7 @@ public:
         std::vector<HomeItem> recent;
         int hero = -1;                   // the one left halfway, big on top (an index into recent)
         std::vector<std::pair<std::string, std::string>> phones;   // on: ID, name
+        std::vector<std::pair<std::string, std::string>> phonesOff;   // paired but off now: ID, name
     };
     void setHome(HomeView v) { m_home = std::move(v); }
     // the last playlist, offered on the idle screen: "" = none; `count` e.g. "3 / 10"
@@ -445,6 +447,8 @@ private:
     void drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out);
     void drawTitleBar(const PlayerState& st);
     void drawCloseButton(OverlayActions& out);
+    void drawAddPhoneDialog(OverlayActions& out);
+    void drawForgetPhoneDialog(OverlayActions& out);
     float topInset() const {
         if (m_fullscreen) return 0.0f;
         return m_customChrome ? kChromeH : m_titlebarOverlay ? 28.0f : 0.0f;
@@ -584,6 +588,9 @@ private:
     std::string m_remoteToken;
     std::string m_remoteUrl, m_remoteProblem;
     bool m_remotePhone = false;
+    bool m_addPhoneOpen = false;      // the home screen's "Add": this computer's code, for a phone to scan
+    size_t m_addPhoneSeen = 0;        // ... the phones that were on when it opened (one more: it closes)
+    std::string m_forgetPhoneId, m_forgetPhoneName;   // a phone's "x" on the home screen: asked first
     std::vector<unsigned char> m_qr;  // the QR code of m_remoteUrl: m_qrSize x m_qrSize, 1 = dark
     int m_qrSize = 0;
     void saveRemote();

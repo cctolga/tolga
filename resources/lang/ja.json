@@ -589,5 +589,13 @@
   "To connect again, scan the code on the computer once more.": "再接続するには、コンピュータのコードをもう一度読み取ってください。",
   "Connect to a Computer...": "コンピュータに接続...",
   "Add": "追加",
-  "Tolga Player on your Mac or PC": "MacまたはPCのTolga Player"
+  "Tolga Player on your Mac or PC": "MacまたはPCのTolga Player",
+  "iPhone and iPad": "iPhoneとiPad",
+  "Connect an iPhone or iPad...": "iPhoneまたはiPadを接続...",
+  "Its videos here, this computer's on the phone, the phone as the remote": "iPhoneのビデオをここで、このコンピュータのビデオをiPhoneで、iPhoneをリモコンに",
+  "Connect an iPhone or iPad": "iPhoneまたはiPadを接続",
+  "Preparing...": "準備中...",
+  "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "iPhoneでTolga Playerを開き、「コンピュータに接続」（または「追加」）をタップして、このコードにカメラを向けてください。iPhoneはこのコンピュータと同じネットワークにある必要があります。",
+  "To connect it again, scan this computer's code with the phone once more.": "再接続するには、このコンピュータのコードをもう一度iPhoneで読み取ってください。",
+  "{} removed this phone.": "{} がこのiPhoneを削除しました。"
 }

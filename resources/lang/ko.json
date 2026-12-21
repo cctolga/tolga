@@ -589,5 +589,13 @@
   "To connect again, scan the code on the computer once more.": "다시 연결하려면 컴퓨터의 코드를 다시 스캔하세요.",
   "Connect to a Computer...": "컴퓨터에 연결...",
   "Add": "추가",
-  "Tolga Player on your Mac or PC": "Mac 또는 PC의 Tolga Player"
+  "Tolga Player on your Mac or PC": "Mac 또는 PC의 Tolga Player",
+  "iPhone and iPad": "iPhone 및 iPad",
+  "Connect an iPhone or iPad...": "iPhone 또는 iPad 연결...",
+  "Its videos here, this computer's on the phone, the phone as the remote": "휴대폰의 비디오는 여기서, 이 컴퓨터의 비디오는 휴대폰에서, 휴대폰은 리모컨으로",
+  "Connect an iPhone or iPad": "iPhone 또는 iPad 연결",
+  "Preparing...": "준비 중...",
+  "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "휴대폰에서 Tolga Player를 열고 컴퓨터에 연결(또는 추가)을 탭한 다음 카메라로 이 코드를 비추세요. 휴대폰은 이 컴퓨터와 같은 네트워크에 있어야 합니다.",
+  "To connect it again, scan this computer's code with the phone once more.": "다시 연결하려면 휴대폰으로 이 컴퓨터의 코드를 다시 스캔하세요.",
+  "{} removed this phone.": "{}에서 이 휴대폰을 삭제했습니다."
 }

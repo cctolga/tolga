@@ -871,7 +871,7 @@ int App::run(int argc, char** argv) {
                     if (!known && (askedAt == 0 || SDL_GetTicks() - askedAt > 30000)) {
                         askedAt = SDL_GetTicks() | 1;
                         std::fprintf(stderr, "[phones] a phone offers its files at %s\n", c.value.c_str());
-                        phones->pair(c.value);
+                        phones->pair(c.value, true);
                     }
                 }
                 // a paired device showing our recent files with its own: one taken off its list
@@ -883,6 +883,15 @@ int App::run(int argc, char** argv) {
                     std::fprintf(stderr, "[recent] a paired device took %s off the list%s\n", c.value.c_str(),
                                  gone.empty() ? " (not one of ours now)" : "");
                     if (!gone.empty()) act.forgetRecent = gone;
+                }
+                // a phone took this computer off its list: it is taken off here too (`value`: the phone's ID)
+                else if (c.name == "unpair") {
+                    std::string name;
+                    for (const LinkComputer& ph : phones->computers())
+                        if (ph.id == c.value) name = ph.name;
+                    std::fprintf(stderr, "[phones] %s took this computer off its list: taken off here too\n",
+                                 name.empty() ? c.value.substr(0, 8).c_str() : name.c_str());
+                    if (!name.empty()) phones->forget(c.value);
                 }
                 else if (c.name == "clearrecent") {
                     std::fprintf(stderr, "[recent] a paired device cleared the list\n");

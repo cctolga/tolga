@@ -99,13 +99,19 @@ public:
     // "tolgaplayer://link?u=..." (from the computer's remote page), or the remote's address
     // itself ("http://<ip>:<port>/<secret>/", its QR code scanned in the app): the computer is
     // asked who it is and kept. Done on the worker; pairingResult() says how it went.
-    void pair(const std::string& appUrl);
+    void pair(const std::string& appUrl, bool automatic = false);   // automatic: a phone that announced itself
     // "" while it runs or before any; else the computer's name, or an error (ok false)
     struct PairResult { bool done = false, ok = false; std::string text, id; };
     PairResult pairingResult() const;
 
     std::vector<LinkComputer> computers() const;
     void forget(const std::string& id);
+    // Taken off here, and the other side told ("unpair", with `selfId`: who we are there), so
+    // the link ends both ways. When it can't be told now (off), it is told when it answers again
+    // (kept in the file till then); an automatic pairing with it (its announcing) is refused
+    // meanwhile. A pairing the user makes (a code scanned), or clearForgotten(), ends that.
+    void unpair(const std::string& id, const std::string& selfId);
+    void clearForgotten();
 
     // the computer whose page is open: its state and library kept fresh (about once a second;
     // `slow`: every 5 s, for a card that only says what plays there). A phone's Photos and
@@ -157,10 +163,12 @@ public:
 
 private:
     struct Job {
-        enum Kind { Pair, Command, Browse, Thumb } kind;
+        enum Kind { Pair, Command, Browse, Thumb, Unpair } kind;
         std::string url, id, name, value, style;
         double pos = -1.0, dur = -1.0;
+        bool automatic = false;   // Pair: a phone's announcing (not a code the user scanned)
     };
+    bool tellUnpaired(const LinkComputer& c, const std::string& selfId);   // "unpair" sent: it answered
     void worker();
     void load();
     void save() const;   // (m_mutex held)
@@ -175,6 +183,7 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable m_cv;
     std::vector<LinkComputer> m_computers;
+    std::vector<std::pair<LinkComputer, std::string>> m_forgotten;   // unpaired, not told yet: it, and who we are there
     std::deque<Job> m_jobs;
     std::string m_watch;
     bool m_watchSlow = false;

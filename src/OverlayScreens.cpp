@@ -734,39 +734,107 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
         y += 54 + 12;
     }
 
-    // ---- the user's phones that are on: their files (in Files)
-    for (size_t i = 0; i < m_home.phones.size(); ++i) {
-        const auto& [id, name] = m_home.phones[i];
-        const ImVec2 r0{L, y}, r1{R, y + 62};
-        ImGui::PushID(int(i) + 300);
-        ImGui::SetCursorScreenPos(r0);
-        if (ImGui::InvisibleButton("##phonecard", {W, 62})) {
-            m_netOpen = true;
-            m_netPath.clear();
-            m_netServer.clear();
-            m_phone = id;
-            m_phoneTab = 0;
-            m_phoneTree.clear();
-            m_phoneOpen.clear();
-            m_phoneAsking = false;
+    // ---- the user's phones: a heading with "+ Add" (this computer's code, for a phone to scan:
+    // no need to open a file and Settings first); those that are on, their files (in Files).
+    // None on: one card that says how.
+    {
+        auto openAdd = [&] {
+            m_addPhoneOpen = true;
+            m_addPhoneSeen = m_home.phones.size();
+            out.phoneAddOpened = true;
+            if (!m_remoteOn) {   // (the code needs the remote link on: turned on here)
+                m_remoteOn = true;
+                if (m_remoteToken.empty()) m_remoteToken = newRemoteToken();
+                saveRemote();
+                out.remoteChanged = true;
+            }
+            std::fprintf(stderr, "[home] add a phone: the code shown (remote link %s)\n", out.remoteChanged ? "turned on" : "on");
             poke();
+        };
+        y += 4.0f;
+        bold(pd, 21.0f, {L, y}, TC(255, 255, 255, 240), T("iPhone and iPad"));
+        if (!m_home.phones.empty() || !m_home.phonesOff.empty()) {
+            const char* add = T("Add");
+            const float aw = 14 + 12 + 6 + font->CalcTextSizeA(15.0f, FLT_MAX, 0, add).x + 14, ah = 32;
+            const ImVec2 aa{R - aw, y - 4}, ab{R, y - 4 + ah};
+            ImGui::SetCursorScreenPos(aa);
+            if (ImGui::InvisibleButton("##addphone", {aw, ah})) openAdd();
+            const bool h = ImGui::IsItemHovered();
+            if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            pd->AddRectFilled(aa, ab, h ? TC(20, 66, 64, 255) : TC(14, 46, 45, 255), ah * 0.5f);
+            const ImVec2 pc{aa.x + 14 + 6, aa.y + ah * 0.5f};
+            pd->AddLine({pc.x - 6, pc.y}, {pc.x + 6, pc.y}, teal, 2.0f);
+            pd->AddLine({pc.x, pc.y - 6}, {pc.x, pc.y + 6}, teal, 2.0f);
+            pd->AddText(font, 15.0f, {aa.x + 14 + 12 + 6, aa.y + (ah - 15.0f) * 0.5f - 1}, teal, add);
         }
-        const bool h = ImGui::IsItemHovered();
-        ImGui::PopID();
-        if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        pd->AddRectFilled(r0, r1, h ? cardHi : card, 16.0f);
-        const ImVec2 ic{L + 14 + 20, y + 31};
-        pd->AddRectFilled({ic.x - 20, ic.y - 20}, {ic.x + 20, ic.y + 20}, TC(14, 46, 45, 255), 11.0f);
-        pd->AddRect({ic.x - 6, ic.y - 10}, {ic.x + 6, ic.y + 10}, teal, 3.0f, 0, 1.8f);
-        pd->AddLine({ic.x - 2, ic.y + 6.5f}, {ic.x + 2, ic.y + 6.5f}, teal, 1.8f);
-        bold(pd, 16.0f, {L + 68, y + 12}, TC(255, 255, 255, 240), fit(name, 16.0f, W - 110).c_str());
-        pd->AddText(font, 13.5f, {L + 68, y + 34}, grey, T("Its videos and music"));
-        const ImVec2 cv{R - 22, y + 31};
-        pd->AddLine({cv.x - 4, cv.y - 6}, {cv.x + 2, cv.y}, grey, 2.0f);
-        pd->AddLine({cv.x + 2, cv.y}, {cv.x - 4, cv.y + 6}, grey, 2.0f);
-        y += 62 + 10;
+        y += 38.0f;
+        if (m_home.phones.empty() && m_home.phonesOff.empty()) {
+            const ImVec2 r0{L, y}, r1{R, y + 62};
+            ImGui::SetCursorScreenPos(r0);
+            if (ImGui::InvisibleButton("##addphonecard", {W, 62})) openAdd();
+            const bool h = ImGui::IsItemHovered();
+            if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            pd->AddRectFilled(r0, r1, h ? cardHi : card, 16.0f);
+            const ImVec2 ic{L + 14 + 20, y + 31};
+            pd->AddRectFilled({ic.x - 20, ic.y - 20}, {ic.x + 20, ic.y + 20}, TC(14, 46, 45, 255), 11.0f);
+            pd->AddLine({ic.x - 7, ic.y}, {ic.x + 7, ic.y}, teal, 2.0f);
+            pd->AddLine({ic.x, ic.y - 7}, {ic.x, ic.y + 7}, teal, 2.0f);
+            bold(pd, 16.0f, {L + 68, y + 12}, TC(255, 255, 255, 240), fit(T("Connect an iPhone or iPad..."), 16.0f, W - 110).c_str());
+            pd->AddText(font, 13.5f, {L + 68, y + 34}, grey,
+                        fit(T("Its videos here, this computer's on the phone, the phone as the remote"), 13.5f, W - 110).c_str());
+            const ImVec2 cv{R - 22, y + 31};
+            pd->AddLine({cv.x - 4, cv.y - 6}, {cv.x + 2, cv.y}, grey, 2.0f);
+            pd->AddLine({cv.x + 2, cv.y}, {cv.x - 4, cv.y + 6}, grey, 2.0f);
+            y += 62 + 10;
+        }
+        // each phone: on, its files (in Files); off, greyed. Its "x" forgets it (asked first).
+        const size_t nOn = m_home.phones.size();
+        for (size_t i = 0; i < nOn + m_home.phonesOff.size(); ++i) {
+            const bool on = i < nOn;
+            const auto& [id, name] = on ? m_home.phones[i] : m_home.phonesOff[i - nOn];
+            const ImVec2 r0{L, y}, r1{R, y + 62};
+            const ImVec2 xc{R - 30, y + 31};
+            ImGui::PushID(int(i) + 300);
+            ImGui::SetCursorScreenPos({xc.x - 18, xc.y - 18});
+            const bool xClick = ImGui::InvisibleButton("##forgetphone", {36, 36});
+            const bool xHov = ImGui::IsItemHovered();
+            ImGui::SetCursorScreenPos(r0);
+            ImGui::SetNextItemAllowOverlap();
+            const bool cardClick = ImGui::InvisibleButton("##phonecard", {W - 56, 62});
+            const bool h = ImGui::IsItemHovered() && on;
+            ImGui::PopID();
+            if (xClick) {
+                m_forgetPhoneId = id;
+                m_forgetPhoneName = name;
+                std::fprintf(stderr, "[home] forget %s? asked\n", name.c_str());
+            } else if (cardClick && on) {
+                m_netOpen = true;
+                m_netPath.clear();
+                m_netServer.clear();
+                m_phone = id;
+                m_phoneTab = 0;
+                m_phoneTree.clear();
+                m_phoneOpen.clear();
+                m_phoneAsking = false;
+                poke();
+            }
+            if (h || xHov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            pd->AddRectFilled(r0, r1, h ? cardHi : card, 16.0f);
+            const ImVec2 ic{L + 14 + 20, y + 31};
+            const ImU32 ink = on ? teal : grey;
+            pd->AddRectFilled({ic.x - 20, ic.y - 20}, {ic.x + 20, ic.y + 20}, on ? TC(14, 46, 45, 255) : TC(255, 255, 255, 18), 11.0f);
+            pd->AddRect({ic.x - 6, ic.y - 10}, {ic.x + 6, ic.y + 10}, ink, 3.0f, 0, 1.8f);
+            pd->AddLine({ic.x - 2, ic.y + 6.5f}, {ic.x + 2, ic.y + 6.5f}, ink, 1.8f);
+            bold(pd, 16.0f, {L + 68, y + 12}, on ? TC(255, 255, 255, 240) : grey, fit(name, 16.0f, W - 130).c_str());
+            pd->AddText(font, 13.5f, {L + 68, y + 34}, grey, on ? T("Its videos and music") : T("Off"));
+            pd->AddCircleFilled(xc, 15.0f, xHov ? TC(255, 255, 255, 40) : TC(255, 255, 255, 16), 28);
+            pd->AddLine({xc.x - 5, xc.y - 5}, {xc.x + 5, xc.y + 5}, grey, 1.8f);
+            pd->AddLine({xc.x - 5, xc.y + 5}, {xc.x + 5, xc.y - 5}, grey, 1.8f);
+            if (xHov) ImGui::SetTooltip("%s", T("Forget This Phone"));
+            y += 62 + 10;
+        }
+        y += 6;
     }
-    if (!m_home.phones.empty()) y += 6;
 
     // ---- the recent files
     bool anyRow = false;
@@ -1165,6 +1233,147 @@ void Overlay::drawNextUp(OverlayActions& out) {
     if (pillButton(T("Cancel"), {p0.x + 16 + playW + 10, p1.y - 44}, 32.0f)) out.nextCancel = true;
     if (ImGui::IsWindowHovered()) m_hoveringPanel = true;
     ImGui::End();
+}
+
+// A phone's "x" on the home screen: forgotten here once confirmed (its link to this computer
+// ends; to have it again, the phone scans this computer's code once more).
+void Overlay::drawForgetPhoneDialog(OverlayActions& out) {
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0, 0, 0, 0.45f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::Begin("##forgetphone_dim", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    const ImVec2 dlg{std::min(420.0f, size.x - 40.0f), 168.0f};
+    ImGui::SetNextWindowPos({(size.x - dlg.x) * 0.5f, (size.y - dlg.y) * 0.5f});
+    ImGui::SetNextWindowSize(dlg);
+    ImGui::SetNextWindowFocus();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.10f, 0.10f, 0.12f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, TV(1, 1, 1, 0.10f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {22, 20});
+    ImGui::Begin("##forgetphone", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    m_hoveringPanel = true;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const std::string title = TF("Forget {}?", {m_forgetPhoneName});
+    dl->AddText(ImGui::GetFont(), 18.0f, ImGui::GetCursorScreenPos(), TC(255, 255, 255, 245), title.c_str());
+    ImGui::Dummy({0, 30});
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + dlg.x - 44);
+    ImGui::TextColored(TV(1, 1, 1, 0.65f), "%s", T("To connect it again, scan this computer's code with the phone once more."));
+    ImGui::PopTextWrapPos();
+    ImGui::SetCursorPos({dlg.x - 22 - 100 - 10 - 150, dlg.y - 20 - 32});
+    const ImVec2 bsz{100, 32};
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 16.0f);
+    ImGui::PushStyleColor(ImGuiCol_Button, TV(1, 1, 1, 0.08f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, TV(1, 1, 1, 0.14f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, TV(1, 1, 1, 0.20f));
+    bool done = ImGui::Button(T("Cancel"), bsz) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    ImGui::PopStyleColor(3);
+    ImGui::SameLine(0, 10);
+    ImGui::PushStyleColor(ImGuiCol_Button, TV(0.75f, 0.22f, 0.22f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, TV(0.85f, 0.28f, 0.28f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, TV(0.65f, 0.18f, 0.18f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+    if (ImGui::Button(T("Forget This Phone"), {150, 32})) {
+        std::fprintf(stderr, "[home] forgot %s (%s)\n", m_forgetPhoneName.c_str(), m_forgetPhoneId.substr(0, 8).c_str());
+        out.phoneForget = m_forgetPhoneId;
+        done = true;
+    }
+    ImGui::PopStyleColor(4);
+    ImGui::PopStyleVar();
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
+    if (done) m_forgetPhoneId.clear();
+}
+
+// The home screen's "Add": this computer's code, large, for the phone to scan (in Tolga Player
+// there: Add; or with the camera). Closes by itself when one more phone comes on.
+void Overlay::drawAddPhoneDialog(OverlayActions& out) {
+    (void)out;
+    if (m_home.phones.size() > m_addPhoneSeen) {
+        std::fprintf(stderr, "[home] add a phone: one more is on, the code closed\n");
+        m_addPhoneOpen = false;
+        return;
+    }
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({0, 0});
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0, 0, 0, 0.55f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::Begin("##addphone_dim", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    const bool outside = ImGui::IsWindowHovered() && ImGui::IsMouseClicked(0);
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    const float side = std::min(260.0f, size.y - 300.0f);
+    const ImVec2 dlg{std::min(440.0f, size.x - 40.0f), side + 230.0f};
+    const ImVec2 d0{(size.x - dlg.x) * 0.5f, (size.y - dlg.y) * 0.5f};
+    ImGui::SetNextWindowPos(d0);
+    ImGui::SetNextWindowSize(dlg);
+    ImGui::SetNextWindowFocus();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, TV(0.10f, 0.10f, 0.12f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, TV(1, 1, 1, 0.10f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 16.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {24, 22});
+    ImGui::Begin("##addphone", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    m_hoveringPanel = true;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float inner = dlg.x - 48;
+    const char* title = T("Connect an iPhone or iPad");
+    const ImVec2 ts = font->CalcTextSizeA(20.0f, FLT_MAX, 0, title);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    dl->AddText(font, 20.0f, {p.x + (inner - ts.x) * 0.5f, p.y}, TC(255, 255, 255, 245), title);
+    dl->AddText(font, 20.0f, {p.x + (inner - ts.x) * 0.5f + 0.6f, p.y}, TC(255, 255, 255, 245), title);
+    ImGui::Dummy({inner, 36});
+    const ImVec2 q0{p.x + (inner - side) * 0.5f, ImGui::GetCursorScreenPos().y};
+    if (!m_remoteProblem.empty() || m_qrSize <= 0) {
+        // (no code yet: the link is starting, or can't)
+        dl->AddRectFilled(q0, {q0.x + side, q0.y + side}, TC(255, 255, 255, 14), 14.0f);
+        const std::string why = m_remoteProblem.empty() ? std::string(T("Preparing...")) : std::string(T(m_remoteProblem.c_str()));
+        ImGui::SetCursorScreenPos({q0.x + 16, q0.y + side * 0.5f - 20});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + side - 32);
+        ImGui::TextColored(TV(1, 1, 1, 0.7f), "%s", why.c_str());
+        ImGui::PopTextWrapPos();
+    } else {
+        // black on white with its quiet border (as in Settings > Phone Remote)
+        dl->AddRectFilled(q0, {q0.x + side, q0.y + side}, IM_COL32(255, 255, 255, 255), 14.0f);
+        const float cell = std::floor(side / float(m_qrSize + 8) * 4.0f) / 4.0f;
+        const float o = (side - cell * m_qrSize) * 0.5f;
+        for (int yy = 0; yy < m_qrSize; ++yy)
+            for (int xx = 0; xx < m_qrSize; ++xx)
+                if (m_qr[size_t(yy * m_qrSize + xx)])
+                    dl->AddRectFilled({q0.x + o + xx * cell, q0.y + o + yy * cell}, {q0.x + o + (xx + 1) * cell, q0.y + o + (yy + 1) * cell},
+                                      IM_COL32(0, 0, 0, 255));
+    }
+    ImGui::SetCursorScreenPos({p.x, q0.y + side + 16});
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + inner);
+    ImGui::TextColored(TV(1, 1, 1, 0.75f), "%s",
+                       T("Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. "
+                         "The phone has to be on the same network as this computer."));
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy({0, 10});
+    const ImVec2 bsz{110, 32};
+    ImGui::SetCursorPosX((dlg.x - bsz.x) * 0.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 16.0f);
+    ImGui::PushStyleColor(ImGuiCol_Button, TV(1, 1, 1, 0.08f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, TV(1, 1, 1, 0.14f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, TV(1, 1, 1, 0.20f));
+    if (ImGui::Button(T("Close"), bsz) || ImGui::IsKeyPressed(ImGuiKey_Escape) || outside) m_addPhoneOpen = false;
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar();
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
 }
 
 void Overlay::drawUrlDialog(OverlayActions& out) {

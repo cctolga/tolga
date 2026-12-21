@@ -478,7 +478,8 @@ void App::tickPhones(const OverlayActions& act) {
     const Uint64 now = SDL_GetTicks();
     pendingStyle.tick(player, st, now);
     phones->watch(overlay.networkOpen() ? overlay.phonePage() : std::string());
-    if (!act.phoneForget.empty()) phones->forget(act.phoneForget);
+    if (!act.phoneForget.empty()) phones->unpair(act.phoneForget, tolgalink::computerId(configDir));   // (the phone told too)
+    if (act.phoneAddOpened) phones->clearForgotten();   // (adding one on purpose: one taken off may come back)
     if (!act.phoneBrowse.empty() && !overlay.phonePage().empty()) {   // (a folder of the phone's, in Files)
         std::fprintf(stderr, "[phones] listing a folder of the phone's: %s\n", act.phoneBrowse.c_str());
         phones->browse(overlay.phonePage(), act.phoneBrowse == "/" ? std::string() : act.phoneBrowse);
@@ -796,6 +797,8 @@ Overlay::HomeView App::homeView() {
         if (ph.online) {
             v.phones.push_back({ph.id, ph.name});
             names[ph.id] = ph.name;
+        } else {
+            v.phonesOff.push_back({ph.id, ph.name});   // (listed too: it can be removed there)
         }
     // the recent files of the phones paired (one user: one list), each streamed from there
     for (const auto& [id, list] : phones->recents()) {

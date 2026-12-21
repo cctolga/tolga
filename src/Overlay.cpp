@@ -384,6 +384,10 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     if (m_aboutOpen && !wantPin && !m_licenseOpen) drawAbout(airplay, out);
     if (m_nextSecs >= 0 && !st.idle && !wantPin) drawNextUp(out);
     if (m_urlOpen && !wantPin) drawUrlDialog(out);
+    if (m_addPhoneOpen && st.idle && !wantPin && !m_netOpen) drawAddPhoneDialog(out);
+    else m_addPhoneOpen = false;
+    if (!m_forgetPhoneId.empty() && st.idle && !wantPin && !m_netOpen) drawForgetPhoneDialog(out);
+    else m_forgetPhoneId.clear();
     if (m_netOpen && !wantPin) drawNetworkDialog(out);
     drawToast();
     return out;

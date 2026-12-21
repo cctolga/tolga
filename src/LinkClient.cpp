@@ -347,6 +347,15 @@ void LinkClient::load() {
             k.port = c.value("port", 0);
             if (!k.id.empty() && isToken(k.token)) m_computers.push_back(k);
         }
+        for (const auto& c : j.value("forgotten", nlohmann::json::array())) {
+            LinkComputer k;
+            k.id = c.value("id", "");
+            k.name = c.value("name", "");
+            k.token = c.value("token", "");
+            k.host = c.value("host", "");
+            k.port = c.value("port", 0);
+            if (!k.id.empty() && isToken(k.token)) m_forgotten.push_back({k, c.value("self", "")});
+        }
     } catch (...) {
     }
 }
@@ -357,23 +366,53 @@ void LinkClient::save() const {
     for (const LinkComputer& c : m_computers)
         list.push_back({{"id", c.id}, {"name", c.name}, {"os", c.os}, {"version", c.version}, {"token", c.token},
                         {"host", c.host}, {"port", c.port}});
+    nlohmann::json gone = nlohmann::json::array();
+    for (const auto& [c, self] : m_forgotten)
+        gone.push_back({{"id", c.id}, {"name", c.name}, {"token", c.token}, {"host", c.host}, {"port", c.port}, {"self", self}});
     const std::string tmp = m_file + ".tmp";
     {
         std::ofstream out(utf8Path(tmp), std::ios::trunc);
-        out << nlohmann::json{{"computers", list}}.dump(1);
+        out << nlohmann::json{{"computers", list}, {"forgotten", gone}}.dump(1);
         if (!out) return;
     }
     std::error_code ec;
     std::filesystem::rename(utf8Path(tmp), utf8Path(m_file), ec);
 }
 
-void LinkClient::pair(const std::string& appUrl) {
+void LinkClient::pair(const std::string& appUrl, bool automatic) {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_pair = {};
-        m_jobs.push_back({Job::Pair, appUrl, "", "", ""});
+        Job j{Job::Pair, appUrl, "", "", ""};
+        j.automatic = automatic;
+        m_jobs.push_back(j);
     }
     m_cv.notify_all();
+}
+
+void LinkClient::unpair(const std::string& id, const std::string& selfId) {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        Job j{Job::Unpair, "", id, "", selfId};
+        m_jobs.push_back(j);
+    }
+    m_cv.notify_all();
+}
+
+void LinkClient::clearForgotten() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_forgotten.empty()) return;
+    std::fprintf(stderr, "[link] %zu unpaired one(s) not told: let go (added again on purpose)\n", m_forgotten.size());
+    m_forgotten.clear();
+    save();
+}
+
+bool LinkClient::tellUnpaired(const LinkComputer& c, const std::string& selfId) {
+    if (c.host.empty() || c.port <= 0) return false;
+    int status = 0;
+    std::string reply;
+    return linkHttp(c.host, c.port, "POST", "/" + c.token + "/cmd", "c=unpair&v=" + urlEncode(selfId), 2000, status, reply) &&
+           status == 204;
 }
 
 LinkClient::PairResult LinkClient::pairingResult() const {
@@ -740,6 +779,20 @@ void LinkClient::refresh(const std::string& id) {
 
 // Whether each computer answers (every 15 s, and when Bonjour sees one come)
 void LinkClient::checkAll() {
+    // the ones taken off but not told: told now if they answer
+    std::vector<std::pair<LinkComputer, std::string>> gone;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        gone = m_forgotten;
+    }
+    for (const auto& [c, self] : gone)
+        if (tellUnpaired(c, self)) {
+            std::fprintf(stderr, "[link] \"%s\" told now that it was taken off\n", c.name.c_str());
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_forgotten.erase(std::remove_if(m_forgotten.begin(), m_forgotten.end(), [&](const auto& f) { return f.first.id == c.id; }),
+                              m_forgotten.end());
+            save();
+        }
     std::vector<LinkComputer> list = computers();
     if (!m_listed) {   // (the paired ones, once: where they were last)
         m_listed = true;
@@ -921,6 +974,18 @@ void LinkClient::worker() {
                     k.online = true;
                     if (k.id.empty()) throw std::runtime_error("no id");
                     std::lock_guard<std::mutex> lock(m_mutex);
+                    const auto gone = std::find_if(m_forgotten.begin(), m_forgotten.end(),
+                                                   [&](const auto& f) { return f.first.id == k.id; });
+                    if (gone != m_forgotten.end()) {
+                        if (job.automatic) {   // (taken off here, not told yet: not taken back by its announcing)
+                            std::fprintf(stderr, "[link] \"%s\" announced itself, but it was taken off here: not paired\n", k.name.c_str());
+                            gone->first.host = host;   // (where to tell it)
+                            gone->first.port = port;
+                            m_checkSoon = true;
+                            throw std::logic_error("unpaired");
+                        }
+                        m_forgotten.erase(gone);   // (paired again on purpose)
+                    }
                     bool replaced = false;
                     for (LinkComputer& c : m_computers)
                         if (c.id == k.id) {
@@ -935,6 +1000,8 @@ void LinkClient::worker() {
                     r.id = k.id;
                     std::fprintf(stderr, "[link] paired with \"%s\" (%s %s) at %s:%d\n", k.name.c_str(), k.os.c_str(),
                                  k.version.c_str(), host.c_str(), port);
+                } catch (const std::logic_error&) {
+                    r.text = "This one was taken off here.";
                 } catch (...) {
                     r.text = "This computer's Tolga Player is too old to play here. Update it first.";
                 }
@@ -996,6 +1063,28 @@ void LinkClient::worker() {
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 if (m_folder.id == f.id && m_folder.key == f.key) m_folder = f;   // (not one asked for after it)
+            }
+            if (m_wake) m_wake();
+            continue;
+        }
+        if (haveJob && job.kind == Job::Unpair) {
+            LinkComputer c;
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                for (const LinkComputer& k : m_computers)
+                    if (k.id == job.id) c = k;
+            }
+            if (c.id.empty()) continue;
+            const bool told = tellUnpaired(c, job.value);
+            std::fprintf(stderr, "[link] \"%s\" taken off; told: %s\n", c.name.c_str(), told ? "yes" : "no, it is told when it answers");
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_computers.erase(std::remove_if(m_computers.begin(), m_computers.end(), [&](const LinkComputer& k) { return k.id == c.id; }),
+                                  m_computers.end());
+                if (m_watch == c.id) m_watch.clear();
+                m_recents.erase(c.id);
+                if (!told) m_forgotten.push_back({c, job.value});
+                save();
             }
             if (m_wake) m_wake();
             continue;

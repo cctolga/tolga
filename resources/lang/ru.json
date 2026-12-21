@@ -589,5 +589,13 @@
   "To connect again, scan the code on the computer once more.": "Чтобы подключиться снова, отсканируйте код на компьютере ещё раз.",
   "Connect to a Computer...": "Подключиться к компьютеру...",
   "Add": "Добавить",
-  "Tolga Player on your Mac or PC": "Tolga Player на Mac или ПК"
+  "Tolga Player on your Mac or PC": "Tolga Player на Mac или ПК",
+  "iPhone and iPad": "iPhone и iPad",
+  "Connect an iPhone or iPad...": "Подключить iPhone или iPad...",
+  "Its videos here, this computer's on the phone, the phone as the remote": "Его видео здесь, видео этого компьютера на телефоне, телефон как пульт",
+  "Connect an iPhone or iPad": "Подключить iPhone или iPad",
+  "Preparing...": "Подготовка...",
+  "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "Откройте Tolga Player на телефоне, нажмите «Подключиться к компьютеру» (или «Добавить») и наведите камеру на этот код. Телефон должен быть в той же сети, что и этот компьютер.",
+  "To connect it again, scan this computer's code with the phone once more.": "Чтобы подключить снова, ещё раз отсканируйте код этого компьютера телефоном.",
+  "{} removed this phone.": "{} удалил этот телефон."
 }

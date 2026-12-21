@@ -589,5 +589,13 @@
   "To connect again, scan the code on the computer once more.": "Aby połączyć się ponownie, zeskanuj kod na komputerze jeszcze raz.",
   "Connect to a Computer...": "Połącz z komputerem...",
   "Add": "Dodaj",
-  "Tolga Player on your Mac or PC": "Tolga Player na Macu lub PC"
+  "Tolga Player on your Mac or PC": "Tolga Player na Macu lub PC",
+  "iPhone and iPad": "iPhone i iPad",
+  "Connect an iPhone or iPad...": "Połącz iPhone'a lub iPada...",
+  "Its videos here, this computer's on the phone, the phone as the remote": "Jego filmy tutaj, filmy tego komputera na telefonie, telefon jako pilot",
+  "Connect an iPhone or iPad": "Połącz iPhone'a lub iPada",
+  "Preparing...": "Przygotowywanie...",
+  "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "Otwórz Tolga Player na telefonie, stuknij Połącz z komputerem (lub Dodaj) i skieruj aparat na ten kod. Telefon musi być w tej samej sieci co ten komputer.",
+  "To connect it again, scan this computer's code with the phone once more.": "Aby połączyć ponownie, zeskanuj kod tego komputera telefonem jeszcze raz.",
+  "{} removed this phone.": "{} usunął ten telefon."
 }

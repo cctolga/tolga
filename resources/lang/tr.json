@@ -590,5 +590,13 @@
   "To connect again, scan the code on the computer once more.": "Yeniden bağlanmak için bilgisayardaki kodu tekrar okutun.",
   "Connect to a Computer...": "Bir Bilgisayara Bağlan...",
   "Add": "Ekle",
-  "Tolga Player on your Mac or PC": "Mac'inizde ya da PC'nizde Tolga Player"
+  "Tolga Player on your Mac or PC": "Mac'inizde ya da PC'nizde Tolga Player",
+  "iPhone and iPad": "iPhone ve iPad",
+  "Connect an iPhone or iPad...": "Bir iPhone ya da iPad Bağla...",
+  "Its videos here, this computer's on the phone, the phone as the remote": "Videoları burada, bu bilgisayarınkiler telefonda, telefon kumanda olarak",
+  "Connect an iPhone or iPad": "iPhone ya da iPad Bağla",
+  "Preparing...": "Hazırlanıyor...",
+  "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "Telefonda Tolga Player'ı açın, Bir Bilgisayara Bağlan'a (ya da Ekle'ye) dokunun ve kamerayı bu koda tutun. Telefon bu bilgisayarla aynı ağda olmalı.",
+  "To connect it again, scan this computer's code with the phone once more.": "Yeniden bağlamak için bu bilgisayarın kodunu telefonla tekrar okutun.",
+  "{} removed this phone.": "{} bu telefonu kaldırdı."
 }
