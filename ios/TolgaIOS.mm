@@ -875,6 +875,34 @@ static void scanComputerCode() {
     }
 }
 
+// A computer taken off this phone's list, asked first. `off`: it was tapped while it can't be
+// reached (said so; forgetting it is one of the answers). To have it again: its code once more.
+static void askForgetComputer(const std::string& id, const std::string& name, bool off) {
+    UIViewController* root = rootViewController();
+    if (!root || !g->link) return;
+    const std::string cid = id, cname = name;   // (copies: the block outlives the arguments)
+    std::fprintf(stderr, "[link] asking whether to forget %s (%s)%s\n", name.c_str(), id.substr(0, 8).c_str(), off ? ", it is off" : "");
+    const std::string title = off ? TF("{} is off", {name}) : TF("Forget {}?", {name});
+    const char* message = off ? T("Open Tolga Player on the computer, on the same network as this phone.")
+                              : T("To connect again, scan the code on the computer once more.");
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:[NSString stringWithUTF8String:title.c_str()]
+                                                                   message:[NSString stringWithUTF8String:message]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:off ? @"OK" : [NSString stringWithUTF8String:T("Cancel")]
+                                              style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:[NSString stringWithUTF8String:T("Forget This Computer")]
+                                              style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        std::fprintf(stderr, "[link] forgot %s (%s)\n", cname.c_str(), cid.substr(0, 8).c_str());
+        if (g->link) g->link->forget(cid);
+        if (g->linkPage == cid) {
+            g->linkPage.clear();
+            g->compScroll = 0.0f;
+        }
+        if (g->filesComputer == cid) g->filesComputer.clear();
+    }]];
+    [root presentViewController:alert animated:YES completion:nil];
+}
+
 // ---------------------------------------------------------------- fonts
 // Whether ImGui's font reader (stb_truetype) can read a font file: "" yes, else why not. A
 // private copy of the same reader (static), so a file it refuses is left out instead of
@@ -2403,19 +2431,30 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
                 g->panel = 0;
                 openPicker(false, true);
             }
-            // the user's computers
-            if (g->link && !g->link->computers().empty()) {
+            // the user's computers (always here, so one is easy to add): one that is on opens; one
+            // that is off says so and can be forgotten; "Add a Computer..." reads a code
+            if (g->link) {
                 header(T("Computers"));
-                for (const LinkComputer& c : g->link->computers())
-                    if (row(c.name, false, c.online ? ">" : T("Off")) && c.online) {
-                        if (st.idle) {   // (nothing plays: its page, a screen of its own)
-                            linkPaired(c.id);
-                            break;
+                const std::vector<LinkComputer> comps = g->link->computers();
+                for (const LinkComputer& c : comps)
+                    if (row(c.name, false, c.online ? ">" : T("Off"))) {
+                        if (!c.online) askForgetComputer(c.id, c.name, true);
+                        else if (st.idle) linkPaired(c.id);   // (nothing plays: its page, a screen of its own)
+                        else {
+                            g->filesComputer = c.id;
+                            g->folderStack.clear();   // (its own page first)
+                            g->panelScroll = 0.0f;
                         }
-                        g->filesComputer = c.id;
-                        g->folderStack.clear();   // (its own page first)
-                        g->panelScroll = 0.0f;
+                        break;
                     }
+                if (row(T("Add a Computer..."), false)) {
+                    g->panel = 0;
+                    scanComputerCode();
+                }
+                if (comps.empty())
+                    para(T("Tolga Player on your Mac or PC: play its videos here, or use this phone as its remote. "
+                           "Its code is in Settings > General > Phone Remote there."),
+                         kMuted);
             }
             // media servers, shared folders (and the computers again, as at home)
             header(T("Network"));
@@ -3080,6 +3119,24 @@ void drawMusic(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
 void barRect(ImVec2 size, const SDL_Rect& safe, ImVec2& a, ImVec2& b);
 void drawControlBar(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now, bool remote, ImVec2& p0, ImVec2& p1);
 
+// The "x" at the top left: what plays stops and the home screen comes back. Its place is kept
+// (the home screen's "Pick up where you left off"; a computer's film tells the computer).
+void closePlayer() {
+    const PlayerState& st = g->player.state();
+    if (st.idle) return;
+    std::fprintf(stderr, "[player] closed with the x at %.1f s of %.1f (%s)\n", st.timePos, st.duration, st.title.c_str());
+    if (g->resume && st.duration > 0 && st.path.find("://") == std::string::npos) {
+        g->resume->update(st.path, st.timePos, st.duration);
+        g->resume->flush();
+    }
+    if (g->videoSettings) g->videoSettings->flush();
+    g->player.stop();   // (a computer's film: tickLink tells the computer where it was, once idle)
+    g->panel = 0;
+    g->controls = false;
+    g->recentRead = false;   // (the home screen reads the list again: this one at its top)
+    g->idleScroll = 0.0f;
+}
+
 // Playing here: the video, its title on top and the control bar at the bottom (as on the Mac).
 // A tap shows/hides them; two taps on a side skip 10 s; a finger held on a side winds on (right)
 // or back (left), faster the longer it is held, until it is lifted; with a panel open, a tap
@@ -3121,9 +3178,12 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
             p.setPropertyString("video-margin-ratio-right", v);
         }
     }
+    // the "x" (top left, with the title): a finger-sized place around it
+    const ImVec2 closeC(safe.x + 30.0f, safe.y + 22.0f), closeA(closeC.x - 26, closeC.y - 22), closeB(closeC.x + 26, closeC.y + 24);
     auto onControl = [&](ImVec2 pt) {
         if (g->nextCardB.x > 0.0f && inRect(pt, g->nextCardA, g->nextCardB)) return true;
         if (!g->controls) return false;
+        if (inRect(pt, closeA, closeB)) return true;
         if (panel) return inRect(pt, panA, panB);
         return inRect(pt, barA, barB);
     };
@@ -3217,9 +3277,20 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(size.x, safe.y + 70.0f), IM_COL32(0, 0, 0, 130), IM_COL32(0, 0, 0, 130),
                                 IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
     const std::string title = st.title.empty() ? fileName(st.path) : st.title;
-    const float titleW = panel && size.x > size.y ? panA.x - safe.x - 40.0f : safe.w - 40.0f;
-    centeredText(dl, ImVec2(panel && size.x > size.y ? safe.x + 20.0f + titleW * 0.5f : safe.x + safe.w * 0.5f, safe.y + 22.0f),
+    // (room for the "x" on the left; upright the title stays in the middle, so as much on the right)
+    const float titleW = panel && size.x > size.y ? panA.x - safe.x - 64.0f - 20.0f : safe.w - 2 * 64.0f;
+    centeredText(dl, ImVec2(panel && size.x > size.y ? safe.x + 64.0f + titleW * 0.5f : safe.x + safe.w * 0.5f, safe.y + 22.0f),
                  kWhite, fitText(title, 15.0f, titleW).c_str(), 15.0f);
+    {
+        const bool down = io.MouseDown[0] && inRect(io.MouseClickedPos[0], closeA, closeB);
+        dl->AddCircleFilled(closeC, 17.0f, down ? IM_COL32(255, 255, 255, 70) : IM_COL32(0, 0, 0, 110), 32);
+        dl->AddLine(ImVec2(closeC.x - 6, closeC.y - 6), ImVec2(closeC.x + 6, closeC.y + 6), kWhite, 2.2f);
+        dl->AddLine(ImVec2(closeC.x - 6, closeC.y + 6), ImVec2(closeC.x + 6, closeC.y - 6), kWhite, 2.2f);
+        if (io.MouseReleased[0] && io.MouseDragMaxDistanceSqr[0] < 20.0f * 20.0f && inRect(io.MouseClickedPos[0], closeA, closeB)) {
+            closePlayer();
+            return;
+        }
+    }
 
     if (panel) {   // the panel takes the place of the bar: the video plays on beside it
         drawPanel(dl, size, safe, now);

@@ -34,7 +34,7 @@ set(TOLGA_TEAM "" CACHE STRING "Apple Developer Team ID, for signing")
 set(TOLGA_BUNDLE_ID "app.tolga.player" CACHE STRING "The app's bundle identifier")
 # The App Store version of the iPhone app (its own numbering; the code still reports the desktop's
 # TOLGA_VERSION to the computers it talks to). Raise TOLGA_BUILD for every upload of the same version.
-set(TOLGA_IOS_VERSION "1.0" CACHE STRING "App Store version (CFBundleShortVersionString)")
+set(TOLGA_IOS_VERSION "1.0.1" CACHE STRING "App Store version (CFBundleShortVersionString)")
 set(TOLGA_BUILD "1" CACHE STRING "Build number (CFBundleVersion)")
 
 if(NOT EXISTS ${TOLGA_IOS_DEPS}/xcframeworks/mpv.xcframework)

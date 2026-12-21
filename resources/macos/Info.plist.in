@@ -17,13 +17,17 @@
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
     <key>NSHumanReadableCopyright</key>     <string>© @YEAR@ Tolga Ç.</string>
 
-    <!-- macOS asks the user once before Tolga may look for Apple TVs on the local network -->
+    <!-- macOS asks the user once before Tolga may use the local network. Every Bonjour service
+         it looks for or announces must be here: one missing is refused (kDNSServiceErr_NoAuth,
+         -65555), as "_tolga._tcp" was (the phones couldn't find this computer) -->
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Tolga Player looks for Apple TVs on your network so it can play videos on them.</string>
+    <string>Tolga Player looks for TVs and for Tolga Player on your iPhone or iPad on your network, to play your videos there.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_airplay._tcp</string>
         <string>_raop._tcp</string>
+        <string>_googlecast._tcp</string>
+        <string>_tolga._tcp</string>
     </array>
 
     <!-- MKV and WebM have no system type: declare them, so they get stable types that

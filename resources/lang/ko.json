@@ -582,5 +582,12 @@
   "The purchase is waiting for approval.": "구입이 승인을 기다리고 있습니다.",
   "No earlier purchase was found.": "이전 구입 내역을 찾을 수 없습니다.",
   "The purchase couldn't be completed.": "구입을 완료할 수 없습니다.",
-  "The trial has ended. You can unlock AirPlay and Google Cast below.": "체험 기간이 끝났습니다. 아래에서 AirPlay 및 Google Cast를 잠금 해제할 수 있습니다."
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "체험 기간이 끝났습니다. 아래에서 AirPlay 및 Google Cast를 잠금 해제할 수 있습니다.",
+  "{} is off": "{}이(가) 꺼져 있음",
+  "Forget {}?": "{}을(를) 삭제할까요?",
+  "Open Tolga Player on the computer, on the same network as this phone.": "이 휴대폰과 같은 네트워크에 있는 컴퓨터에서 Tolga Player를 여세요.",
+  "To connect again, scan the code on the computer once more.": "다시 연결하려면 컴퓨터의 코드를 다시 스캔하세요.",
+  "Connect to a Computer...": "컴퓨터에 연결...",
+  "Add": "추가",
+  "Tolga Player on your Mac or PC": "Mac 또는 PC의 Tolga Player"
 }

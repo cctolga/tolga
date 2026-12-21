@@ -582,5 +582,12 @@
   "The purchase is waiting for approval.": "A compra aguarda aprovação.",
   "No earlier purchase was found.": "Não foi encontrada nenhuma compra anterior.",
   "The purchase couldn't be completed.": "Não foi possível concluir a compra.",
-  "The trial has ended. You can unlock AirPlay and Google Cast below.": "O período experimental terminou. Pode desbloquear o AirPlay e o Google Cast abaixo."
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "O período experimental terminou. Pode desbloquear o AirPlay e o Google Cast abaixo.",
+  "{} is off": "{} está desligado",
+  "Forget {}?": "Esquecer {}?",
+  "Open Tolga Player on the computer, on the same network as this phone.": "Abra o Tolga Player no computador, na mesma rede que este telefone.",
+  "To connect again, scan the code on the computer once more.": "Para ligar de novo, leia outra vez o código no computador.",
+  "Connect to a Computer...": "Ligar a um computador...",
+  "Add": "Adicionar",
+  "Tolga Player on your Mac or PC": "Tolga Player no seu Mac ou PC"
 }

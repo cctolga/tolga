@@ -582,5 +582,12 @@
   "The purchase is waiting for approval.": "購入は承認待ちです。",
   "No earlier purchase was found.": "以前の購入は見つかりませんでした。",
   "The purchase couldn't be completed.": "購入を完了できませんでした。",
-  "The trial has ended. You can unlock AirPlay and Google Cast below.": "試用期間が終了しました。下でAirPlayとGoogle Castのロックを解除できます。"
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "試用期間が終了しました。下でAirPlayとGoogle Castのロックを解除できます。",
+  "{} is off": "{} はオフです",
+  "Forget {}?": "{} を削除しますか？",
+  "Open Tolga Player on the computer, on the same network as this phone.": "このiPhoneと同じネットワークにあるコンピュータでTolga Playerを開いてください。",
+  "To connect again, scan the code on the computer once more.": "再接続するには、コンピュータのコードをもう一度読み取ってください。",
+  "Connect to a Computer...": "コンピュータに接続...",
+  "Add": "追加",
+  "Tolga Player on your Mac or PC": "MacまたはPCのTolga Player"
 }

@@ -107,6 +107,7 @@ void setBlocking(socket_t s, bool on) {
 
 // why the last linkHttp of this thread failed ("" it didn't): for the logs
 thread_local std::string t_httpError;
+constexpr int kUsualPort = 7480;   // the remote server's (RemoteServer::start(7480, ...) here and on the phone)
 
 bool linkHttp(const std::string& host, int port, const std::string& method, const std::string& path,
               const std::string& body, int timeoutMs, int& status, std::string& reply) {
@@ -755,7 +756,25 @@ void LinkClient::checkAll() {
         int status = 0;
         std::string body;
         const uint64_t t0 = nowMs();
-        const bool ok = linkHttp(c.host, c.port, "GET", "/" + c.token + "/info", "", 1500, status, body) && status == 200;
+        bool ok = linkHttp(c.host, c.port, "GET", "/" + c.token + "/info", "", 1500, status, body) && status == 200;
+        // Refused where it was: Tolga Player there may have opened again on its usual port (it
+        // takes another only while that one is busy). Tried there too, so it is found even when
+        // Bonjour can't say where it went.
+        if (!ok && c.port != kUsualPort && t_httpError.find("refused") != std::string::npos) {
+            int s2 = 0;
+            std::string b2;
+            if (linkHttp(c.host, kUsualPort, "GET", "/" + c.token + "/info", "", 1500, s2, b2) && s2 == 200) {
+                std::fprintf(stderr, "[link] \"%s\" moved to %s:%d (was port %d)\n", c.name.c_str(), c.host.c_str(), kUsualPort, c.port);
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    for (LinkComputer& k : m_computers)
+                        if (k.id == c.id) k.port = kUsualPort;
+                    save();
+                }
+                ok = true;
+                status = s2;
+            }
+        }
         if (!ok || !c.online) {   // (each miss, and its coming back)
             const std::string why = ok ? "" : " (" + (t_httpError.empty() ? "status " + std::to_string(status) : t_httpError) + ")";
             std::fprintf(stderr, "[link] check \"%s\" at %s:%d: %s in %llu ms%s\n", c.name.c_str(), c.host.c_str(), c.port,

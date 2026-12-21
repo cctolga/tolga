@@ -582,5 +582,12 @@
   "The purchase is waiting for approval.": "Покупка ожидает подтверждения.",
   "No earlier purchase was found.": "Предыдущая покупка не найдена.",
   "The purchase couldn't be completed.": "Не удалось завершить покупку.",
-  "The trial has ended. You can unlock AirPlay and Google Cast below.": "Пробный период закончился. Ниже можно разблокировать AirPlay и Google Cast."
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "Пробный период закончился. Ниже можно разблокировать AirPlay и Google Cast.",
+  "{} is off": "{} выключен",
+  "Forget {}?": "Забыть {}?",
+  "Open Tolga Player on the computer, on the same network as this phone.": "Откройте Tolga Player на компьютере в той же сети, что и этот телефон.",
+  "To connect again, scan the code on the computer once more.": "Чтобы подключиться снова, отсканируйте код на компьютере ещё раз.",
+  "Connect to a Computer...": "Подключиться к компьютеру...",
+  "Add": "Добавить",
+  "Tolga Player on your Mac or PC": "Tolga Player на Mac или ПК"
 }

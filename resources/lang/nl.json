@@ -582,5 +582,12 @@
   "The purchase is waiting for approval.": "De aankoop wacht op goedkeuring.",
   "No earlier purchase was found.": "Er is geen eerdere aankoop gevonden.",
   "The purchase couldn't be completed.": "De aankoop kon niet worden voltooid.",
-  "The trial has ended. You can unlock AirPlay and Google Cast below.": "De proefperiode is voorbij. Hieronder kun je AirPlay en Google Cast ontgrendelen."
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "De proefperiode is voorbij. Hieronder kun je AirPlay en Google Cast ontgrendelen.",
+  "{} is off": "{} staat uit",
+  "Forget {}?": "{} vergeten?",
+  "Open Tolga Player on the computer, on the same network as this phone.": "Open Tolga Player op de computer, op hetzelfde netwerk als deze telefoon.",
+  "To connect again, scan the code on the computer once more.": "Scan de code op de computer opnieuw om weer te verbinden.",
+  "Connect to a Computer...": "Verbinden met een computer...",
+  "Add": "Toevoegen",
+  "Tolga Player on your Mac or PC": "Tolga Player op je Mac of pc"
 }

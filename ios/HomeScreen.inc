@@ -674,33 +674,74 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
         y = cb.y + 16.0f;
     }
 
-    // ---- the user's computers that are on: what plays there
-    if (!computers.empty()) {
+    // ---- the user's computers (all paired, on or off): one that is on opens its page; each has
+    // its "x" (forget it, asked first); "+ Add" reads another one's code. None yet: one card
+    // that says how (the camera reads the code in Tolga Player on the computer).
+    if (g->link) {
+        const std::vector<LinkComputer> paired = g->link->computers();
         const LinkState ls = g->link->state();
         const LinkLibrary lib = g->link->library();
-        for (const LinkComputer& c : computers) {
+        y += 6.0f;
+        boldText(dl, 21.0f, ImVec2(L, y), kWhite, T("Computers"));
+        if (!paired.empty()) {   // "+ Add" at the heading's right end
+            const char* add = T("Add");
+            const float aw = 14 + 12 + 6 + textW(add, 15.0f) + 14, ah = 32;
+            const ImVec2 aa(R - aw, y - 3), ab(R, y - 3 + ah);
+            const bool aDown = live && io.MouseDown[0] && inRect(io.MouseClickedPos[0], aa, ab);
+            dl->AddRectFilled(aa, ab, aDown ? kCardHi : kTealDeep, ah * 0.5f);
+            plusIcon(dl, ImVec2(aa.x + 14 + 6, aa.y + ah * 0.5f), 6.0f, kTeal);
+            dl->AddText(ImGui::GetFont(), 15.0f, ImVec2(aa.x + 14 + 12 + 6, aa.y + (ah - 15.0f) * 0.5f - 1), kTeal, add);
+            if (tap && inRect(io.MouseClickedPos[0], ImVec2(aa.x - 6, aa.y - 6), ImVec2(ab.x + 6, ab.y + 6))) scanComputerCode();
+        }
+        y += 40.0f;
+        if (paired.empty()) {
             const ImVec2 ra(L, y), rb(R, y + 66);
             const bool pressed = io.MouseDown[0] && live && inRect(io.MouseClickedPos[0], ra, rb) && io.MouseDragMaxDistanceSqr[0] < 14 * 14;
             dl->AddRectFilled(ra, rb, pressed ? kCardHi : kCard, 16.0f);
             const ImVec2 ic(L + 14 + 21, y + 33);
             dl->AddRectFilled(ImVec2(ic.x - 21, ic.y - 21), ImVec2(ic.x + 21, ic.y + 21), kTealDeep, 12.0f);
-            laptopIcon(dl, ic, kTeal);
+            plusIcon(dl, ic, 8.0f, kTeal);
             const float tx = L + 14 + 42 + 14, tr = R - 34;
-            boldText(dl, 16.0f, ImVec2(tx, y + 13), kWhite, fitText(c.name, 16.0f, tr - tx).c_str());
-            std::string sub = T("Connected");
-            if (g->homeWatch == c.id && ls.ok && lib.ok && lib.hasNow) {
+            boldText(dl, 16.0f, ImVec2(tx, y + 13), kWhite, fitText(T("Connect to a Computer..."), 16.0f, tr - tx).c_str());
+            dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(tx, y + 36), kGrey, fitText(T("Tolga Player on your Mac or PC"), 13.5f, tr - tx).c_str());
+            chevron(dl, ImVec2(R - 20, y + 33), 1, 0, kGrey);
+            if (tap && inRect(io.MouseClickedPos[0], ra, rb)) scanComputerCode();
+            y += 66 + 10;
+        }
+        for (const LinkComputer& c : paired) {
+            const ImVec2 ra(L, y), rb(R, y + 66);
+            const ImVec2 xc(R - 28, y + 33), xa(xc.x - 24, ra.y), xb(R, rb.y);   // its "x" (a finger-sized place)
+            const bool onX = inRect(io.MouseClickedPos[0], xa, xb);
+            const bool pressed = io.MouseDown[0] && live && !onX && inRect(io.MouseClickedPos[0], ra, rb) && io.MouseDragMaxDistanceSqr[0] < 14 * 14;
+            dl->AddRectFilled(ra, rb, pressed ? kCardHi : kCard, 16.0f);
+            const ImVec2 ic(L + 14 + 21, y + 33);
+            dl->AddRectFilled(ImVec2(ic.x - 21, ic.y - 21), ImVec2(ic.x + 21, ic.y + 21), c.online ? kTealDeep : kCardHi, 12.0f);
+            laptopIcon(dl, ic, c.online ? kTeal : kGrey);
+            const float tx = L + 14 + 42 + 14, tr = xc.x - 24;
+            boldText(dl, 16.0f, ImVec2(tx, y + 13), c.online ? kWhite : kGrey, fitText(c.name, 16.0f, tr - tx).c_str());
+            std::string sub = c.online ? T("Connected") : T("Off");
+            if (c.online && g->homeWatch == c.id && ls.ok && lib.ok && lib.hasNow) {
                 const double pos = std::min(ls.dur > 0 ? ls.dur : 1e9,
                                             ls.pos + (ls.paused || ls.idle ? 0.0 : double(steadyMs() - ls.atMs) / 1000.0));
                 const std::string what = niceTitle(lib.nowTitle.empty() ? lib.now.name : lib.nowTitle);
                 sub = TF(ls.paused ? "Paused: {}" : "Playing: {}", {what}) + "  ·  " + fmtTime(pos);
             }
             dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(tx, y + 36), kGrey, fitText(sub, 13.5f, tr - tx).c_str());
-            chevron(dl, ImVec2(R - 20, y + 33), 1, 0, kGrey);
-            if (tap && inRect(io.MouseClickedPos[0], ra, rb)) {
-                g->linkPage = c.id;
-                g->compScroll = 0.0f;
-                g->compSub = 0;
-                g->folderStack.clear();
+            const bool xDown = io.MouseDown[0] && live && onX;
+            dl->AddCircleFilled(xc, 15, xDown ? kCardHi : IM_COL32(255, 255, 255, 16), 28);
+            dl->AddLine(ImVec2(xc.x - 5, xc.y - 5), ImVec2(xc.x + 5, xc.y + 5), kGrey, 1.8f);
+            dl->AddLine(ImVec2(xc.x - 5, xc.y + 5), ImVec2(xc.x + 5, xc.y - 5), kGrey, 1.8f);
+            if (tap && onX) {
+                askForgetComputer(c.id, c.name, false);
+            } else if (tap && inRect(io.MouseClickedPos[0], ra, rb)) {
+                if (c.online) {
+                    g->linkPage = c.id;
+                    g->compScroll = 0.0f;
+                    g->compSub = 0;
+                    g->folderStack.clear();
+                } else {
+                    askForgetComputer(c.id, c.name, true);   // (it is off: said so, how to turn it on)
+                }
             }
             y += 66 + 10;
         }
@@ -1577,11 +1618,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
         const float fw = textW(forget, 16.0f);
         const ImVec2 fa((L + R - fw) * 0.5f - 16, y + 4), fb(fa.x + fw + 32, y + 48);
         dl->AddText(ImGui::GetFont(), 16.0f, ImVec2(fa.x + 16, y + 16), kRed, forget);
-        if (tap && inRect(io.MouseClickedPos[0], fa, fb)) {
-            g->link->forget(id);
-            g->linkPage.clear();
-            g->compScroll = 0.0f;
-        }
+        if (tap && inRect(io.MouseClickedPos[0], fa, fb)) askForgetComputer(id, c.name, false);   // (asked first)
         y += 60;
     }
     dl->PopClipRect();

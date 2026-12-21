@@ -583,5 +583,12 @@
   "The purchase is waiting for approval.": "Satın alma onay bekliyor.",
   "No earlier purchase was found.": "Daha önce yapılmış bir satın alma bulunamadı.",
   "The purchase couldn't be completed.": "Satın alma tamamlanamadı.",
-  "The trial has ended. You can unlock AirPlay and Google Cast below.": "Deneme süresi bitti. AirPlay ve Google Cast'in kilidini aşağıdan açabilirsiniz."
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "Deneme süresi bitti. AirPlay ve Google Cast'in kilidini aşağıdan açabilirsiniz.",
+  "{} is off": "{} kapalı",
+  "Forget {}?": "{} unutulsun mu?",
+  "Open Tolga Player on the computer, on the same network as this phone.": "Bilgisayarda Tolga Player'ı açın; bu telefonla aynı ağda olmalı.",
+  "To connect again, scan the code on the computer once more.": "Yeniden bağlanmak için bilgisayardaki kodu tekrar okutun.",
+  "Connect to a Computer...": "Bir Bilgisayara Bağlan...",
+  "Add": "Ekle",
+  "Tolga Player on your Mac or PC": "Mac'inizde ya da PC'nizde Tolga Player"
 }

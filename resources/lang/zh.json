@@ -582,5 +582,12 @@
   "The purchase is waiting for approval.": "购买正在等待批准。",
   "No earlier purchase was found.": "未找到以前的购买。",
   "The purchase couldn't be completed.": "无法完成购买。",
-  "The trial has ended. You can unlock AirPlay and Google Cast below.": "试用期已结束。你可以在下方解锁 AirPlay 和 Google Cast。"
+  "The trial has ended. You can unlock AirPlay and Google Cast below.": "试用期已结束。你可以在下方解锁 AirPlay 和 Google Cast。",
+  "{} is off": "{} 已关闭",
+  "Forget {}?": "忘记 {}？",
+  "Open Tolga Player on the computer, on the same network as this phone.": "请在与此手机同一网络的电脑上打开 Tolga Player。",
+  "To connect again, scan the code on the computer once more.": "要重新连接，请再次扫描电脑上的二维码。",
+  "Connect to a Computer...": "连接到电脑...",
+  "Add": "添加",
+  "Tolga Player on your Mac or PC": "Mac 或 PC 上的 Tolga Player"
 }

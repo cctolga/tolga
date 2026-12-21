@@ -364,6 +364,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
         if (fullscreen && !m_titlebarHeld) drawTitleBar(st);
         SlowTrace t("control bar");
         drawControls(st, fullscreen, airplay, out);
+        drawCloseButton(out);
     } else {
         m_hoveringPanel = false;
         m_menuOpen = false;

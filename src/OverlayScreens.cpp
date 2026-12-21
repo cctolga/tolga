@@ -1013,9 +1013,43 @@ void Overlay::drawTitleBar(const PlayerState& st) {
     const float x0 = m_leftVisibleW, x1 = size.x - m_panelVisibleW;
     if (x1 - x0 < 60.0f) return;
     dl->AddRectFilledMultiColor({x0, 0}, {x1, 90}, raw(0, 0.55f * a), raw(0, 0.55f * a), raw(0, 0), raw(0, 0));
-    dl->PushClipRect({x0, 0}, {x1 - 24.0f, 90}, true);
+    dl->PushClipRect({x0, 0}, {x1 - 70.0f, 90}, true);   // (the "x" at the right)
     dl->AddText(ImGui::GetFont(), 17.0f, {x0 + 24, 20}, raw(1, 0.92f * a), st.title.c_str());
     dl->PopClipRect();
+}
+
+// The "x" at the top right of the video (under the title bar; left of the side panel): what
+// plays stops and the home screen comes back, its place kept for "Continue". Fades with the
+// controls, as on the iPhone.
+void Overlay::drawCloseButton(OverlayActions& out) {
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    const float x1 = size.x - m_panelVisibleW;
+    if (x1 - m_leftVisibleW < 120.0f) return;
+    const float r = 15.0f;
+    const ImVec2 c{x1 - 18.0f - r, topInset() + 14.0f + r};
+    const ImVec2 p0{c.x - r - 4, c.y - r - 4}, p1{c.x + r + 4, c.y + r + 4};
+    ImGui::SetNextWindowPos(p0);
+    ImGui::SetNextWindowSize({p1.x - p0.x, p1.y - p0.y});
+    ImGui::Begin("##closefile", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+    ImGui::SetCursorScreenPos(p0);
+    const bool clicked = ImGui::InvisibleButton("##x", {p1.x - p0.x, p1.y - p0.y});
+    const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    if (hov) {
+        m_hoveringPanel = true;   // (the controls stay while the mouse is on it)
+        tooltip("%s", T("Close"));
+    }
+    ImGui::End();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float a = m_alpha;
+    // (over the video: real black and white, as the title bar's)
+    dl->AddCircleFilled(c, r, ImGui::GetColorU32(ImVec4(held ? 0.35f : hov ? 0.25f : 0.0f, held ? 0.35f : hov ? 0.25f : 0.0f,
+                                                         held ? 0.35f : hov ? 0.25f : 0.0f, (hov ? 0.85f : 0.55f) * a)), 32);
+    const ImU32 ink = ImGui::GetColorU32(ImVec4(1, 1, 1, 0.95f * a));
+    const float k = 5.5f;
+    dl->AddLine({c.x - k, c.y - k}, {c.x + k, c.y + k}, ink, 1.8f);
+    dl->AddLine({c.x - k, c.y + k}, {c.x + k, c.y - k}, ink, 1.8f);
+    if (clicked) out.closeFile = true;
 }
 
 void Overlay::drawWindowChrome(const PlayerState& st, OverlayActions& out) {

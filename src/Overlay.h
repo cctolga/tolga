@@ -146,6 +146,7 @@ struct OverlayActions {
     bool        minimizeWindow = false;  // the window buttons Tolga draws itself (Linux)
     bool        toggleMaximize = false;
     bool        closeWindow    = false;
+    bool        closeFile      = false;  // the "x" over the video: stop, back to the home screen
 
     bool        convertSub = false;         // turn the picture subtitle `convertSubId` into text
     int64_t     convertSubId = -1;
@@ -443,6 +444,7 @@ private:
     void drawControls(const PlayerState& st, bool fullscreen, const AirPlayView& airplay, OverlayActions& out);
     void drawAirPlayMenu(const AirPlayView& airplay, OverlayActions& out);
     void drawTitleBar(const PlayerState& st);
+    void drawCloseButton(OverlayActions& out);
     float topInset() const {
         if (m_fullscreen) return 0.0f;
         return m_customChrome ? kChromeH : m_titlebarOverlay ? 28.0f : 0.0f;

@@ -703,6 +703,15 @@ void App::applyActions(const OverlayActions& act, const PlayerState& st) {
         quit.type = SDL_EVENT_QUIT;
         SDL_PushEvent(&quit);
     }
+    if (act.closeFile) {   // the "x" over the video: stopped (its place kept), the home screen
+        const PlayerState& pst = player.state();
+        std::fprintf(stderr, "[player] closed with the x at %.1f s of %.1f (%s)%s\n", pst.timePos, pst.duration, pst.title.c_str(),
+                     castActive() ? ", casting stopped" : "");
+        if (castActive() || !castTarget.empty()) stopCast(false);   // (its place: the TV's, kept above each frame)
+        else if (!pst.idle && pst.duration > 0) positions.update(pst.path, pst.timePos, pst.duration);
+        positions.flush();
+        player.stop();
+    }
     if (act.openFile)          showOpenDialog(window);
     if (act.openUrlDialog)     openUrlDialog();
     if (act.openNetwork)       { overlay.openNetworkDialog(); dlna.discover(); }
