@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tolga Player: every movie on your TV over AirPlay or Google Cast, from your Mac or PC</title>
-<meta name="description" content="Tolga Player is a video player for Mac, Windows and Linux that sends any movie to your Apple TV over AirPlay, or to a Chromecast or Google TV over Google Cast, including MKV and DTS files, with every audio language and subtitle.">
+<title>Tolga Player: every movie on your TV over AirPlay or Google Cast, from your Mac, PC or iPhone</title>
+<meta name="description" content="Tolga Player is a video player for Mac, Windows, Linux and iPhone that sends any movie to your Apple TV over AirPlay, or to a Chromecast or Google TV over Google Cast, including MKV and DTS files, with every audio language and subtitle.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tolga Player">
 <meta property="og:url" content="https://cctolga.github.io/tolga/">
@@ -23,7 +23,7 @@
 <script>
   // ---- edit these when you publish ----
   const CONFIG = {
-    price: "$14.99",
+    price: "$9.99",
     downloadUrl: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg",
     // Linux visitors get the AppImage once it is published (set linuxReady to true then)
     linuxReady: true,
@@ -34,6 +34,8 @@
     paddleToken: "live_c4ae05a0055f09b0b00c448c937",
     paddlePrice: "pri_01m7m0g6d4c7a7nxpmt31n75fe",
     sourceUrl: "https://github.com/cctolga/tolga",
+    // the iPhone app's App Store page (https://apps.apple.com/app/id...); empty: "Coming soon"
+    appStoreUrl: "",
     contact: "cctolga@gmail.com",
   };
 </script>
@@ -199,7 +201,25 @@
   .steps li::before { content: counter(step); display: block; font-size: 64px; font-weight: 800; line-height: 1; color: var(--glow); margin-bottom: 14px; letter-spacing: -0.04em; }
   .steps li p { color: var(--mist); font-size: 17px; }
 
+  /* ---------- iPhone ---------- */
+  .iphone { border-top: 1px solid var(--line); background: linear-gradient(180deg, var(--dusk), var(--night) 60%); }
+  .iphone .intro { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 40px; align-items: end; }
+  .iphone .intro .lead { font-size: 20px; line-height: 1.5; max-width: 52ch; margin: 0; }
+  .iphone .get { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .iphone .get .fine { font-size: 15px; color: var(--mist); margin: 0; max-width: 40ch; }
+  .button.soon { background: transparent; border-color: var(--line); color: var(--mist); cursor: default; }
+  .appstore-mark { width: 18px; height: 18px; fill: currentColor; }
+  .phones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; margin: 48px 0 0; }
+  .phones figure { margin: 0; }
+  .phones a { display: block; border-radius: 26px; overflow: hidden; background: #000;
+              box-shadow: 0 0 0 1px rgba(14,29,34,.12), 0 24px 50px -24px rgba(14,29,34,.45); }
+  .phones img { display: block; width: 100%; height: auto; }
+  .phones figcaption { color: var(--mist); font-size: 15px; text-align: center; margin-top: 12px; }
+  .iphone .grid { margin-top: 56px; }
+  @media (max-width: 900px) { .iphone .intro { grid-template-columns: 1fr; gap: 24px; } .phones { grid-template-columns: 1fr 1fr; } }
+
   /* ---------- pricing ---------- */
+  .pricing .phone-note { margin: 22px 0 0; font-size: 16px; color: var(--mist); max-width: none; }
   .pricing .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 40px; border: 1px solid var(--line); border-radius: var(--radius-big); overflow: hidden; }
   .plan { padding: 36px 38px; }
   .plan + .plan { border-left: 1px solid var(--line); background: linear-gradient(180deg, rgba(8,132,124,.08), rgba(8,132,124,0) 70%); }
@@ -254,6 +274,7 @@
     <div class="links">
       <a href="#formats">Formats</a>
       <a href="#features">Features</a>
+      <a href="#iphone">iPhone</a>
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
       <a href="help.html">Help</a>
@@ -271,7 +292,7 @@
       <p class="fine"><strong>Open source and free on your computer, forever.</strong> Casting to your TV is free to try for 14 days,
         then a one-time <a class="alt" href="#pricing">license</a>.</p>
       <p class="fine sys" id="os-note">For Macs with Apple Silicon or Intel.
-        <span class="keep">Also for <a class="alt" data-link="downloadWindows" href="#">Windows</a> and <a class="alt" data-link="downloadLinux" href="#">Linux</a>.</span></p>
+        <span class="keep">Also for <a class="alt" data-link="downloadWindows" href="#">Windows</a>, <a class="alt" data-link="downloadLinux" href="#">Linux</a> and <a class="alt" href="#iphone">iPhone</a>.</span></p>
     </div>
 
     <div class="room" id="room" aria-label="Tolga Player on a Mac sending a movie to a TV" role="img">
@@ -505,9 +526,62 @@
   </div>
 </section>
 
+<section class="iphone" id="iphone">
+  <div class="wrap">
+    <div class="intro">
+      <div>
+        <h2>Tolga Player on your iPhone too.</h2>
+        <p class="lead">The same player in your pocket: it plays MKV and the rest on the phone and sends them to your TV. Next to your computer it is more: your computer's movies on the phone, and the best remote for the movie playing there.</p>
+      </div>
+      <div class="get">
+        <a class="button soon" id="appstore" href="#iphone" aria-disabled="true"><svg class="appstore-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9s-1.9-.9-3.2-.8c-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span>Coming soon to the App Store</span></a>
+        <p class="fine">Free on the App Store, for iPhone with iOS 16.1 or later. Casting to your TV is free to try for 14 days, then <span data-text="price">$9.99</span> once, bought in the app.</p>
+      </div>
+    </div>
+    <div class="phones">
+      <figure class="rise"><a href="shots/iphone-home.webp"><img src="shots/iphone-home.webp" width="645" height="1398" loading="lazy" alt="Tolga Player's home screen on an iPhone: the movie to continue, the paired MacBook Pro and a recent list from both devices"></a><figcaption>Your movies, from the phone and the computer</figcaption></figure>
+      <figure class="rise"><a href="shots/iphone-remote.webp"><img src="shots/iphone-remote.webp" width="645" height="1398" loading="lazy" alt="The iPhone controlling a movie that plays on a MacBook Pro: a touch pad, seek bar, play and skip buttons, volume, speed, sleep timer and a Continue on This iPhone button"></a><figcaption>The remote for your computer</figcaption></figure>
+      <figure class="rise"><a href="shots/iphone-play-on.webp"><img src="shots/iphone-play-on.webp" width="645" height="1398" loading="lazy" alt="A movie playing on the iPhone with the Play On menu open, listing an LG TV over Google Cast and over AirPlay"></a><figcaption>From the phone to the TV</figcaption></figure>
+      <figure class="rise"><a href="shots/iphone-subtitles.webp"><img src="shots/iphone-subtitles.webp" width="645" height="1398" loading="lazy" alt="The iPhone's subtitle settings: Search Online, a subtitle file, a delay ruler and size and color choices"></a><figcaption>Subtitles, found and timed</figcaption></figure>
+    </div>
+    <div class="features"><div class="grid">
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.2"/><path d="M10.5 9v5l4-2.5z"/></svg>
+        <h3>Plays almost anything</h3>
+        <p>MKV, DTS, TrueHD, built-in and separate subtitles: the same mpv engine as on the computer, with hardware decoding, so 4K HEVC plays smoothly on the phone.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
+        <h3>From the phone to the TV</h3>
+        <p>AirPlay to an Apple TV or an AirPlay TV, Google Cast to a Chromecast or Google TV, with the MKV and DTS handling of the desktop app. Every audio track and subtitle comes along.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M5 17h8"/><rect x="17" y="8" width="5.5" height="11" rx="1.2"/></svg>
+        <h3>Your computer's movies on the phone</h3>
+        <p>Open a folder on your computer from the phone and play from it, or download a movie for the train. "Continue on This iPhone" picks up the movie playing on the computer, at the same moment.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.3h2"/><path d="M12 7v6M9 10h6"/></svg>
+        <h3>The remote that knows the movie</h3>
+        <p>Pause and skip with a touch pad, change audio and subtitles, speed and volume, set a sleep timer. It keeps working while the movie plays on the TV.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <h3>Where you left off, on both</h3>
+        <p>Watch one of your computer's movies on the phone and the computer goes on from where you stopped. One recent list shows what you watched on each, and a tap continues it.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M7.5 12a4.5 4.5 0 0 1 9 0"/><circle cx="12" cy="12" r="1.2"/><path d="M12 13v8"/></svg>
+        <h3>Pair once with a code</h3>
+        <p>The computer shows a code; the iPhone scans it, and from then on they find each other on your home network. Nothing goes through the internet.</p>
+      </div>
+    </div></div>
+  </div>
+</section>
+
 <section class="pricing" id="pricing">
   <div class="wrap">
-    <h2><span data-text="price">$14.99</span> once. No subscription, ever.</h2>
+    <h2><span data-text="price">$9.99</span> once. No subscription, ever.</h2>
     <div class="plans">
       <div class="plan">
         <h3>Tolga Player</h3>
@@ -522,7 +596,7 @@
       </div>
       <div class="plan">
         <h3>Tolga Player license</h3>
-        <div class="price" data-text="price">$14.99</div>
+        <div class="price" data-text="price">$9.99</div>
         <div class="per">once, no subscription</div>
         <ul>
           <li>AirPlay and Google Cast to every TV in your home</li>
@@ -533,6 +607,7 @@
         <a class="button primary" data-link="buyUrl" href="#">Get the Tolga Player license for casting to your TV</a>
       </div>
     </div>
+    <p class="phone-note">On the iPhone, the app is free and casting is <span data-text="price">$9.99</span> once too, bought in the app through the App Store, separately from the computer's license. The phone and the computer work together whether or not you've bought either.</p>
   </div>
 </section>
 
@@ -544,6 +619,8 @@
         <p>An Apple TV HD or any Apple TV 4K, on the same network as your computer; Tolga Player finds it on its own. It is tested with tvOS 26 and 27, which every one of them can install for free (Settings &gt; System &gt; Software Updates).</p></details>
       <details><summary>Does it work with a Chromecast, Google TV or another TV?</summary>
         <p>Yes. A Chromecast, a Google TV or Android TV box, and TVs with Google Cast built in show up in the cast menu under Google Cast, with no code to type. TVs with AirPlay built in, like recent LG TVs, show up under AirPlay. Both are tested on an LG OLED TV, and Google Cast on an Android TV box too. Over Google Cast the sound arrives in stereo, since not every Cast device plays Dolby or DTS, and a 4K HEVC movie needs a device that plays HEVC, like a Chromecast with Google TV or a recent TV. One license covers AirPlay and Google Cast.</p></details>
+      <details><summary>Is there an iPhone or iPad app?</summary>
+        <p>Yes, for iPhone, on the App Store <span data-appstore-when>soon</span>. It plays your movies on the phone, sends them to your TV, and works with Tolga Player on your computer as its remote and as a window into its folders. It needs iOS 16.1 or later. An iPad version comes later. <a href="#iphone">More about the iPhone app</a></p></details>
       <details><summary>Which computers does it run on?</summary>
         <p>Macs with Apple Silicon or an Intel processor and macOS 12 or later, 64-bit PCs with Windows 10 or 11, and 64-bit PCs with Linux: Ubuntu 22.04, Debian 12, Fedora 36 or newer, and most other distributions since 2022.</p></details>
       <details><summary>Does it work on older computers?</summary>
@@ -633,14 +710,23 @@
     CONFIG.downloadUrl = CONFIG.downloadLinux;
     for (const el of document.querySelectorAll("[data-os-label]")) el.textContent = "Download free for Linux";
     document.getElementById("os-note").innerHTML =
-      'For 64-bit Linux. Also for <a class="alt" href="' + macUrl + '">Mac</a> and <a class="alt" href="' + CONFIG.downloadWindows + '">Windows</a>.';
+      'For 64-bit Linux. Also for <a class="alt" href="' + macUrl + '">Mac</a>, <a class="alt" href="' + CONFIG.downloadWindows + '">Windows</a> and <a class="alt" href="#iphone">iPhone</a>.';
   } else if (/Win/.test(navigator.platform || navigator.userAgent)) {
     // Windows: the installer first, Mac and Linux as the other choices
     CONFIG.downloadUrl = CONFIG.downloadWindows;
     for (const el of document.querySelectorAll("[data-os-label]")) el.textContent = "Download free for Windows";
     document.getElementById("os-note").innerHTML =
-      'For Windows 10 and 11 (64-bit). Also for <a class="alt" href="' + macUrl + '">Mac</a> and <a class="alt" href="' + CONFIG.downloadLinux + '">Linux</a>.';
+      'For Windows 10 and 11 (64-bit). Also for <a class="alt" href="' + macUrl + '">Mac</a>, <a class="alt" href="' + CONFIG.downloadLinux + '">Linux</a> and <a class="alt" href="#iphone">iPhone</a>.';
   }
+  // the iPhone app: a link to its App Store page once it is there
+  if (CONFIG.appStoreUrl) {
+    const b = document.getElementById("appstore");
+    b.href = CONFIG.appStoreUrl;
+    b.className = "button primary";
+    b.removeAttribute("aria-disabled");
+    b.querySelector("span").textContent = "Download on the App Store";
+    for (const el of document.querySelectorAll("[data-appstore-when]")) el.innerHTML = 'now: <a href="' + CONFIG.appStoreUrl + '">see it there</a>';
+  } else document.getElementById("appstore").addEventListener("click", (ev) => ev.preventDefault());
   if (!CONFIG.linuxReady) for (const el of document.querySelectorAll("[data-linux-only]")) el.remove();
   for (const a of document.querySelectorAll("[data-link]")) a.href = CONFIG[a.dataset.link];
   for (const a of document.querySelectorAll("[data-mail]")) { a.href = "mailto:" + CONFIG[a.dataset.mail]; a.textContent = CONFIG[a.dataset.mail]; }
@@ -713,7 +799,7 @@ document.addEventListener("click", function (e) {
   var a = e.target.closest && e.target.closest("a[href]");
   if (!a || !window.goatcounter || !goatcounter.count) return;
   var h = a.href, m = h.match(/\/releases\/(?:latest\/)?download\/(?:[^\/]+\/)?([^\/?#]+)$/);
-  var name = m ? m[1] : /apps\.microsoft\.com/.test(h) ? "Microsoft-Store" : null;
+  var name = m ? m[1] : /apps\.microsoft\.com/.test(h) ? "Microsoft-Store" : /apps\.apple\.com/.test(h) ? "App-Store" : null;
   if (name) goatcounter.count({path: "download/" + name, title: "Download " + name, event: true});
 });
 </script>
