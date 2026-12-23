@@ -48,6 +48,9 @@ public:
     void setState(std::string json);            // the player's state, for GET .../state
     // which computer this is, for GET .../info ({"api":1,"id":...,"name":...})
     void setInfo(std::string json);
+    // This computer's license key ("TOLGA1-..."; "" none), for GET .../license: a paired iPhone
+    // or iPad takes it, checks its signature itself and unlocks casting there with it
+    void setLicenseKey(std::string key);
     // the library the app shows (GET .../library) and the files behind its keys (GET .../file/<key>)
     void setLibrary(std::string json, std::map<std::string, std::string> files);
     std::string libraryPath(const std::string& key) const;   // the file behind a key ("" none)
@@ -96,6 +99,7 @@ private:
     std::string m_staleLink = "This remote link no longer works. Scan the code in Tolga Player again: Settings > General > Phone Remote.";
     std::vector<RemoteCommand> m_commands;
     std::string m_info = "{}";
+    std::string m_licenseKey;
     std::string m_library = "{}";
     std::string m_libraryLite = "{}";   // ... without a phone's Photos and Music (GET library/lite)
     std::string m_recent = "{\"recent\":[]}";   // the library's recent list alone (GET recent)

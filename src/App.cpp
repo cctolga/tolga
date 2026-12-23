@@ -51,6 +51,7 @@
 #include <cstring>
 #include <sstream>
 #include <tuple>
+#include <cctype>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -1015,6 +1016,21 @@ int App::run(int argc, char** argv) {
 
         applyActions(act, st);
 
+        // A paired iPhone or iPad takes this computer's license key (GET .../license) and unlocks
+        // casting there with it: given to the server when the license changes
+        if (int(licenseInfo.state) != licenseShared) {
+            licenseShared = int(licenseInfo.state);
+            std::string key;
+            if (licenseInfo.state == LicenseInfo::State::Licensed && !configDir.empty()) {
+                std::ifstream f(configDir + "license.txt");
+                std::getline(f, key);
+                while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back()))) key.pop_back();
+                if (key.rfind("TOLGA1-", 0) != 0) key.clear();
+            }
+            remote.setLicenseKey(key);
+            std::fprintf(stderr, "[license] paired phones and tablets %s this computer's license\n",
+                         key.empty() ? "can't take" : "can take");
+        }
         // the phone remote: QR address, and the page state a few times a second (RemoteState.cpp)
         updatePhoneRemote(remote, overlay, player, airplayDevices, castStatus, castActive(), castTarget,
                           castBlocked, hasAirPlay, remoteProblem);

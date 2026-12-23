@@ -13,9 +13,10 @@ struct SphereParams {
     float flow = 0, rot = 0, level = 0;  // see MusicSphere::render
     float cx = 0, cy = 0, radius = 0;    // the sphere's middle and radius
     float r = 0, g = 0, b = 0;           // the membrane's color
+    float alpha = 0.11f;                 // each particle's (more on a dark page: the iPhone's)
     bool operator==(const SphereParams& o) const {
         return flow == o.flow && rot == o.rot && level == o.level && cx == o.cx && cy == o.cy &&
-               radius == o.radius && r == o.r && g == o.g && b == o.b;
+               radius == o.radius && r == o.r && g == o.g && b == o.b && alpha == o.alpha;
     }
 };
 

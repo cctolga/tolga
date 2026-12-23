@@ -1,6 +1,10 @@
 #include "SphereGl.h"
 #include <SDL3/SDL.h>
+#if defined(TOLGA_IOS)
+#include <OpenGLES/ES3/gl.h>   // (the iPhone: OpenGL ES 3, "#version 300 es")
+#else
 #include <SDL3/SDL_opengl.h>
+#endif
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
@@ -138,6 +142,9 @@ void main() {
 }
 )";
 const char* kFragment = R"(
+#ifdef GL_ES
+precision mediump float;
+#endif
 in vec4 vColor;
 out vec4 oColor;
 void main() { oColor = vColor; }
@@ -171,6 +178,7 @@ bool SphereGl::init(const char* glslVersion, std::string& error) {
         error = "OpenGL functions missing";
         return false;
     }
+    m_es = std::strstr(glslVersion, " es") != nullptr;   // OpenGL ES: the point size is always the shader's
     const std::string head = std::string(glslVersion) + "\n";
     const GLuint vs = compile(0x8B31 /* GL_VERTEX_SHADER */, head + kVertex, error);
     if (!vs) return false;
@@ -254,7 +262,7 @@ void SphereGl::draw(const SphereParams& p, ImVec2 displayPos, ImVec2 displaySize
     static const int fixedCount = [] { const char* v = std::getenv("TOLGA_SPHERE_POINTS"); return v ? std::atoi(v) : 0; }();
     const int count = fixedCount > 0 ? std::min(fixedCount, m_count) : std::clamp(int(30000.0f * s * s), 20000, m_count);
     glDisable(GL_SCISSOR_TEST);
-    glEnable(0x8642 /* GL_PROGRAM_POINT_SIZE: the size from the vertex shader */);
+    if (!m_es) glEnable(0x8642 /* GL_PROGRAM_POINT_SIZE: the size from the vertex shader */);
     gl.UseProgram(m_prog);
     gl.Uniform1f(m_uFlow, p.flow);
     gl.Uniform1f(m_uRot, p.rot);
@@ -264,7 +272,7 @@ void SphereGl::draw(const SphereParams& p, ImVec2 displayPos, ImVec2 displaySize
     gl.Uniform4f(m_uDisplay, displayPos.x, displayPos.y, displaySize.x, displaySize.y);
     gl.Uniform3f(m_uColor, p.r, p.g, p.b);
     gl.Uniform1f(m_uPointSize, std::max(1.0f, 1.2f * fbScale.x));
-    gl.Uniform1f(m_uAlpha, 0.11f);
+    gl.Uniform1f(m_uAlpha, p.alpha);
     gl.Uniform1f(m_uDustAlpha, 0.35f);
     gl.Uniform4fv(m_uWaveA, MusicSphere::kWaves, m_waveA);
     gl.Uniform3fv(m_uWaveB, MusicSphere::kWaves, m_waveB);

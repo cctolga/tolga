@@ -854,6 +854,7 @@ void LinkClient::checkAll() {
             std::fprintf(stderr, "[link] check \"%s\" at %s:%d: %s in %llu ms%s\n", c.name.c_str(), c.host.c_str(), c.port,
                          ok ? "answers" : "no", static_cast<unsigned long long>(nowMs() - t0), why.c_str());
         }
+        if (ok) askLicense(c);
         setOnline(c.id, ok,
                   ok              ? ""
                   : status == 403 ? "This computer's remote link changed. Open its remote page on this phone again."
@@ -862,6 +863,53 @@ void LinkClient::checkAll() {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (m_quit) return;
     }
+}
+
+void LinkClient::wantLicense(bool want) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_wantLicense = want;
+}
+
+bool LinkClient::takeLicense(std::string& key, std::string& from) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_licenseKey.empty()) return false;
+    key = m_licenseKey;
+    from = m_licenseFrom;
+    m_licenseKey.clear();
+    m_licenseFrom.clear();
+    return true;
+}
+
+// (on the checking thread, for a computer that answers) its license key, while one is wanted:
+// each computer at most every 10 minutes
+void LinkClient::askLicense(const LinkComputer& c) {
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_wantLicense || !m_licenseKey.empty()) return;
+        const uint64_t now = nowMs(), last = m_licenseAsked.count(c.id) ? m_licenseAsked[c.id] : 0;
+        if (last && now - last < 10 * 60 * 1000) return;
+        m_licenseAsked[c.id] = now;
+    }
+    int status = 0;
+    std::string body;
+    if (!linkHttp(c.host, c.port, "GET", "/" + c.token + "/license", "", 1500, status, body)) {
+        std::fprintf(stderr, "[license] \"%s\" asked for its license: no answer (%s)\n", c.name.c_str(), t_httpError.c_str());
+        return;
+    }
+    if (status != 200) {   // (404: it has none; an older version: no such address)
+        std::fprintf(stderr, "[license] \"%s\" has no license to give (status %d)\n", c.name.c_str(), status);
+        return;
+    }
+    std::string key;
+    try {
+        key = nlohmann::json::parse(body).value("key", "");
+    } catch (...) {
+    }
+    std::fprintf(stderr, "[license] \"%s\" gave %s\n", c.name.c_str(), key.empty() ? "an empty answer" : "its license key");
+    if (key.empty()) return;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_licenseKey = key;
+    m_licenseFrom = c.name;
 }
 
 void LinkClient::readRecents() {

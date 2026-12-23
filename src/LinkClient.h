@@ -126,6 +126,12 @@ public:
     void unpair(const std::string& id, const std::string& selfId);
     void clearForgotten();
 
+    // A computer's license for this phone (ios): while wanted (casting isn't unlocked here), each
+    // paired computer that answers is asked for its license key (GET .../license). A key it
+    // gives is taken once with the computer's name; the caller checks and activates it.
+    void wantLicense(bool want);
+    bool takeLicense(std::string& key, std::string& from);
+
     // the computer whose page is open: its state and library kept fresh (about once a second;
     // `slow`: every 5 s, for a card that only says what plays there). A phone's Photos and
     // Music lists are read when its page opens and every 30 s, not each time.
@@ -187,6 +193,7 @@ private:
     void save() const;   // (m_mutex held)
     void refresh(const std::string& id);
     void checkAll();
+    void askLicense(const LinkComputer& c);
     void readRecents();
     bool target(const std::string& id, std::string& host, int& port, std::string& token) const;
     void setOnline(const std::string& id, bool online, const std::string& problem);
@@ -215,6 +222,9 @@ private:
     bool m_checkSoon = true;
     bool m_recentsSoon = true;
     bool m_listed = false;   // (checkAll logged the paired ones)
+    bool m_wantLicense = false;
+    std::string m_licenseKey, m_licenseFrom;          // (a key a computer gave, not taken yet)
+    std::map<std::string, uint64_t> m_licenseAsked;   // (computer id: when it was last asked)
     bool m_watchChanged = false;   // another computer's page opened: read at once   // whether each computer answers: asked at the start, and when Bonjour sees one
     std::thread m_thread;
 

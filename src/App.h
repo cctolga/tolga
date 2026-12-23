@@ -169,6 +169,7 @@ struct App {
     std::string castCheckKey;   // file + track count castBlocked was worked out for
     std::shared_ptr<CastCheck> castCheck = std::make_shared<CastCheck>();
     LicenseInfo licenseInfo;
+    int licenseShared = -1;   // (the license state the phone remote was last given the key for)
     std::string licenseError;
     std::string castPath;       // the file the TV was given (its position is the TV's)
     std::string castAfterLoad;

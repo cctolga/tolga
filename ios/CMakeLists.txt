@@ -149,6 +149,8 @@ add_executable(tolga_ios MACOSX_BUNDLE
   IosProbe.cpp
   ${TOLGA_ROOT}/src/DurationCache.cpp
   ${TOLGA_ROOT}/src/ImageCodec.cpp
+  ${TOLGA_ROOT}/src/MusicSphere.cpp
+  ${TOLGA_ROOT}/src/SphereGl.cpp
   ${TOLGA_ROOT}/src/LinkClient.cpp
   ${TOLGA_ROOT}/src/RemoteServer.cpp
   PhoneShare.mm

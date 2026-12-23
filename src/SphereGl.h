@@ -19,6 +19,7 @@ public:
 
 private:
     unsigned m_prog = 0, m_vao = 0, m_vbo = 0;
+    bool m_es = false;
     int m_count = 0;
     int m_uFlow = -1, m_uRot = -1, m_uLevel = -1, m_uCenter = -1, m_uRadius = -1, m_uDisplay = -1,
         m_uColor = -1, m_uPointSize = -1, m_uAlpha = -1, m_uDustAlpha = -1, m_uWaveA = -1, m_uWaveB = -1;

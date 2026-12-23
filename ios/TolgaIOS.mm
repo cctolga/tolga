@@ -40,6 +40,7 @@
 #import <CoreText/CoreText.h>
 #include "IosThumbs.h"
 #include "SubtitleOcr.h"
+#include "SphereGl.h"
 #include "MediaUtils.h"
 #include "ResumePositions.h"
 #include "DurationCache.h"
@@ -93,6 +94,7 @@ struct State {
     bool drewControls = false;        // the controls were on the last frame drawn
     Uint64 lastDrawn = 0;
     unsigned drawn = 0, skipped = 0;  // for the log, every 10 s
+    unsigned drawWhy[8] = {};         // (and why they were drawn)
     Uint64 drawLogAt = 0;
 
     std::mutex pendingMutex;          // files from the picker / "Open in", loaded on the next frame
@@ -247,6 +249,15 @@ struct State {
     int aspect = 0, crop = 0;         // index in kAspects / kCrops
     struct SubStyle { int size = 1, color = 0, box = 0, pos = 0; } subStyle;
     bool nightMode = false;
+    // the music screen: the sphere that moves with the music (as on the computer, SphereGl), or
+    // the cover; the sphere's state from frame to frame
+    bool musicSphere = true;
+    SphereGl sphereGl;
+    bool sphereTried = false, sphereShown = false, levelMeterOn = false;
+    float sphereFlow = 0.0f, sphereRot = 0.0f, sphereLevel = 0.0f, sphereSlow = 0.0f;
+    double sphereAvg = -20.0;
+    Uint64 sphereAt = 0;
+    SphereParams sphereParams;
     std::string prefsFile;
 
     std::string configDir;            // the app's own folder (ends in /)
@@ -1448,6 +1459,23 @@ void tickLink(Uint64 now) {
                 break;
             }
     g->homeWatch = watch;
+    // A paired computer's license unlocks casting here too (docs/ecosystem.md): while it isn't
+    // unlocked, the computers that answer are asked for their key; this phone checks its
+    // signature and saves it, as if it had been typed in
+    if (g->airplay) {
+        const LicenseInfo::State ls = g->airplay->license().state;
+        g->link->wantLicense(ls == LicenseInfo::State::Trial || ls == LicenseInfo::State::Expired);
+        std::string key, from, error;
+        if (g->link->takeLicense(key, from)) {
+            if (g->airplay->activate(key, error)) {
+                std::fprintf(stderr, "[license] unlocked with the license of \"%s\"\n", from.c_str());
+                g->note = TF("AirPlay and Google Cast are unlocked with {}'s license.", {from});
+                g->noteUntil = now + 6000;
+            } else {
+                std::fprintf(stderr, "[license] the license of \"%s\" wasn't taken: %s\n", from.c_str(), error.c_str());
+            }
+        }
+    }
     // (for the home screen's card alone: every 5 s; the computer says itself when it starts playing)
     // (read often near a video's end there too: its next-episode card shows here)
     bool nearEnd = false;
@@ -1998,7 +2026,7 @@ void applySubStyle() {
 void savePrefs() {
     const auto& s = g->subStyle;
     nlohmann::json j = {{"subSize", s.size}, {"subColor", s.color}, {"subBox", s.box}, {"subPos", s.pos},
-                        {"nightMode", g->nightMode}};
+                        {"nightMode", g->nightMode}, {"musicSphere", g->musicSphere}};
     std::ofstream out(g->prefsFile, std::ios::trunc);
     out << j.dump(1);
 }
@@ -2013,6 +2041,7 @@ void loadPrefs() {
     s.box = j.value("subBox", 0);
     s.pos = j.value("subPos", 0);
     g->nightMode = j.value("nightMode", false);
+    g->musicSphere = j.value("musicSphere", true);
 }
 
 
@@ -2961,6 +2990,16 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
             p.setNightMode(g->nightMode);
             savePrefs();
         }
+        // what a song shows: the sphere that moves with it, or its cover
+        if (isSoundFile(st)) {
+            header(T("Music Screen"));
+            const bool sphere = row(T("Sphere"), g->musicSphere), cover = row(T("Cover"), !g->musicSphere);
+            if ((sphere && !g->musicSphere) || (cover && g->musicSphere)) {
+                g->musicSphere = sphere;
+                std::fprintf(stderr, "[music] screen: %s\n", sphere ? "sphere" : "cover");
+                savePrefs();
+            }
+        }
         // one line: the setting in use; a tap lists them all
         header(T("Equalizer"));
         {
@@ -3120,6 +3159,86 @@ void openPanel(int which, Uint64 now) {
 
 void drawNextCard(ImDrawList* dl, const SDL_Rect& safe, float barTop, Uint64 now, ImVec2& ca, ImVec2& cb);
 
+// The music screen's sphere, as on the computer (MusicSphere, SphereGl): a membrane of particles
+// that flows while the song plays, faster when it is livelier, and swells on a beat; the title
+// and the artist under it. Drawn by the GPU at its place in ImGui's list (a callback), about 24
+// times a second. False: not shown (Cover chosen, casting, no OpenGL ES 3 shaders): the cover is.
+void sphereDraw(const ImDrawList*, const ImDrawCmd*) {
+    const ImDrawData* dd = ImGui::GetDrawData();
+    if (dd) g->sphereGl.draw(g->sphereParams, dd->DisplayPos, dd->DisplaySize, dd->FramebufferScale);
+}
+
+bool drawMusicSphere(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
+    MpvPlayer& p = g->player;
+    const PlayerState& st = p.state();
+    const bool want = g->musicSphere && !st.idle && isSoundFile(st) && !g->cast.active();
+    if (want != g->levelMeterOn) {   // (the sound measured only while the sphere shows)
+        g->levelMeterOn = want;
+        p.setLevelMeter(want);
+        std::fprintf(stderr, "[music] sphere %s\n", want ? "on" : "off");
+    }
+    g->sphereShown = false;
+    if (!want) {
+        g->sphereAt = 0;
+        return false;
+    }
+    if (!g->sphereTried) {
+        g->sphereTried = true;
+        std::string why;
+        if (g->sphereGl.init("#version 300 es", why)) std::fprintf(stderr, "[music] sphere on the GPU\n");
+        else std::fprintf(stderr, "[music] no sphere (%s): the cover instead\n", why.c_str());
+    }
+    const ImDrawCallback reset = ImGui::GetPlatformIO().DrawCallback_ResetRenderState;
+    if (!g->sphereGl.ready() || !reset) return false;
+
+    // the loudness against the song's own (mastered music stays around -10..-16 dB): how far
+    // above its recent average it is now; followed quickly up and slowly down
+    const float dt = g->sphereAt ? std::min(0.5f, float(now - g->sphereAt) / 1000.0f) : 0.0f;
+    g->sphereAt = now;
+    const double db = p.loudnessDb();
+    if (db > -90.0) g->sphereAvg += (db - g->sphereAvg) * 0.02;
+    const float target = db > -90.0 ? float(std::clamp((db - g->sphereAvg + 4.0) / 9.0, 0.0, 1.0)) : 0.0f;
+    const float up = 1.0f - std::exp(-dt / 0.03f), down = 1.0f - std::exp(-dt / 0.20f);
+    g->sphereLevel += (target - g->sphereLevel) * (target > g->sphereLevel ? up : down);
+    g->sphereSlow += (target - g->sphereSlow) * (1.0f - std::exp(-dt / 2.0f));
+    const float l = st.paused ? 0.0f : g->sphereLevel, slow = st.paused ? 0.0f : g->sphereSlow;
+    if (!st.paused) {
+        g->sphereFlow += dt * (0.6f + 0.9f * slow) * (1.0f + 0.5f * l);
+        g->sphereRot += dt * 0.07f;
+    }
+
+    // a dark page, a little bluer at the top (the phone's player is dark), the sphere a light blue
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), size, IM_COL32(18, 26, 42, 255), IM_COL32(18, 26, 42, 255),
+                                IM_COL32(6, 8, 14, 255), IM_COL32(6, 8, 14, 255));
+    const bool sideways = size.x > size.y;
+    const float radius = sideways ? safe.h * 0.30f : std::min(safe.w, safe.h) * 0.36f;
+    const ImVec2 c = sideways ? ImVec2(safe.x + safe.w * 0.30f, safe.y + safe.h * 0.45f)
+                              : ImVec2(size.x * 0.5f, safe.y + safe.h * 0.36f);
+    SphereParams& sp = g->sphereParams;
+    sp.flow = g->sphereFlow;
+    sp.rot = g->sphereRot;
+    sp.level = l;
+    sp.cx = c.x;
+    sp.cy = c.y;
+    sp.radius = radius * (1.0f + 0.04f * l);
+    sp.r = 120 / 255.0f;
+    sp.g = 180 / 255.0f;
+    sp.b = 255 / 255.0f;
+    sp.alpha = 0.2f;
+    dl->AddCallback(sphereDraw, nullptr);
+    dl->AddCallback(reset, nullptr);   // ImGui's own drawing state back for what follows
+
+    // the title and the artist: under it upright, beside it lying sideways
+    const std::string artist = p.propertyString("metadata/by-key/artist");
+    const std::string title = st.title.empty() ? fileName(st.path) : st.title;
+    const float tw = sideways ? safe.w * 0.36f : safe.w - 40.0f;
+    const ImVec2 tc = sideways ? ImVec2(safe.x + safe.w * 0.74f, c.y - 12.0f) : ImVec2(c.x, c.y + radius * 1.45f);
+    centeredText(dl, tc, kWhite, fitText(title, 20.0f, tw).c_str(), 20.0f);
+    if (!artist.empty()) centeredText(dl, ImVec2(tc.x, tc.y + 26.0f), kMuted, fitText(artist, 16.0f, tw).c_str(), 16.0f);
+    g->sphereShown = true;
+    return true;
+}
+
 // A song with no picture (yet: the cover is looked for online): a note, the title and the
 // artist in the middle, behind the controls
 void drawMusic(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
@@ -3180,7 +3299,7 @@ void drawPlayer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     ImGuiIO& io = ImGui::GetIO();
     MpvPlayer& p = g->player;
     const PlayerState& st = p.state();
-    drawMusic(ImGui::GetBackgroundDrawList(), size, safe);
+    if (!drawMusicSphere(ImGui::GetBackgroundDrawList(), size, safe, now)) drawMusic(ImGui::GetBackgroundDrawList(), size, safe);
 
     ImVec2 barA, barB, panA, panB;
     barRect(size, safe, barA, barB);
@@ -5043,27 +5162,47 @@ SDL_AppResult SDL_AppIterate(void*) {
     // second (its clock); else twice a second, to be safe.
     {
         const Uint64 t = SDL_GetTicks();
-        bool want = g->frameReady.exchange(false);
-        if (g->drawFrames > 0) {
+        // why each frame is drawn (several reasons can hold at once), for the log every 10 s
+        bool why[8] = {};
+        why[0] = g->frameReady.exchange(false);   // a new video frame from mpv
+        if (g->drawFrames > 0) {                  // a touch, and the moments after it
             --g->drawFrames;
-            want = true;
+            why[1] = true;
         }
-        // (the TV's remote keeps its controls up for good: it goes by the TV's clock below, ten
-        // times a second, and by touches; drawn every frame it spent the whole film at 60 a second)
-        if ((g->controls && !g->cast.active()) || g->panel != 0 || g->controls != g->drewControls) want = true;
-        if (t < g->noteUntil + 300 || t < g->flashUntil + 300 || g->nextCardB.x > 0.0f) want = true;
-        if (g->nextUpSince && t - g->lastDrawn >= 60) want = true;   // (the computer's card: its line runs out)
-        if (g->cast.active() && t - g->lastDrawn >= 100) want = true;
-        if (t - g->lastDrawn >= 500) want = true;
+        // The controls and the panels: every frame only while something moves (a panel sliding
+        // in, a finger on the screen, the seek bar or the volume held, the controls just shown
+        // or hidden); standing still, 4 a second is enough for the clock and the seek bar (a
+        // video's frames draw them too), and one frame when the controls' time to hide comes.
+        // (the TV's remote keeps its controls up for good: it goes by the TV's clock below)
+        {
+            const bool shown = (g->controls && !g->cast.active()) || g->panel != 0;
+            const bool moving = (g->panel != 0 && g->panelAnim < 1.0f) || ImGui::GetIO().MouseDown[0] || g->scrubbing ||
+                                g->volDrag || g->castScrubbing || g->controls != g->drewControls;
+            const bool hideNow = g->controls && g->controlsUntil > g->lastDrawn && g->controlsUntil <= t;
+            why[2] = moving || hideNow || (shown && t - g->lastDrawn >= 250);
+        }
+        why[3] = t < g->noteUntil + 300 || t < g->flashUntil + 300 || g->nextCardB.x > 0.0f;
+        why[4] = g->nextUpSince && t - g->lastDrawn >= 60;      // (the computer's card: its line runs out)
+        why[5] = g->sphereShown && t - g->lastDrawn >= 40;      // (the music's sphere: about 24 a second)
+        why[6] = g->cast.active() && t - g->lastDrawn >= 100;
+        why[7] = t - g->lastDrawn >= 500;
+        bool want = false;
+        for (bool b : why) want = want || b;
         if (t >= g->drawLogAt) {
-            if (g->drawLogAt) std::fprintf(stderr, "[draw] last 10 s: %u frames drawn, %u skipped\n", g->drawn, g->skipped);
+            if (g->drawLogAt)
+                std::fprintf(stderr, "[draw] last 10 s: %u frames drawn, %u skipped (why: mpv %u, touch %u, controls/panel %u, "
+                             "message %u, computer's card %u, sphere %u, TV %u, every 0.5 s %u)\n",
+                             g->drawn, g->skipped, g->drawWhy[0], g->drawWhy[1], g->drawWhy[2], g->drawWhy[3], g->drawWhy[4],
+                             g->drawWhy[5], g->drawWhy[6], g->drawWhy[7]);
             g->drawn = g->skipped = 0;
+            std::fill(std::begin(g->drawWhy), std::end(g->drawWhy), 0u);
             g->drawLogAt = t + 10000;
         }
         if (!want) {
             ++g->skipped;
             return SDL_APP_CONTINUE;
         }
+        for (int i = 0; i < 8; ++i) g->drawWhy[i] += why[i] ? 1u : 0u;
         ++g->drawn;
         g->lastDrawn = t;
     }

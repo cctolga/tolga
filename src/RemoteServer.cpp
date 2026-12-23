@@ -237,6 +237,11 @@ void RemoteServer::setInfo(std::string json) {
     m_info = std::move(json);
 }
 
+void RemoteServer::setLicenseKey(std::string key) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_licenseKey = std::move(key);
+}
+
 void RemoteServer::setLibrary(std::string json, std::map<std::string, std::string> files) {
     std::lock_guard<std::mutex> lock(m_mutex);
     // its recent list alone too: the paired devices ask for it often, to show it with their own
@@ -543,6 +548,17 @@ void RemoteServer::handle(intptr_t client) {
             info = m_info;
         }
         reply(c, 200, "OK", "application/json", info);
+        return;
+    }
+    // the license key, for a paired iPhone or iPad (it checks the key's signature itself)
+    if (method == "GET" && rest == "/license") {
+        std::string key;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            key = m_licenseKey;
+        }
+        if (key.empty()) reply(c, 404, "Not Found", "application/json", "{}");
+        else reply(c, 200, "OK", "application/json", nlohmann::json{{"key", key}}.dump());
         return;
     }
     // the picture at a time of the film playing (the app's seeking preview)
