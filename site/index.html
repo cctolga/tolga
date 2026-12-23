@@ -159,7 +159,8 @@
   @media (max-width: 720px) { .playall dl { grid-template-columns: 1fr; gap: 2px; } .playall dd { margin-bottom: 14px; } }
 
   /* ---------- features ---------- */
-  .features .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px 40px; margin-top: 40px; }
+  .features h3.group { font-size: 26px; margin: 64px 0 0; padding-top: 30px; border-top: 1px solid var(--line); }
+  .features .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px 40px; margin-top: 28px; }
   .feature p { color: var(--mist); font-size: 17px; margin: 0; }
   .feature svg { width: 30px; height: 30px; margin-bottom: 14px; stroke: var(--glow); fill: none; stroke-width: 1.8;
                  stroke-linecap: round; stroke-linejoin: round; }
@@ -463,7 +464,7 @@
   <div class="wrap">
     <div class="intro">
       <h2>MKV and DTS, finally on the Apple TV over AirPlay.</h2>
-      <p>Over AirPlay, the Apple TV only takes MP4 and MOV files, not MKV, and no DTS sound. Tolga Player puts each movie into a form the TV understands while it plays, so it starts in about a second. The picture goes through untouched, with no loss in quality. Only sound the TV can't play is converted, and 5.1 surround stays 5.1.</p>
+      <p>Over AirPlay, the Apple TV only takes MP4 and MOV files, not MKV, and no DTS sound. Tolga Player, on your computer or your iPhone, puts each movie into a form the TV understands while it plays, so it starts in about a second. The picture goes through untouched, with no loss in quality. Only sound the TV can't play is converted, and 5.1 surround stays 5.1.</p>
     </div>
     <table>
       <thead><tr><th>Your file</th><th>Inside</th><th>On the Apple TV</th></tr></thead>
@@ -479,7 +480,7 @@
     <p class="note">Videos in AV1, VP9, MPEG-2, VC-1 or DivX can't be copied as they are: Tolga Player converts them to H.264 while they play, at up to 1080p, so they go to the Apple TV too.</p>
 
     <div class="playall">
-      <h3>On your computer, it plays almost anything.</h3>
+      <h3>On your computer and your iPhone, it plays almost anything.</h3>
       <dl>
         <dt>Files</dt><dd>MKV, MP4, MOV, M4V, AVI, WebM, TS, M2TS, MTS, VOB, MPG, FLV, WMV, OGV, 3GP, and audio files</dd>
         <dt>Video</dt><dd>H.264, HEVC (also 10-bit), AV1, VP9, VP8, MPEG-2, MPEG-4 (DivX, Xvid), VC-1, WMV, ProRes, Theora, MJPEG</dd>
@@ -493,7 +494,7 @@
 <section class="preview" id="preview">
   <div class="wrap">
     <h2>See the scene before you skip.</h2>
-    <p class="quiet">Hover over the seek bar and a preview of that moment appears, like on YouTube. Find the scene you want without jumping back and forth.</p>
+    <p class="quiet">Hover over the seek bar, or slide your finger along it on the iPhone, and a preview of that moment appears, like on YouTube. Find the scene you want without jumping back and forth.</p>
     <figure class="shots grow"><a href="shots/seek-bar-preview.webp?v=2"><img src="shots/seek-bar-preview.webp?v=2" width="1600" height="900" loading="lazy" alt="Tolga Player with a preview picture above the seek bar, showing the scene at 3:18"></a><figcaption>A preview of the scene at 3:18, while the video plays at 10:11</figcaption></figure>
   </div>
 </section>
@@ -501,8 +502,8 @@
 <section class="features" id="features">
   <div class="wrap">
     <h2>A simple, fast player first.</h2>
-    <p class="lead">No menus to dig through. Audio tracks, subtitles and picture settings are in one panel, a click away. And it takes care of the small things: the next episode, the missing subtitle, where you stopped.</p>
-    <p class="quiet">Tolga Player is built on mpv and FFmpeg, the same engines as IINA. Its window and controls come from SDL and Dear ImGui, the libraries games use, and are drawn by the graphics card, so everything stays smooth. It opens at once, plays 4K with hardware decoding and is a small download (about 20 MB on Windows). It comes in 13 languages, in light or dark. The Apple TV part is one click away.</p>
+    <p class="lead">No menus to dig through. Audio tracks, subtitles and picture settings are in one panel, a click or a tap away. And it takes care of the small things: the next episode, the missing subtitle, where you stopped.</p>
+    <p class="quiet">The same player on your computer and on your iPhone: built on mpv and FFmpeg, the same engines as IINA, with controls drawn by the graphics card, so everything stays smooth. It opens at once, plays 4K with hardware decoding and comes in 13 languages. The TV is one click or one tap away.</p>
     <div class="shots">
       <figure class="grow"><a href="shots/player.webp?v=2"><img src="shots/player.webp?v=2" width="1600" height="1004" loading="lazy" alt="Tolga Player playing a drone video of a reservoir at sunset, its control bar at the bottom"></a><figcaption>Playing a movie</figcaption></figure>
       <div class="row">
@@ -511,6 +512,7 @@
         <figure class="rise"><a href="shots/playlist.webp?v=2"><img src="shots/playlist.webp?v=2" width="1600" height="900" loading="lazy" alt="The playlist panel open beside the video"></a><figcaption>Playlist</figcaption></figure>
       </div>
     </div>
+    <h3 class="group">On your computer and your iPhone</h3>
     <div class="grid">
       <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
@@ -520,7 +522,7 @@
       <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
         <h3>Starts in about a second</h3>
-        <p>No waiting while a whole movie is converted. The TV starts right where you paused on your computer, and jumping ahead takes a moment.</p>
+        <p>No waiting while a whole movie is converted. The TV starts right where you paused, and jumping ahead takes a moment.</p>
       </div>
       <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/></svg>
@@ -530,17 +532,7 @@
       <div class="feature">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
         <h3>Find subtitles</h3>
-        <p>Search OpenSubtitles from the player, or let it fetch the best one when a video has none in your language. Results made for your exact file come first, and the subtitle appears on the TV too.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
-        <h3>Music on the TV, with its cover</h3>
-        <p>Songs go to the Apple TV with their cover on the screen, FLAC and Ogg included. On your computer, a sphere of light moves with the music.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="9" rx="1.5"/><path d="M1.5 16h16"/><path d="M19 8a4 4 0 0 1 0 6M21.5 6a7.5 7.5 0 0 1 0 10"/></svg>
-        <h3>To the Apple TV from Windows and Linux too</h3>
-        <p>A Windows or Linux PC can't send anything to an Apple TV on its own, not even by mirroring the screen. Tolga Player can, from any of them.</p>
+        <p>Search OpenSubtitles from the player: results made for your exact file come first, and the subtitle appears on the TV too. On the computer it can also fetch the best one by itself when a video has none in your language.</p>
       </div>
       <div class="feature">
         <svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M6 13h5M13 13h5M8 9.5h8"/><path d="M12 20v-3"/></svg>
@@ -553,9 +545,27 @@
         <p>Close a movie halfway and open it again next week: it continues from the same moment, with the audio, subtitles, timing and picture settings you picked. Open one episode and the next ones in its folder follow.</p>
       </div>
       <div class="feature">
-        <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="14" r="3.5"/><path d="M12 7.5h.01"/></svg>
-        <h3>Speakers, headphones or receiver</h3>
-        <p>Choose where the sound goes from the Audio panel, with a 10-band equalizer. On Windows and Linux, Dolby and DTS reach your receiver untouched.</p>
+        <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        <h3>Night mode and equalizer</h3>
+        <p>Explosions come down, voices stay where they are, so you can watch late without reaching for the volume. A 10-band equalizer does the rest.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>
+        <h3>Your media server and NAS</h3>
+        <p>Plex, Jellyfin, Emby and NAS boxes on your network show up by themselves, and shared folders open too. Browse them and play, there or on the TV.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/></svg>
+        <h3>Stays in your home</h3>
+        <p>Movies go from your computer or iPhone to your TV over your own network. Nothing is uploaded, and there is no account.</p>
+      </div>
+    </div>
+    <h3 class="group">And on your computer</h3>
+    <div class="grid">
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="9" rx="1.5"/><path d="M1.5 16h16"/><path d="M19 8a4 4 0 0 1 0 6M21.5 6a7.5 7.5 0 0 1 0 10"/></svg>
+        <h3>To the Apple TV from Windows and Linux too</h3>
+        <p>A Windows or Linux PC can't send anything to an Apple TV on its own, not even by mirroring the screen. Tolga Player can, from any of them.</p>
       </div>
       <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M3 18 9 9l4 6 3-4 5 7z"/><circle cx="17" cy="6" r="2"/></svg>
@@ -563,24 +573,19 @@
         <p>If your TV can't show HDR, the Apple TV refuses HDR movies. Tolga Player turns the picture into regular colors for that TV and tells you so; on a Mac this keeps up even with 4K.</p>
       </div>
       <div class="feature">
-        <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
-        <h3>Night mode</h3>
-        <p>Explosions come down, voices stay where they are. Watch late without reaching for the volume.</p>
+        <svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+        <h3>Music on the TV, with its cover</h3>
+        <p>Songs go to the Apple TV with their cover on the screen, FLAC and Ogg included. On your computer, a sphere of light moves with the music.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="14" r="3.5"/><path d="M12 7.5h.01"/></svg>
+        <h3>Speakers, headphones or receiver</h3>
+        <p>Choose where the sound goes from the Audio panel, with a 10-band equalizer. On Windows and Linux, Dolby and DTS reach your receiver untouched.</p>
       </div>
       <div class="feature">
         <svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1"/></svg>
         <h3>Picture in picture</h3>
         <p>One click shrinks the movie to a corner of the screen, above your other windows, while you work.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v5l3 2"/></svg>
-        <h3>Keeps itself up to date</h3>
-        <p>A new version is installed with one click from inside the player. No need to come back here for it.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>
-        <h3>Your media server and NAS</h3>
-        <p>Plex, Jellyfin, Emby and NAS boxes on your network show up by themselves. Browse their folders and play, here or on the Apple TV.</p>
       </div>
       <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
@@ -598,9 +603,9 @@
         <p>Best picture while plugged in, and a battery saver that uses much less of the processor when you're not. Automatic, or your choice.</p>
       </div>
       <div class="feature">
-        <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/></svg>
-        <h3>Stays in your home</h3>
-        <p>Movies go from your computer to your TV over your own network. Nothing is uploaded, and there is no account.</p>
+        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v5l3 2"/></svg>
+        <h3>Keeps itself up to date</h3>
+        <p>A new version is installed with one click from inside the player. No need to come back here for it.</p>
       </div>
     </div>
   </div>
@@ -610,16 +615,16 @@
   <div class="wrap">
     <h2>How it works</h2>
     <ol>
-      <li><h3>Open a movie</h3><p>Drop it on Tolga Player or open it from your files. It plays on your computer.</p></li>
-      <li><h3>Pick your TV</h3><p>Click the cast button and choose the TV: an Apple TV, a Chromecast, a Google TV. The first time, an Apple TV shows a code to type.</p></li>
-      <li><h3>Watch</h3><p>The movie continues on the TV. Pause, skip and switch languages with the Siri Remote or from your computer.</p></li>
+      <li><h3>Open a movie</h3><p>Drop it on Tolga Player on your computer, or open it on your iPhone. It plays right there.</p></li>
+      <li><h3>Pick your TV</h3><p>Click or tap the cast button and choose the TV: an Apple TV, a Chromecast, a Google TV. The first time, an Apple TV shows a code to type.</p></li>
+      <li><h3>Watch</h3><p>The movie continues on the TV. Pause, skip and switch languages with the Siri Remote, your computer or your iPhone.</p></li>
     </ol>
     <div class="shots">
       <div class="row two">
         <figure class="rise"><a href="shots/airplay.webp?v=2"><img src="shots/airplay.webp?v=2" width="1600" height="900" loading="lazy" alt="The cast menu in Tolga Player listing This Computer and an LG TV under AirPlay, and the LG TV and a TV box under Google Cast"></a><figcaption>The cast menu finds the AirPlay and Google Cast TVs on your network</figcaption></figure>
         <figure class="rise"><a href="shots/casting.webp?v=2"><img src="shots/casting.webp?v=2" width="1600" height="900" loading="lazy" alt="Tolga Player while a video starts on an LG TV: the cast picture, the TV's name, Direct play, and the picture and sound sent as they are"></a><figcaption>While the movie plays on the TV, Tolga Player is the remote</figcaption></figure>
       </div>
-      <figure class="rise phoneshot"><a href="shots/remote.webp"><img src="shots/remote.webp" width="1782" height="3024" loading="lazy" alt="Tolga Player's remote open on an iPhone: the movie title, a seek bar, play and skip controls, a volume slider and Audio, Subtitles and Screen buttons"></a><figcaption>Your phone is the remote &mdash; pause, skip and switch audio or subtitles from the couch</figcaption></figure>
+      <figure class="rise phoneshot"><a href="shots/remote.webp"><img src="shots/remote.webp" width="1782" height="3024" loading="lazy" alt="Tolga Player's remote open on an iPhone: the movie title, a seek bar, play and skip controls, a volume slider and Audio, Subtitles and Screen buttons"></a><figcaption>No app on the phone? Scan the computer's code and its browser is the remote: pause, skip, switch audio or subtitles</figcaption></figure>
     </div>
   </div>
 </section>
@@ -631,9 +636,9 @@
       <div class="plan">
         <h3>Tolga Player</h3>
         <div class="price">Free</div>
-        <div class="per">to play on your computer, forever</div>
+        <div class="per">to play on your computer and your iPhone, forever</div>
         <ul>
-          <li>Everything on your computer, no time limit</li>
+          <li>Everything on your computer and iPhone, no time limit</li>
           <li>AirPlay and Google Cast to your TV for 14 days</li>
           <li>Subtitle search, equalizer, playlists</li>
         </ul>
@@ -661,25 +666,25 @@
     <h2>Questions</h2>
     <div class="list">
       <details><summary>Which Apple TV do I need?</summary>
-        <p>An Apple TV HD or any Apple TV 4K, on the same network as your computer; Tolga Player finds it on its own. It is tested with tvOS 26 and 27, which every one of them can install for free (Settings &gt; System &gt; Software Updates).</p></details>
+        <p>An Apple TV HD or any Apple TV 4K, on the same network as your computer or iPhone; Tolga Player finds it on its own. It is tested with tvOS 26 and 27, which every one of them can install for free (Settings &gt; System &gt; Software Updates).</p></details>
       <details><summary>Does it work with a Chromecast, Google TV or another TV?</summary>
         <p>Yes. A Chromecast, a Google TV or Android TV box, and TVs with Google Cast built in show up in the cast menu under Google Cast, with no code to type. TVs with AirPlay built in, like recent LG TVs, show up under AirPlay. Both are tested on an LG OLED TV, and Google Cast on an Android TV box too. Over Google Cast the sound arrives in stereo, since not every Cast device plays Dolby or DTS, and a 4K HEVC movie needs a device that plays HEVC, like a Chromecast with Google TV or a recent TV. One license covers AirPlay and Google Cast.</p></details>
       <details><summary>Is there an iPhone or iPad app?</summary>
-        <p>Yes, for iPhone, on the App Store <span data-appstore-when>soon</span>. It plays your movies on the phone, sends them to your TV, and works with Tolga Player on your computer as its remote and as a window into its folders. It needs iOS 16.1 or later. An iPad version comes later. <a href="#iphone">More about the iPhone app</a></p></details>
-      <details><summary>Which computers does it run on?</summary>
-        <p>Macs with Apple Silicon or an Intel processor and macOS 12 or later, 64-bit PCs with Windows 10 or 11, and 64-bit PCs with Linux: Ubuntu 22.04, Debian 12, Fedora 36 or newer, and most other distributions since 2022.</p></details>
+        <p>Yes, for iPhone, on the App Store <span data-appstore-when>soon</span>. It does what the computer does: it plays almost anything, sends it to your TV with every audio track and subtitle, finds subtitles online and remembers where you stopped. And next to Tolga Player on your computer it is its remote and a window into its folders. It needs iOS 16.1 or later. An iPad version comes later. <a href="#iphone">More about the iPhone app</a></p></details>
+      <details><summary>Which devices does it run on?</summary>
+        <p>Macs with Apple Silicon or an Intel processor and macOS 12 or later, 64-bit PCs with Windows 10 or 11, 64-bit PCs with Linux (Ubuntu 22.04, Debian 12, Fedora 36 or newer, and most other distributions since 2022), and iPhones with iOS 16.1 or later. An iPad version comes later.</p></details>
       <details><summary>Does it work on older computers?</summary>
         <p>Yes. It was tested on a twelve-year-old laptop running Linux: movies play there, and sending them to the Apple TV, skipping back and forth included, works smoothly. While a movie plays on the TV, Tolga Player prepares only about a minute ahead, so even an old computer stays quiet.</p></details>
       <details><summary>Which languages does it come in?</summary>
-        <p>English, Deutsch, Español, Français, Italiano, Nederlands, Polski, Português, Русский, Türkçe, 日本語, 简体中文 and 한국어. It follows your computer's language, and you can pick another one in Settings &gt; General, where you also choose light, dark or the system's appearance.</p></details>
+        <p>English, Deutsch, Español, Français, Italiano, Nederlands, Polski, Português, Русский, Türkçe, 日本語, 简体中文 and 한국어. It follows your device's language. On the computer you can pick another one in Settings &gt; General, where you also choose light, dark or the system's appearance.</p></details>
       <details><summary>How do I install it on Windows?</summary>
         <p>Download Tolga-Player-Win.exe and open it; it installs for your user account only, so it doesn't ask for an administrator password. Because Tolga Player is new, Windows may say "Windows protected your PC": click <b>More info</b>, then <b>Run anyway</b>. Afterwards Tolga Player is in the Start menu, and in "Open with" when you right-click a video. <a href="https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Win.exe">Download for Windows</a></p></details>
       <details><summary>How do I install it on Linux?</summary>
         <p>There is nothing to install: the Linux version is a single file (AppImage). Download it, make it executable (right-click &gt; Properties, or <code>chmod +x</code>) and open it. AirPlay and the license work the same as on a Mac or Windows, and one license key covers all of them. <a href="https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Linux.AppImage">Download for Linux</a></p></details>
       <details><summary>My Blu-ray rip's subtitles don't show on the TV. Why?</summary>
-        <p>Subtitles on Blu-ray and DVD are stored as pictures, and the Apple TV only shows subtitles stored as text. Open the Subtitles panel while the movie plays on the TV and click "Convert from pictures to text" under the subtitle you want. Your computer reads it in about a minute: a Mac with its own text recognition, Windows and Linux with a small reading model for that language (4 to 8 MB), downloaded the first time. Nothing is uploaded, and the result is kept for the next time.</p></details>
+        <p>Subtitles on Blu-ray and DVD are stored as pictures, and the Apple TV only shows subtitles stored as text. Open the Subtitles panel while the movie plays on the TV and click or tap "Convert from pictures to text" under the subtitle you want. It is read in about a minute: on a Mac or an iPhone with Apple's own text recognition, Windows and Linux with a small reading model for that language (4 to 8 MB), downloaded the first time. Nothing is uploaded, and the result is kept for the next time.</p></details>
       <details><summary>Is my Wi-Fi fast enough?</summary>
-        <p>For most movies, yes: a 1080p file needs 5 to 15 Mb/s and a 4K download 15 to 30, which 5 GHz Wi-Fi carries easily. Only 4K Blu-ray copies (50 to 100 Mb/s) want a cable for the Apple TV. The computer and the TV have to be on the same network, not a guest network. <a href="help.html#network">More about networks</a></p></details>
+        <p>For most movies, yes: a 1080p file needs 5 to 15 Mb/s and a 4K download 15 to 30, which 5 GHz Wi-Fi carries easily. Only 4K Blu-ray copies (50 to 100 Mb/s) want a cable for the Apple TV. The computer or iPhone and the TV have to be on the same network, not a guest network. <a href="help.html#network">More about networks</a></p></details>
       <details><summary>What about HDR and Dolby Vision?</summary>
         <p>An HDR TV gets HDR movies as they are, Dolby Vision included. For a TV without HDR, Tolga Player converts the picture to regular colors, since the Apple TV would refuse it otherwise. <a href="help.html#hdr">Which Dolby Vision files do what</a></p></details>
       <details><summary>Something doesn't work. What can I do?</summary>
@@ -689,13 +694,13 @@
       <details><summary>Can't I just mirror my screen?</summary>
         <p>Only on a Mac: Linux and Windows PCs can't mirror to an Apple TV at all. And even on a Mac, mirroring sends a recording of your screen: the picture is compressed again, surround sound becomes stereo, and your computer has to keep the movie on screen the whole time. Tolga Player sends the movie file itself, so you get the original picture and 5.1 sound, and you can keep using your computer.</p></details>
       <details><summary>What about VLC or IINA?</summary>
-        <p>Both are great players, and Tolga Player runs on mpv, the same engine as IINA. On the computer it adds the things you otherwise do by hand: a preview on the seek bar, the next episode with a countdown, subtitles fetched when a video has none in your language, every video remembered with its tracks and settings, and your media server in the same window. It is the same player on Mac, Windows and Linux; IINA is Mac only. And neither VLC nor IINA can send a movie to your Apple TV: on a Mac you can mirror your whole screen, on Linux or Windows not even that. Tolga Player sends the movie itself, with every audio track and subtitle.</p></details>
+        <p>Both are great players, and Tolga Player runs on mpv, the same engine as IINA. It adds the things you otherwise do by hand: a preview on the seek bar, the next episode with a countdown, subtitles found online, every video remembered with its tracks and settings, and your media server in the same window. It is the same player on Mac, Windows, Linux and iPhone; IINA is Mac only. And neither VLC nor IINA can send a movie to your Apple TV: on a Mac you can mirror your whole screen, on Linux or Windows not even that. Tolga Player sends the movie itself, with every audio track and subtitle.</p></details>
       <details><summary>Are my movies uploaded anywhere?</summary>
-        <p>No. Tolga Player sends them straight from your computer to your TV over your home network. There is no account and no cloud.</p></details>
+        <p>No. Tolga Player sends them straight from your computer or iPhone to your TV, and between your computer and your iPhone, over your home network. There is no account and no cloud.</p></details>
       <details><summary>What happens after the 14 days?</summary>
-        <p>Tolga Player keeps playing everything on your computer for free, forever. Sending to the TV asks for a license key, which you get by email when you buy.</p></details>
+        <p>Tolga Player keeps playing everything on your computer and iPhone for free, forever. Sending to the TV asks for a license key, which you get by email when you buy.</p></details>
       <details><summary>Can I get my money back?</summary>
-        <p>Yes, within 30 days of buying, no questions asked. Orders are handled by Paddle, our reseller; see the <a href="refund.html">refund policy</a>.</p></details>
+        <p>Yes, within 30 days of buying, no questions asked. Orders are handled by Paddle, our reseller; see the <a href="refund.html">refund policy</a>. A purchase in the iPhone app is refunded by Apple, from your App Store purchase history.</p></details>
       <details><summary>Is Tolga Player open source?</summary>
         <p>The player is, under the Apache License 2.0; its source code is on <a data-link="sourceUrl" href="#">GitHub</a>, and anyone may build, change and share it. Casting (AirPlay and Google Cast) is a separate, closed-source part of the official app, and that is what a license unlocks: it is what pays for the work on both. A build without it plays everything on the computer, for free.</p></details>
     </div>
