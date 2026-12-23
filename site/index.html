@@ -176,6 +176,12 @@
   .preview .shots { max-width: 1000px; margin-left: auto; margin-right: auto; }
   .steps .shots { margin-top: 48px; max-width: 1100px; margin-left: auto; margin-right: auto; }
   .shots .row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 0; }
+  /* the iPhone's screens in one row, all the same height (each grows by its width / height) */
+  .shots .phonerow { display: flex; gap: 20px; margin-top: 28px; align-items: flex-start; }
+  .shots .phonerow figure { flex-basis: 0; min-width: 0; }
+  .shots .phonerow a { border-radius: 18px; overflow: hidden; background: #000;
+                       box-shadow: 0 0 0 1px rgba(14,29,34,.12), 0 18px 40px -20px rgba(14,29,34,.45); }
+  @media (max-width: 620px) { .shots .phonerow { flex-wrap: wrap; gap: 14px; } .shots .phonerow figure:first-child { flex-basis: 100%; } .shots .phonerow figure:not(:first-child) { flex-basis: 28%; } }
   .shots .phoneshot { max-width: 300px; margin: 36px auto 0; }
   @media (max-width: 620px) { .shots .row, .shots .row.two { grid-template-columns: 1fr; } }
 
@@ -510,6 +516,12 @@
         <figure class="rise"><a href="shots/audio-tracks.webp?v=2"><img src="shots/audio-tracks.webp?v=2" width="1600" height="900" loading="lazy" alt="The audio panel beside the video: audio track, delay, equalizer, night mode and sound output"></a><figcaption>Audio track, equalizer and night mode</figcaption></figure>
         <figure class="rise"><a href="shots/video-settings.webp?v=2"><img src="shots/video-settings.webp?v=2" width="1600" height="900" loading="lazy" alt="The video panel beside the video: video track, picture shape, speed, sleep timer, hardware decoding and picture adjustments"></a><figcaption>Picture settings</figcaption></figure>
         <figure class="rise"><a href="shots/playlist.webp?v=2"><img src="shots/playlist.webp?v=2" width="1600" height="900" loading="lazy" alt="The playlist panel open beside the video"></a><figcaption>Playlist</figcaption></figure>
+      </div>
+      <div class="phonerow">
+        <figure class="rise" style="flex-grow: 2.167"><a href="shots/iphone-player.webp"><img src="shots/iphone-player.webp" width="1600" height="738" loading="lazy" alt="Tolga Player on an iPhone held sideways, playing a drone video of a mountain lake with its control bar"></a><figcaption>On the iPhone, sideways</figcaption></figure>
+        <figure class="rise" style="flex-grow: 0.461"><a href="shots/iphone-subtitles.webp"><img src="shots/iphone-subtitles.webp" width="645" height="1398" loading="lazy" alt="The iPhone's subtitle settings: Search Online, a subtitle file, a delay ruler, size and color"></a><figcaption>Subtitles</figcaption></figure>
+        <figure class="rise" style="flex-grow: 0.461"><a href="shots/iphone-play-on.webp"><img src="shots/iphone-play-on.webp" width="645" height="1398" loading="lazy" alt="The Play On menu on the iPhone listing an LG TV over Google Cast and over AirPlay"></a><figcaption>Play On a TV</figcaption></figure>
+        <figure class="rise" style="flex-grow: 0.461"><a href="shots/iphone-home.webp"><img src="shots/iphone-home.webp" width="645" height="1398" loading="lazy" alt="The iPhone's home screen: the movie to continue, the paired MacBook Pro and the recent list of both"></a><figcaption>Home</figcaption></figure>
       </div>
     </div>
     <h3 class="group">On your computer and your iPhone</h3>
