@@ -876,6 +876,14 @@ int App::run(int argc, char** argv) {
                     std::fprintf(stderr, "[remote] subtitle delay %+.2f s (from the phone)\n", d);
                     player.setSubDelay(d);
                 }
+                else if (c.name == "nextnow") {   // the next-episode card's buttons, on the phone
+                    std::fprintf(stderr, "[remote] next episode: Play Now (from the phone)\n");
+                    act.nextPlayNow = true;
+                }
+                else if (c.name == "nextcancel") {
+                    std::fprintf(stderr, "[remote] next episode: Cancel (from the phone)\n");
+                    act.nextCancel = true;
+                }
                 else if (c.name == "sleep")      { act.setSleep = true; act.sleepChoice = std::clamp(int(v), 0, 5); }
                 else if (c.name == "castmenu")   act.airplayMenuOpened = true;  // (the list found again)
                 else if (c.name == "cast" && hasAirPlay) {  // an Apple TV's ID, or "" for this computer

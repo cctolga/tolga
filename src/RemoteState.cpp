@@ -137,6 +137,9 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
         list.push_back({{"t", playlistEntryName(ps.playlist[i])}, {"c", int(i) == ps.playlistPos}});
     j["list"] = list;
     j["toast"] = {{"id", overlay.toastSerial()}, {"t", overlay.currentToast()}};
+    // the next-episode card (a video's last 10 seconds): the phone shows it too, its "Play Now"
+    // and "Cancel" are "nextnow" and "nextcancel" here
+    if (overlay.nextUpSecs() >= 0 && !ps.idle) j["nextUp"] = {{"t", overlay.nextUpName()}, {"s", overlay.nextUpSecs()}};
     {  // the AirPlay list: the Apple TVs found, and why this video can't go (if it can't)
         nlohmann::json devices = nlohmann::json::array();
         // AirPlay ones first, then Google Cast (as in the player's menu); a TV with both is there

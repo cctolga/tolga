@@ -720,6 +720,10 @@ void LinkClient::refresh(const std::string& id) {
                     x.done = r.value("done", false);
                     if (x.id) st.subResults.push_back(x);
                 }
+            if (j.contains("nextUp") && j["nextUp"].is_object()) {
+                st.nextUp = j["nextUp"].value("t", "");
+                st.nextUpSecs = j["nextUp"].value("s", -1);
+            }
             if (j.contains("speed") && j["speed"].is_object()) {
                 st.speed = j["speed"].value("v", 1.0);
                 st.speedText = j["speed"].value("t", "");

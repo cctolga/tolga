@@ -88,6 +88,10 @@ struct LinkState {           // what the computer's player is doing (its remote'
     bool subFindBusy = false;
     struct SubResult { int64_t id = 0; std::string lang, name; int64_t downloads = 0; bool match = false, done = false; };
     std::vector<SubResult> subResults;
+    // its next-episode card (a video's last 10 seconds): the next one's name, the seconds left
+    // when it was read ("" / -1: not shown there); its buttons are "nextnow" and "nextcancel"
+    std::string nextUp;
+    int nextUpSecs = -1;
     double speed = 1.0;              // its speed, and how the computer says it ("1.25x")
     std::string speedText;
     int sleep = -1;                  // its sleep timer's choice (an index of sleepChoices; -1 none there)

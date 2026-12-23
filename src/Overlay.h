@@ -364,6 +364,9 @@ public:
     static int subMarginY(int pos);
     // the card: the next one's name and the seconds left (-1: no card)
     void setNextUp(const std::string& name, int seconds) { m_nextName = name; m_nextSecs = seconds; }
+    // (the card as it is now, for a phone: its name, the seconds left; -1 not shown)
+    const std::string& nextUpName() const { return m_nextName; }
+    int nextUpSecs() const { return m_nextSecs; }
     void setOnBattery(bool on) { m_onBattery = on; }  // (shown next to Automatic)
     // The phone remote (Settings > General > Phone Remote): switched on, and its secret
     bool remoteOn() const { return m_remoteOn; }

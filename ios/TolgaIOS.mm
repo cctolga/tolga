@@ -192,6 +192,7 @@ struct State {
     std::string homeMaybe;            // the row a finger went down on (it slides if the finger goes sideways)
     bool homeSliding = false;
     std::string homeWatch;            // the computer kept fresh for the home screen's card
+    std::string homeWatchWas;         // (last frame's: its state is that one's)
     // the computer playing (or sending to a TV) while nothing plays here: its page opens by
     // itself, as its remote
     std::string autoRemoteFor;        // the computer whose page opened so ("" none)
@@ -224,6 +225,8 @@ struct State {
     Uint64 compDelayAt = 0, compDelaySentAt = 0;
     bool compDelayDirty = false;      // set here, not sent yet (sent at most ten times a second)
     Uint64 compSubFindAt = 0;         // "Search Online..." or a result tapped (till the computer says how it goes)
+    std::string nextUpGone;           // the computer's next-episode card answered here (computer|title): hidden
+    Uint64 nextUpSince = 0;           // (when it showed: a log line once)
     int64_t compSubPicked = 0;        // the result picked: back to the subtitles once it is added
     double compSeekTo = 0.0;
     int compVolume = 0;
@@ -1166,6 +1169,8 @@ std::string fileName(const std::string& path) {
 }
 
 void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe);   // (ios/HomeScreen.inc)
+bool nextUpCardAt(ImVec2 size, const SDL_Rect& safe, ImVec2& ca, ImVec2& cb);   // (below)
+void drawNextUpCard(ImDrawList* dl, ImVec2 ca, ImVec2 cb, Uint64 now);
 
 // small line icons (no icon font yet)
 void listIcon(ImDrawList* dl, ImVec2 c, ImU32 col) {
@@ -1444,7 +1449,15 @@ void tickLink(Uint64 now) {
             }
     g->homeWatch = watch;
     // (for the home screen's card alone: every 5 s; the computer says itself when it starts playing)
-    g->link->watch(watch, g->linkPage.empty() && g->remoteWanted.empty() && !(g->panel == 7 && watch == g->filesComputer));
+    // (read often near a video's end there too: its next-episode card shows here)
+    bool nearEnd = false;
+    if (!watch.empty() && watch == g->homeWatchWas) {
+        const LinkState ls = g->link->state();
+        nearEnd = ls.ok && !ls.idle && !ls.paused && ls.dur > 0 && ls.dur - ls.pos < 25.0;
+    }
+    g->homeWatchWas = watch;
+    g->link->watch(watch, g->linkPage.empty() && g->remoteWanted.empty() && !nearEnd &&
+                              !(g->panel == 7 && watch == g->filesComputer));
     tickLive(watch, now);
     if (!watch.empty()) {
         const LinkState ls = g->link->state();
@@ -3662,6 +3675,71 @@ void drawNextCard(ImDrawList* dl, const SDL_Rect& safe, float barTop, Uint64 now
     }
 }
 
+// The computer's next-episode card, on this phone too: while the home screen or the
+// computer's page is up and the computer plays a video's last 10 seconds with one after it
+// (the computer says so in its state). The same card as this phone's own; its buttons are the
+// computer's ("nextnow", "nextcancel"). Returns where it goes (false: not shown).
+bool nextUpCardAt(ImVec2 size, const SDL_Rect& safe, ImVec2& ca, ImVec2& cb) {
+    (void)size;
+    ca = cb = ImVec2(0, 0);
+    bool shown = false;
+    if (g->link && !g->homeWatch.empty() && g->panel == 0 && !g->cast.active() && g->player.state().idle) {
+        const LinkState ls = g->link->state();
+        const std::string what = g->homeWatch + "|" + ls.title;
+        if (ls.ok && ls.nextUp.empty()) g->nextUpGone.clear();   // (the computer's card is gone too)
+        if (ls.ok && !ls.closed && !ls.nextUp.empty() && ls.nextUpSecs >= 0 && ls.dur > 0 && g->nextUpGone != what) {
+            const double pos = ls.pos + (ls.paused ? 0.0 : double(steadyMs() - ls.atMs) / 1000.0);
+            const double left = ls.dur - pos;
+            shown = left > 0.3 && left <= 10.5;
+        }
+        if (shown && !g->nextUpSince) {
+            std::fprintf(stderr, "[link] the computer's next-episode card: %s in %d s\n", ls.nextUp.c_str(), ls.nextUpSecs);
+            g->nextUpSince = SDL_GetTicks();
+        }
+    }
+    if (!shown) {
+        g->nextUpSince = 0;
+        return false;
+    }
+    const float w = std::min(380.0f, safe.w - 32.0f), h = 118.0f;
+    ca = ImVec2(safe.x + (safe.w - w) * 0.5f, safe.y + safe.h - 14.0f - h);
+    cb = ImVec2(ca.x + w, ca.y + h);
+    return true;
+}
+
+void drawNextUpCard(ImDrawList* dl, ImVec2 ca, ImVec2 cb, Uint64 now) {
+    (void)now;
+    const LinkState ls = g->link->state();
+    const std::string id = g->homeWatch;
+    const double pos = ls.pos + (ls.paused ? 0.0 : double(steadyMs() - ls.atMs) / 1000.0);
+    const double left = std::clamp(ls.dur - pos, 0.0, 10.0);
+    const float w = cb.x - ca.x;
+    dl->AddRectFilled(ca, cb, IM_COL32(28, 28, 32, 245), 18.0f);
+    dl->AddRect(ca, cb, kGlassRim, 18.0f, 0, 1.0f);
+    dl->AddText(ImGui::GetFont(), 13.0f, ImVec2(ca.x + 16, ca.y + 12), kMuted,
+                TF("Next episode in {} s", {std::to_string(std::max(1, int(std::ceil(left))))}).c_str());
+    dl->AddText(ImGui::GetFont(), 16.0f, ImVec2(ca.x + 16, ca.y + 32), kWhite, fitText(ls.nextUp, 16.0f, w - 32.0f).c_str());
+    // the seconds left as a thin line that runs out (as on the computer)
+    const float fy = ca.y + 58.0f, frac = float(left / 10.0);
+    dl->AddRectFilled(ImVec2(ca.x + 16, fy), ImVec2(cb.x - 16, fy + 2), IM_COL32(255, 255, 255, 30), 1.0f);
+    dl->AddRectFilled(ImVec2(ca.x + 16, fy), ImVec2(ca.x + 16 + (w - 32) * frac, fy + 2), IM_COL32(46, 204, 194, 230), 1.0f);
+    const float bw = (w - 44.0f) * 0.5f;
+    const ImVec2 pa(ca.x + 16, cb.y - 48), pb(pa.x + bw, cb.y - 12), xa(pb.x + 12, pa.y), xb(xa.x + bw, pb.y);
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool pDown = io.MouseDown[0] && inRect(io.MouseClickedPos[0], pa, pb);
+    dl->AddRectFilled(pa, pb, IM_COL32(255, 255, 255, pDown ? 190 : 235), 18.0f);
+    centeredText(dl, ImVec2((pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f), IM_COL32(20, 20, 24, 255), T("Play Now"), 15.0f);
+    pill(dl, xa, xb, 18.0f);
+    centeredText(dl, ImVec2((xa.x + xb.x) * 0.5f, (xa.y + xb.y) * 0.5f), kWhite, T("Cancel"), 15.0f);
+    const bool play = tapped(pa, pb), cancel = !play && tapped(xa, xb);
+    if (play || cancel) {
+        std::fprintf(stderr, "[link] the computer's next episode: %s, sent to it\n", play ? "Play Now" : "Cancel");
+        g->link->command(id, play ? "nextnow" : "nextcancel", "");
+        g->nextUpGone = id + "|" + ls.title;   // (hidden here at once; the computer's answer follows)
+        g->nextUpSince = 0;
+    }
+}
+
 // The TV's volume changed here (slider, pad, the phone's volume buttons): shown at once, sent
 // to the TV (the module sends only the latest of quick changes)
 void setTvVolume(double v, Uint64 now) {
@@ -4974,6 +5052,7 @@ SDL_AppResult SDL_AppIterate(void*) {
         // times a second, and by touches; drawn every frame it spent the whole film at 60 a second)
         if ((g->controls && !g->cast.active()) || g->panel != 0 || g->controls != g->drewControls) want = true;
         if (t < g->noteUntil + 300 || t < g->flashUntil + 300 || g->nextCardB.x > 0.0f) want = true;
+        if (g->nextUpSince && t - g->lastDrawn >= 60) want = true;   // (the computer's card: its line runs out)
         if (g->cast.active() && t - g->lastDrawn >= 100) want = true;
         if (t - g->lastDrawn >= 500) want = true;
         if (t >= g->drawLogAt) {
@@ -5015,7 +5094,18 @@ SDL_AppResult SDL_AppIterate(void*) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const Uint64 frameNow = SDL_GetTicks();
     if (g->cast.active()) drawCastScreen(dl, ImGui::GetIO().DisplaySize, safe, frameNow);
-    else if (g->player.state().idle) drawIdle(dl, ImGui::GetIO().DisplaySize, safe);
+    else if (g->player.state().idle) {
+        // the computer's next-episode card over the page: a finger on it is the card's alone
+        ImGuiIO& io = ImGui::GetIO();
+        ImVec2 ca, cb;
+        const bool card = nextUpCardAt(io.DisplaySize, safe, ca, cb);
+        const ImVec2 clicked = io.MouseClickedPos[0];
+        const bool onCard = card && inRect(clicked, ca, cb);
+        if (onCard) io.MouseClickedPos[0] = ImVec2(-1e5f, -1e5f);
+        drawIdle(dl, io.DisplaySize, safe);
+        if (onCard) io.MouseClickedPos[0] = clicked;
+        if (card) drawNextUpCard(dl, ca, cb, frameNow);
+    }
     else drawPlayer(dl, ImGui::GetIO().DisplaySize, safe, frameNow);
     if (frameNow < g->noteUntil) {   // a short message, over everything
         const ImVec2 sz = ImGui::GetIO().DisplaySize;
