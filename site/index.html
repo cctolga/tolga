@@ -206,22 +206,74 @@
   .steps li::before { content: counter(step); display: block; font-size: 64px; font-weight: 800; line-height: 1; color: var(--glow); margin-bottom: 14px; letter-spacing: -0.04em; }
   .steps li p { color: var(--mist); font-size: 17px; }
 
-  /* ---------- iPhone ---------- */
-  .iphone { border-top: 1px solid var(--line); background: linear-gradient(180deg, var(--dusk), var(--night) 60%); }
-  .iphone .intro { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 40px; align-items: end; }
-  .iphone .intro .lead { font-size: 20px; line-height: 1.5; max-width: 52ch; margin: 0; }
-  .iphone .get { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-  .iphone .get .fine { font-size: 15px; color: var(--mist); margin: 0; max-width: 40ch; }
-  .button.soon { background: transparent; border-color: var(--line); color: var(--mist); cursor: default; }
+  /* ---------- the ecosystem: computer, iPhone and TV ----------
+     One dark band, the living room with the lights down. A stage with the three devices and
+     the path the movie takes between them; a moment of the day (the buttons below) chooses
+     which path is lit, which devices are on and what their screens show. */
+  .eco { --ink: #e6f1f2; --dim: #8fa6aa; --deep: #0b1b20; --rim: #1d3a41; --lit: #3fd6c8;
+         background: var(--deep); color: var(--ink); padding: 96px 0 88px; position: relative; overflow: hidden; }
+  .eco a { color: var(--ink); }
+  .eco h2 { max-width: 20ch; text-wrap: balance; }
+  .eco .lead { font-size: 20px; line-height: 1.5; color: var(--dim); max-width: 54ch; margin: 0; }
+  .eco .top { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 40px; align-items: end; }
+  .eco .get { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .eco .get .fine { font-size: 15px; color: var(--dim); margin: 0; max-width: 36ch; }
+  .eco .button.soon { background: transparent; border-color: var(--rim); color: var(--dim); cursor: default; }
+  .eco .button.primary { background: var(--ink); color: var(--deep); }
   .appstore-mark { width: 18px; height: 18px; fill: currentColor; }
-  .phones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; margin: 48px 0 0; }
-  .phones figure { margin: 0; }
-  .phones a { display: block; border-radius: 26px; overflow: hidden; background: #000;
-              box-shadow: 0 0 0 1px rgba(14,29,34,.12), 0 24px 50px -24px rgba(14,29,34,.45); }
-  .phones img { display: block; width: 100%; height: auto; }
-  .phones figcaption { color: var(--mist); font-size: 15px; text-align: center; margin-top: 12px; }
-  .iphone .grid { margin-top: 56px; }
-  @media (max-width: 900px) { .iphone .intro { grid-template-columns: 1fr; gap: 24px; } .phones { grid-template-columns: 1fr 1fr; } }
+  .button.soon { background: transparent; border-color: var(--line); color: var(--mist); cursor: default; }
+  .hero .actions .button.soon { font-size: 15px; padding: 12px 18px; }
+
+  .stage { position: relative; aspect-ratio: 1000 / 560; margin: 56px auto 0; max-width: 1040px; }
+  .stage .glow { position: absolute; left: 22%; right: 22%; top: 18%; height: 70%; border-radius: 50%;
+                 background: radial-gradient(closest-side, rgba(255,190,120,.20), rgba(63,214,200,.10) 60%, transparent);
+                 filter: blur(24px); transition: opacity .9s ease; }
+  .stage .paths { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .stage .paths path { fill: none; stroke: var(--rim); stroke-width: 2; stroke-linecap: round; transition: stroke .5s ease, opacity .5s ease; }
+  .stage .paths path.on { stroke: var(--lit); stroke-width: 3; stroke-dasharray: 2 12; filter: drop-shadow(0 0 6px rgba(63,214,200,.7)); }
+  .stage .paths path.remote.on { stroke-width: 2; stroke-dasharray: 1 9; opacity: .8; }
+  @media (prefers-reduced-motion: no-preference) {
+    .stage .paths path.on { animation: flow 1.1s linear infinite; }
+  }
+  @keyframes flow { to { stroke-dashoffset: -28; } }
+  .dev { position: absolute; transition: filter .6s ease, opacity .6s ease; }
+  .dev img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .dev.off { filter: brightness(.28) saturate(.2); }
+  .dev-tv { left: 29%; top: 3.6%; width: 42%; aspect-ratio: 16 / 9; padding: .7%; border-radius: 12px; background: #050d10;
+            box-shadow: 0 0 0 1px var(--rim), 0 30px 70px -25px rgba(0,0,0,.8); }
+  .dev-tv img { border-radius: 6px; }
+  .dev-mac img { border-radius: 9px; }
+  .dev-mac { left: 4%; top: 53.6%; width: 32%; aspect-ratio: 1600 / 900; border-radius: 9px; background: #000;
+             box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 30px 60px -18px rgba(0,0,0,.8); }
+  .dev-phone { left: 82%; top: 54%; width: 9.8%; aspect-ratio: 645 / 1398; padding: .55%; border-radius: 18% / 8.3%; background: #000;
+               box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 26px 50px -16px rgba(0,0,0,.8); }
+  .dev-phone img { border-radius: 15% / 7%; }
+  .dev .name { position: absolute; left: 0; right: 0; top: calc(100% + 10px); text-align: center; font-size: 14px; color: var(--dim); white-space: nowrap; }
+  .dev-phone .name { left: -60%; right: -60%; }
+
+  .moments { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 70px 0 0; padding: 0; list-style: none; }
+  .moments button { font: inherit; font-size: 16px; font-weight: 600; color: var(--dim); background: transparent; cursor: pointer;
+                    border: 1px solid var(--rim); border-radius: 999px; padding: 10px 18px; transition: color .2s, border-color .2s, background .2s; }
+  .moments button:hover { color: var(--ink); border-color: #3a5b63; }
+  .moments button[aria-selected="true"] { color: var(--deep); background: var(--lit); border-color: var(--lit); }
+  .moments button:focus-visible { outline: 3px solid var(--lit); outline-offset: 3px; }
+  .moment-text { max-width: 640px; margin: 26px auto 0; text-align: center; min-height: 7.5em; }
+  .moment-text h3 { font-size: 24px; margin-bottom: 8px; }
+  .moment-text p { color: var(--dim); margin: 0 auto; font-size: 18px; }
+
+  .eco .also { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px; margin-top: 64px; padding-top: 36px;
+               border-top: 1px solid var(--rim); }
+  .eco .also h3 { font-size: 19px; }
+  .eco .also p { color: var(--dim); font-size: 16px; margin: 0; }
+  @media (max-width: 900px) { .eco .top { grid-template-columns: 1fr; gap: 26px; } }
+  @media (max-width: 620px) {
+    .eco { padding: 72px 0 64px; }
+    .eco .also { grid-template-columns: 1fr; gap: 22px; }
+    .dev .name { font-size: 11px; top: calc(100% + 4px); }
+    .moments button { font-size: 15px; padding: 9px 14px; }
+    .moment-text { min-height: 9em; }
+    .stage { margin-left: -14px; margin-right: -14px; }
+  }
 
   /* ---------- pricing ---------- */
   .pricing .phone-note { margin: 22px 0 0; font-size: 16px; color: var(--mist); max-width: none; }
@@ -363,6 +415,50 @@
   </header>
 </div>
 
+<section class="eco" id="iphone" aria-labelledby="eco-title">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h2 id="eco-title">Your computer, your iPhone and your TV, as one.</h2>
+        <p class="lead">With Tolga Player on your computer and on your iPhone, a movie goes wherever you are: to the TV, into your hands, onto a friend's TV. It continues at the same second everywhere.</p>
+      </div>
+      <div class="get">
+        <a class="button soon" data-appstore data-label="Coming soon to the App Store" href="#iphone"><svg class="appstore-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9s-1.9-.9-3.2-.8c-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span>Coming soon to the App Store</span></a>
+        <p class="fine">Free on the App Store, for iPhone with iOS 16.1 or later. Casting to your TV is free to try for 14 days, then <span data-text="price">$9.99</span> once, bought in the app.</p>
+      </div>
+    </div>
+
+    <div class="stage" id="stage" data-moment="couch" role="img" aria-label="A Mac, an iPhone and a TV, and the way the movie goes between them">
+      <div class="glow"></div>
+      <svg class="paths" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">
+        <path data-path="mac-tv" d="M196 296 C 196 230, 240 210, 286 210"/>
+        <path data-path="phone-tv" d="M867 298 C 867 230, 780 210, 714 210"/>
+        <path data-path="mac-phone" d="M364 430 C 540 500, 690 500, 814 440"/>
+      </svg>
+      <div class="dev dev-tv" data-dev="tv"><img src="shots/tv-scene.webp" alt="" loading="lazy"><span class="name">TV</span></div>
+      <div class="dev dev-mac" data-dev="mac"><img src="shots/casting.webp?v=2" alt="" loading="lazy"><span class="name">Mac or PC</span></div>
+      <div class="dev dev-phone" data-dev="phone"><img src="shots/iphone-remote.webp" alt="" loading="lazy"><span class="name">iPhone</span></div>
+    </div>
+
+    <div class="moments" role="tablist" aria-label="A day with Tolga Player">
+      <button role="tab" aria-selected="true" aria-controls="moment-text" data-moment="couch">On the couch</button>
+      <button role="tab" aria-selected="false" aria-controls="moment-text" data-moment="bed">Off to bed</button>
+      <button role="tab" aria-selected="false" aria-controls="moment-text" data-moment="train">On the train</button>
+      <button role="tab" aria-selected="false" aria-controls="moment-text" data-moment="friend">At a friend's</button>
+    </div>
+    <div class="moment-text" id="moment-text" role="tabpanel" aria-live="polite">
+      <h3>Your iPhone is the remote</h3>
+      <p>The movie plays on the TV from your computer, and your iPhone runs it from the couch: pause, skip, change audio and subtitles, set a sleep timer.</p>
+    </div>
+
+    <div class="also">
+      <div><h3>Plays almost anything</h3><p>The same mpv engine as on the computer: MKV, DTS, TrueHD and every kind of subtitle, and 4K HEVC with hardware decoding.</p></div>
+      <div><h3>Pair once with a code</h3><p>Scan the code your computer shows. From then on they find each other on your home network by themselves.</p></div>
+      <div><h3>Stays in your home</h3><p>Movies go from device to device over your own Wi-Fi. Nothing is uploaded, and there is no account.</p></div>
+    </div>
+  </div>
+</section>
+
 <section class="formats" id="formats">
   <div class="wrap">
     <div class="intro">
@@ -467,11 +563,6 @@
         <p>If your TV can't show HDR, the Apple TV refuses HDR movies. Tolga Player turns the picture into regular colors for that TV and tells you so; on a Mac this keeps up even with 4K.</p>
       </div>
       <div class="feature">
-        <svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.3h2"/><path d="M11 8.5v5l4-2.5z"/></svg>
-        <h3>Your phone is the remote</h3>
-        <p>Scan a code and your phone controls the movie, here or on the TV: pause, skip, audio and subtitles. Nothing to install. Media keys and Control Center work too.</p>
-      </div>
-      <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
         <h3>Night mode</h3>
         <p>Explosions come down, voices stay where they are. Watch late without reaching for the volume.</p>
@@ -530,59 +621,6 @@
       </div>
       <figure class="rise phoneshot"><a href="shots/remote.webp"><img src="shots/remote.webp" width="1782" height="3024" loading="lazy" alt="Tolga Player's remote open on an iPhone: the movie title, a seek bar, play and skip controls, a volume slider and Audio, Subtitles and Screen buttons"></a><figcaption>Your phone is the remote &mdash; pause, skip and switch audio or subtitles from the couch</figcaption></figure>
     </div>
-  </div>
-</section>
-
-<section class="iphone" id="iphone">
-  <div class="wrap">
-    <div class="intro">
-      <div>
-        <h2>Tolga Player on your iPhone too.</h2>
-        <p class="lead">The same player in your pocket: it plays MKV and the rest on the phone and sends them to your TV. Next to your computer it is more: your computer's movies on the phone, and the best remote for the movie playing there.</p>
-      </div>
-      <div class="get">
-        <a class="button soon" data-appstore data-label="Coming soon to the App Store" href="#iphone"><svg class="appstore-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9s-1.9-.9-3.2-.8c-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span>Coming soon to the App Store</span></a>
-        <p class="fine">Free on the App Store, for iPhone with iOS 16.1 or later. Casting to your TV is free to try for 14 days, then <span data-text="price">$9.99</span> once, bought in the app.</p>
-      </div>
-    </div>
-    <div class="phones">
-      <figure class="rise"><a href="shots/iphone-home.webp"><img src="shots/iphone-home.webp" width="645" height="1398" loading="lazy" alt="Tolga Player's home screen on an iPhone: the movie to continue, the paired MacBook Pro and a recent list from both devices"></a><figcaption>Your movies, from the phone and the computer</figcaption></figure>
-      <figure class="rise"><a href="shots/iphone-remote.webp"><img src="shots/iphone-remote.webp" width="645" height="1398" loading="lazy" alt="The iPhone controlling a movie that plays on a MacBook Pro: a touch pad, seek bar, play and skip buttons, volume, speed, sleep timer and a Continue on This iPhone button"></a><figcaption>The remote for your computer</figcaption></figure>
-      <figure class="rise"><a href="shots/iphone-play-on.webp"><img src="shots/iphone-play-on.webp" width="645" height="1398" loading="lazy" alt="A movie playing on the iPhone with the Play On menu open, listing an LG TV over Google Cast and over AirPlay"></a><figcaption>From the phone to the TV</figcaption></figure>
-      <figure class="rise"><a href="shots/iphone-subtitles.webp"><img src="shots/iphone-subtitles.webp" width="645" height="1398" loading="lazy" alt="The iPhone's subtitle settings: Search Online, a subtitle file, a delay ruler and size and color choices"></a><figcaption>Subtitles, found and timed</figcaption></figure>
-    </div>
-    <div class="features"><div class="grid">
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.2"/><path d="M10.5 9v5l4-2.5z"/></svg>
-        <h3>Plays almost anything</h3>
-        <p>MKV, DTS, TrueHD, built-in and separate subtitles: the same mpv engine as on the computer, with hardware decoding, so 4K HEVC plays smoothly on the phone.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
-        <h3>From the phone to the TV</h3>
-        <p>AirPlay to an Apple TV or an AirPlay TV, Google Cast to a Chromecast or Google TV, with the MKV and DTS handling of the desktop app. Every audio track and subtitle comes along.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M5 17h8"/><rect x="17" y="8" width="5.5" height="11" rx="1.2"/></svg>
-        <h3>Your computer's movies on the phone</h3>
-        <p>Open a folder on your computer from the phone and play from it, or download a movie for the train. "Continue on This iPhone" picks up the movie playing on the computer, at the same moment.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.3h2"/><path d="M12 7v6M9 10h6"/></svg>
-        <h3>The remote that knows the movie</h3>
-        <p>Pause and skip with a touch pad, change audio and subtitles, speed and volume, set a sleep timer. It keeps working while the movie plays on the TV.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <h3>Where you left off, on both</h3>
-        <p>Watch one of your computer's movies on the phone and the computer goes on from where you stopped. One recent list shows what you watched on each, and a tap continues it.</p>
-      </div>
-      <div class="feature">
-        <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M7.5 12a4.5 4.5 0 0 1 9 0"/><circle cx="12" cy="12" r="1.2"/><path d="M12 13v8"/></svg>
-        <h3>Pair once with a code</h3>
-        <p>The computer shows a code; the iPhone scans it, and from then on they find each other on your home network. Nothing goes through the internet.</p>
-      </div>
-    </div></div>
   </div>
 </section>
 
@@ -725,6 +763,54 @@
     document.getElementById("os-note").innerHTML =
       'For Windows 10 and 11 (64-bit). Also for <a class="alt" href="' + macUrl + '">Mac</a>, <a class="alt" href="' + CONFIG.downloadLinux + '">Linux</a> and <a class="alt" href="#iphone">iPhone</a>.';
   }
+  // the ecosystem: a moment of the day lights the movie's path between the devices
+  {
+    const stage = document.getElementById("stage");
+    const text = document.getElementById("moment-text");
+    const moments = {
+      couch:  { lit: ["mac-tv"], remote: ["mac-phone"], on: ["tv", "mac", "phone"], mac: "casting.webp?v=2", phone: "iphone-remote.webp",
+                h: "Your iPhone is the remote",
+                p: "The movie plays on the TV from your computer, and your iPhone runs it from the couch: pause, skip, change audio and subtitles, set a sleep timer." },
+      bed:    { lit: ["mac-phone"], on: ["mac", "phone"], mac: "playlist.webp?v=2", phone: "iphone-subtitles.webp",
+                h: "Continue on your iPhone",
+                p: "One tap and the computer pauses: the movie goes on in your hands at the same second, streamed from the computer. Stop there, and the computer continues from where you stopped." },
+      train:  { lit: ["mac-phone"], on: ["mac", "phone"], mac: "playlist.webp?v=2", phone: "iphone-folder.webp",
+                h: "Take it with you",
+                p: "Open your computer's folders on the iPhone and download a movie before you leave, subtitles and all. It plays on the phone, MKV and DTS included." },
+      friend: { lit: ["phone-tv"], on: ["tv", "phone"], mac: "playlist.webp?v=2", phone: "iphone-play-on.webp",
+                h: "On any TV, from your phone",
+                p: "Your iPhone sends the movie straight to their TV, an Apple TV or one with AirPlay or Google Cast built in. No computer needed." },
+    };
+    const show = (name) => {
+      const m = moments[name];
+      stage.dataset.moment = name;
+      for (const path of stage.querySelectorAll("[data-path]")) {
+        path.classList.toggle("on", m.lit.includes(path.dataset.path) || (m.remote || []).includes(path.dataset.path));
+        path.classList.toggle("remote", (m.remote || []).includes(path.dataset.path));
+      }
+      for (const dev of stage.querySelectorAll("[data-dev]")) dev.classList.toggle("off", !m.on.includes(dev.dataset.dev));
+      stage.querySelector(".glow").style.opacity = m.on.includes("tv") ? 1 : 0.15;
+      stage.querySelector('[data-dev="mac"] img').src = "shots/" + m.mac;
+      stage.querySelector('[data-dev="phone"] img').src = "shots/" + m.phone;
+      text.querySelector("h3").textContent = m.h;
+      text.querySelector("p").textContent = m.p;
+      for (const b of document.querySelectorAll(".moments button")) b.setAttribute("aria-selected", String(b.dataset.moment === name));
+    };
+    const buttons = [...document.querySelectorAll(".moments button")];
+    buttons.forEach((b, i) => {
+      b.addEventListener("click", () => show(b.dataset.moment));
+      b.addEventListener("keydown", (ev) => {   // arrow keys move between the moments
+        const d = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+        if (!d) return;
+        const next = buttons[(i + d + buttons.length) % buttons.length];
+        next.focus();
+        show(next.dataset.moment);
+      });
+    });
+    for (const m of Object.values(moments)) { const im = new Image(); im.src = "shots/" + m.phone; }   // (no flash on the first tap)
+    show("couch");
+  }
+
   // the iPhone app: a link to its App Store page once it is there
   // (until then the buttons say "coming soon"; the one at the top leads to the iPhone section)
   if (CONFIG.appStoreUrl) {
