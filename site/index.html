@@ -9,7 +9,7 @@
 <meta property="og:site_name" content="Tolga Player">
 <meta property="og:url" content="https://cctolga.github.io/tolga/">
 <meta property="og:title" content="Tolga Player: every movie on your TV, over AirPlay or Google Cast">
-<meta property="og:description" content="Send any movie from your Mac or PC to your Apple TV, Chromecast or Google TV, including MKV and DTS files, with every audio language and subtitle.">
+<meta property="og:description" content="Send any movie from your Mac, PC or iPhone to your Apple TV, Chromecast or Google TV, including MKV and DTS files, with every audio language and subtitle.">
 <meta property="og:image" content="https://cctolga.github.io/tolga/shots/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -108,6 +108,11 @@
 
   .mac { position: absolute; left: 0; bottom: 0; width: 58%; aspect-ratio: 640 / 416; border-radius: 12px; overflow: hidden;
          background: #0a0a0d; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 40px 70px -18px rgba(0,0,0,.75); }
+  /* the iPhone in front, the computer's remote */
+  .phone { position: absolute; right: 5%; bottom: 0; width: 19%; aspect-ratio: 645 / 1398; border-radius: 18% / 8.3%;
+           padding: 2.2%; background: #0b0c0f; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 30px 60px -16px rgba(0,0,0,.7); }
+  .phone img { display: block; width: 100%; height: 100%; border-radius: 15% / 7%; object-fit: cover; }
+  .hero .actions .button.soon { font-size: 15px; padding: 12px 18px; }
   .mac .app { display: block; width: 100%; height: 100%;
               font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
   .app .bars rect { transform-box: fill-box; transform-origin: 50% 100%; animation: bar 1.3s ease-in-out infinite alternate; }
@@ -285,17 +290,18 @@
   <header class="hero">
     <div>
       <h1>Every movie, on your&nbsp;TV.</h1>
-      <p class="lede">Tolga Player sends any movie from your Mac or PC to your TV: an Apple TV over AirPlay, a Chromecast or Google TV over Google Cast. MP4 and MOV go as they are, and it also plays the MKV and DTS files these devices can't open on their own. Every audio language and subtitle comes along.</p>
+      <p class="lede">Tolga Player sends any movie from your Mac, PC or iPhone to your TV, over AirPlay or Google Cast. MKV and DTS too, with every audio language and subtitle. And with both, your iPhone is the computer's remote.</p>
       <div class="actions">
         <a class="button primary" data-link="downloadUrl" data-os-label href="#">Download free for Mac</a>
+        <a class="button soon" data-appstore href="#iphone"><svg class="appstore-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9s-1.9-.9-3.2-.8c-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span>iPhone: coming soon</span></a>
       </div>
-      <p class="fine"><strong>Open source and free on your computer, forever.</strong> Casting to your TV is free to try for 14 days,
-        then a one-time <a class="alt" href="#pricing">license</a>.</p>
+      <p class="fine"><strong>Free on your computer, open source, and free on the App Store.</strong> Casting to your TV is free to try for 14 days,
+        then <span data-text="price">$9.99</span> <a class="alt" href="#pricing">once</a>.</p>
       <p class="fine sys" id="os-note">For Macs with Apple Silicon or Intel.
         <span class="keep">Also for <a class="alt" data-link="downloadWindows" href="#">Windows</a>, <a class="alt" data-link="downloadLinux" href="#">Linux</a> and <a class="alt" href="#iphone">iPhone</a>.</span></p>
     </div>
 
-    <div class="room" id="room" aria-label="Tolga Player on a Mac sending a movie to a TV" role="img">
+    <div class="room" id="room" aria-label="Tolga Player on a Mac sending a movie to a TV, with an iPhone as its remote" role="img">
       <div class="tv"><div class="screen"><div class="scene"></div><div class="off"></div></div></div>
       <div class="mac">
         <svg class="app" viewBox="0 0 640 416" aria-hidden="true">
@@ -352,6 +358,7 @@
           </g>
         </svg>
       </div>
+      <div class="phone"><img src="shots/iphone-remote.webp" width="645" height="1398" alt=""></div>
     </div>
   </header>
 </div>
@@ -534,7 +541,7 @@
         <p class="lead">The same player in your pocket: it plays MKV and the rest on the phone and sends them to your TV. Next to your computer it is more: your computer's movies on the phone, and the best remote for the movie playing there.</p>
       </div>
       <div class="get">
-        <a class="button soon" id="appstore" href="#iphone" aria-disabled="true"><svg class="appstore-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9s-1.9-.9-3.2-.8c-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span>Coming soon to the App Store</span></a>
+        <a class="button soon" data-appstore data-label="Coming soon to the App Store" href="#iphone"><svg class="appstore-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9s-1.9-.9-3.2-.8c-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span>Coming soon to the App Store</span></a>
         <p class="fine">Free on the App Store, for iPhone with iOS 16.1 or later. Casting to your TV is free to try for 14 days, then <span data-text="price">$9.99</span> once, bought in the app.</p>
       </div>
     </div>
@@ -719,14 +726,15 @@
       'For Windows 10 and 11 (64-bit). Also for <a class="alt" href="' + macUrl + '">Mac</a>, <a class="alt" href="' + CONFIG.downloadLinux + '">Linux</a> and <a class="alt" href="#iphone">iPhone</a>.';
   }
   // the iPhone app: a link to its App Store page once it is there
+  // (until then the buttons say "coming soon"; the one at the top leads to the iPhone section)
   if (CONFIG.appStoreUrl) {
-    const b = document.getElementById("appstore");
-    b.href = CONFIG.appStoreUrl;
-    b.className = "button primary";
-    b.removeAttribute("aria-disabled");
-    b.querySelector("span").textContent = "Download on the App Store";
+    for (const b of document.querySelectorAll("[data-appstore]")) {
+      b.href = CONFIG.appStoreUrl;
+      b.className = "button " + (b.dataset.label ? "primary" : "ghost");
+      b.querySelector("span").textContent = b.dataset.label ? "Download on the App Store" : "Get the iPhone app";
+    }
     for (const el of document.querySelectorAll("[data-appstore-when]")) el.innerHTML = 'now: <a href="' + CONFIG.appStoreUrl + '">see it there</a>';
-  } else document.getElementById("appstore").addEventListener("click", (ev) => ev.preventDefault());
+  } else for (const b of document.querySelectorAll("[data-appstore][data-label]")) b.addEventListener("click", (ev) => ev.preventDefault());
   if (!CONFIG.linuxReady) for (const el of document.querySelectorAll("[data-linux-only]")) el.remove();
   for (const a of document.querySelectorAll("[data-link]")) a.href = CONFIG[a.dataset.link];
   for (const a of document.querySelectorAll("[data-mail]")) { a.href = "mailto:" + CONFIG[a.dataset.mail]; a.textContent = CONFIG[a.dataset.mail]; }
