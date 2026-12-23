@@ -12,11 +12,11 @@ libmpv (playback) + SDL3 (window, GL context, file dialog) + Dear ImGui (control
 
 ![Tolga Player sending a film to a TV: drop it in, pick the TV, switch subtitles from the computer](docs/screenshots/demo.gif)
 
-![Tolga Player casting to an Apple TV over AirPlay](docs/screenshots/airplay.png)
+![Tolga Player's cast menu: TVs over AirPlay and Google Cast](docs/screenshots/airplay.png)
 
 | | |
 |---|---|
-| ![Playback with subtitles](docs/screenshots/player.png) | ![Audio track and equalizer panel](docs/screenshots/audio-tracks.png) |
+| ![Playback](docs/screenshots/player.png) | ![Audio panel: track, equalizer, night mode](docs/screenshots/audio-tracks.png) |
 | Playback with subtitles | Audio tracks and equalizer |
 | ![Video settings panel](docs/screenshots/video-settings.png) | ![Playlist panel](docs/screenshots/playlist.png) |
 | Video settings | Playlist |
