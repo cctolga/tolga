@@ -597,5 +597,8 @@
   "Preparing...": "Préparation...",
   "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "Ouvrez Tolga Player sur le téléphone, touchez Se connecter à un ordinateur (ou Ajouter) et visez ce code avec l'appareil photo. Le téléphone doit être sur le même réseau que cet ordinateur.",
   "To connect it again, scan this computer's code with the phone once more.": "Pour le reconnecter, scannez à nouveau le code de cet ordinateur avec le téléphone.",
-  "{} removed this phone.": "{} a retiré ce téléphone."
+  "{} removed this phone.": "{} a retiré ce téléphone.",
+  "Nothing is playing.": "Rien n'est en lecture.",
+  "Search again: the results are old.": "Relancez la recherche : les résultats sont périmés.",
+  "Muted": "Muet"
 }

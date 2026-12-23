@@ -597,5 +597,8 @@
   "Preparing...": "준비 중...",
   "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "휴대폰에서 Tolga Player를 열고 컴퓨터에 연결(또는 추가)을 탭한 다음 카메라로 이 코드를 비추세요. 휴대폰은 이 컴퓨터와 같은 네트워크에 있어야 합니다.",
   "To connect it again, scan this computer's code with the phone once more.": "다시 연결하려면 휴대폰으로 이 컴퓨터의 코드를 다시 스캔하세요.",
-  "{} removed this phone.": "{}에서 이 휴대폰을 삭제했습니다."
+  "{} removed this phone.": "{}에서 이 휴대폰을 삭제했습니다.",
+  "Nothing is playing.": "재생 중인 항목이 없습니다.",
+  "Search again: the results are old.": "다시 검색하세요. 결과가 오래되었습니다.",
+  "Muted": "음소거"
 }

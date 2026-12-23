@@ -43,6 +43,24 @@ std::string styleForPhones(RemoteServer& remote, Overlay& overlay, const PlayerS
     });
 }
 
+namespace {
+std::string g_subNote;
+bool g_subNoteBusy = false;
+uint64_t g_subNoteAt = 0;
+std::string g_subResults;   // (a JSON array, or "")
+}  // namespace
+
+void setPhoneSubtitleResults(const std::string& json) {
+    g_subResults = json;
+}
+
+void setPhoneSubtitleNote(const std::string& text, bool busy) {
+    g_subNote = text;
+    g_subNoteBusy = busy;
+    g_subNoteAt = SDL_GetTicks();
+    std::fprintf(stderr, "[remote] subtitles for the phone: %s%s\n", text.c_str(), busy ? " (busy)" : "");
+}
+
 void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player,
                        const std::vector<AirPlayTarget>& airplayDevices, const CastStatus& castStatus,
                        bool castActive, const std::string& castTarget, const std::string& castBlocked,
@@ -89,6 +107,11 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
     }
     j["audio"] = audio;
     j["subs"] = subs;
+    j["subDelay"] = ps.subDelay;   // (the phone's ruler on its Subtitles page)
+    j["subFind"] = nlohmann::json::object();   // (an empty one: this computer can be asked)
+    if (!g_subNote.empty() && (g_subNoteBusy || SDL_GetTicks() - g_subNoteAt < 20000))
+        j["subFind"] = {{"t", g_subNote}, {"busy", g_subNoteBusy}};
+    if (!g_subResults.empty()) j["subFind"]["r"] = nlohmann::json::parse(g_subResults, nullptr, false);
     // (how it plays, for "Continue on This iPhone": its sound, subtitles, delays)
     if (!ps.idle && !tv) j["style"] = styleForPhones(remote, overlay, ps);
     {  // speed (this computer only: the TV plays at its own) and the sleep timer

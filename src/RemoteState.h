@@ -21,6 +21,14 @@ struct PlayerState;
 // over; a subtitle file loaded here is offered to it by the remote's server
 std::string styleForPhones(RemoteServer& remote, Overlay& overlay, const PlayerState& ps);
 
+// A phone looked for subtitles on OpenSubtitles through this computer (its Subtitles page,
+// "Search Online..."): how it goes, in the computer's language (busy: still looking or
+// downloading). In the state for 20 s after the last change.
+void setPhoneSubtitleNote(const std::string& text, bool busy);
+// What OpenSubtitles found when a phone asked ("subsearch"), for its list (a JSON array of
+// {id, lang, name, dl, match, done}); "" clears it (another video, a new search)
+void setPhoneSubtitleResults(const std::string& json);
+
 void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player,
                        const std::vector<AirPlayTarget>& airplayDevices, const CastStatus& castStatus,
                        bool castActive, const std::string& castTarget, const std::string& castBlocked,

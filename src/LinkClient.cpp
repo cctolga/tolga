@@ -703,6 +703,23 @@ void LinkClient::refresh(const std::string& id) {
             st.title = j.value("title", "");
             st.tv = j.value("tv", "");
             st.style = j.value("style", "");
+            st.hasSubDelay = j.contains("subDelay") && j["subDelay"].is_number();
+            st.subDelay = st.hasSubDelay ? j["subDelay"].get<double>() : 0.0;
+            st.hasSubFind = j.contains("subFind") && j["subFind"].is_object();
+            st.subFindText = st.hasSubFind ? j["subFind"].value("t", "") : "";
+            st.subFindBusy = st.hasSubFind && j["subFind"].value("busy", false);
+            st.subResults.clear();
+            if (st.hasSubFind && j["subFind"].contains("r") && j["subFind"]["r"].is_array())
+                for (const auto& r : j["subFind"]["r"]) {
+                    LinkState::SubResult x;
+                    x.id = r.value("id", int64_t(0));
+                    x.lang = r.value("lang", "");
+                    x.name = r.value("name", "");
+                    x.downloads = r.value("dl", int64_t(0));
+                    x.match = r.value("match", false);
+                    x.done = r.value("done", false);
+                    if (x.id) st.subResults.push_back(x);
+                }
             if (j.contains("speed") && j["speed"].is_object()) {
                 st.speed = j["speed"].value("v", 1.0);
                 st.speedText = j["speed"].value("t", "");

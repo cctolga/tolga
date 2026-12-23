@@ -172,7 +172,9 @@ void App::perFrameUpdates() {
             player.setSubVisibility(true);
             overlay.showToast(online.status().message);
             if (!autoSubs.downloading) overlay.showSubtitleList();  // (found on its own: just shown)
+            if (autoSubs.forced) setPhoneSubtitleNote(online.status().message, false);   // ("Added ...")
             autoSubs.downloading = false;
+            autoSubs.forced = false;
             redrawFrames = std::max(redrawFrames, 2);
         }
     }
@@ -237,7 +239,36 @@ void App::perFrameUpdates() {
         // a download that failed (the daily limit...): a later one by hand opens the list again
         if (autoSubs.downloading) {
             const OpenSubtitlesStatus s = online.status();
-            if (!s.busy && s.downloadingId == 0 && s.error) autoSubs.downloading = false;
+            if (!s.busy && s.downloadingId == 0 && s.error) {
+                autoSubs.downloading = false;
+                if (autoSubs.forced) setPhoneSubtitleNote(s.message, false);   // (the daily limit...)
+                autoSubs.forced = false;
+            }
+        }
+    }
+
+    // ---- a phone's search through this computer: its results sent to it (as its own list shows
+    // them), and taken back when another video plays
+    {
+        const PlayerState& pst = player.state();
+        if (!phoneSubs.path.empty() && (pst.idle || pst.path != phoneSubs.path)) {
+            phoneSubs = {};
+            setPhoneSubtitleResults("");
+        }
+        if (phoneSubs.searching) {
+            const OpenSubtitlesStatus s = online.status();
+            if (!s.searching && (s.resultsSerial != phoneSubs.serial || s.error)) {
+                phoneSubs.searching = false;
+                nlohmann::json list = nlohmann::json::array();
+                for (const OnlineSubtitle& r : s.results) {
+                    if (list.size() >= 40) break;
+                    list.push_back({{"id", r.fileId}, {"lang", r.language}, {"name", r.release.empty() ? r.fileName : r.release},
+                                    {"dl", r.downloads}, {"match", r.hashMatch}, {"done", !r.localPath.empty()}});
+                }
+                std::fprintf(stderr, "[remote] the phone's search: %zu result(s)%s\n", s.results.size(), s.error ? " (an error)" : "");
+                setPhoneSubtitleResults(list.dump());
+                setPhoneSubtitleNote(s.error ? s.message : s.results.empty() ? std::string(T("No subtitles found.")) : s.message, false);
+            }
         }
     }
 

@@ -545,6 +545,62 @@ void Overlay::drawToast() {
     fg->AddText(font, fs, {p0.x + 22, p0.y + 14}, col(1, 1, 1, 1.0f, a), m_toast.c_str(), nullptr, maxW);
 }
 
+// The volume, big in the middle of the picture for a moment when it changes, however it was
+// changed: the speaker (its waves as loud as it is, crossed out when muted), a bar and the
+// number. Not when a file opens (its own volume coming back) or nothing plays.
+void Overlay::drawVolumeHud(const PlayerState& st) {
+    const uint64_t now = SDL_GetTicks();
+    if (st.idle) {
+        m_volSeen = -1.0;
+        m_volUntil = 0;
+        return;
+    }
+    if (st.path != m_volPath) {   // another file: what it opens with is not a change
+        m_volPath = st.path;
+        m_volPathAt = now;
+        m_volSeen = -1.0;
+    }
+    const bool changed = m_volSeen >= 0.0 && (std::fabs(st.volume - m_volSeen) > 0.01 || st.muted != m_muteSeen);
+    if (m_volSeen < 0.0 || now < m_volPathAt + 1500) m_volShown = float(st.volume);   // (no slide from the old)
+    if (changed && now >= m_volPathAt + 1500) {
+        if (now >= m_volUntil) m_volShown = float(m_volSeen);   // (shown again: slides from where it was)
+        m_volUntil = now + 1300;
+        std::fprintf(stderr, "[volume] %.0f%s\n", st.volume, st.muted ? " (muted)" : "");
+    }
+    m_volSeen = st.volume;
+    m_muteSeen = st.muted;
+    if (now >= m_volUntil) return;
+
+    const float a = std::min(1.0f, float(m_volUntil - now) / 300.0f);   // (fades out in its last 0.3 s)
+    const float target = st.muted ? 0.0f : float(st.volume);
+    m_volShown += (target - m_volShown) * std::min(1.0f, ImGui::GetIO().DeltaTime * 14.0f);   // (the bar slides)
+    if (std::fabs(target - m_volShown) < 0.2f) m_volShown = target;
+
+    ImVec2 size = ImGui::GetIO().DisplaySize;
+    const float x0 = m_leftVisibleW, x1 = size.x - m_panelVisibleW;
+    const ImVec2 c{(x0 + x1) * 0.5f, size.y * 0.5f};
+    const float w = 190.0f, h = 172.0f;
+    const ImVec2 p0{c.x - w * 0.5f, c.y - h * 0.5f}, p1{c.x + w * 0.5f, c.y + h * 0.5f};
+    ImDrawList* fg = ImGui::GetForegroundDrawList();
+    // glass, as the notices (its own slot); without it the dark box with a light edge
+    if (!glassAt(fg, p0, p1, 6, 26.0f, true, a)) {
+        fg->AddRectFilled(p0, p1, col(0.11f, 0.12f, 0.14f, 0.92f, a), 26.0f);
+        fg->AddRect(p0, p1, col(1, 1, 1, 0.18f, a), 26.0f, 0, 1.5f);
+    }
+    iconVolume(fg, {c.x, p0.y + 58.0f}, 52.0f, col(1, 1, 1, 0.95f, a), st.volume, st.muted);
+    // the bar: a track, the level in white
+    const float bx0 = p0.x + 26.0f, bx1 = p1.x - 26.0f, by = p0.y + 112.0f;
+    fg->AddRectFilled({bx0, by - 3.0f}, {bx1, by + 3.0f}, col(1, 1, 1, 0.22f, a), 3.0f);
+    const float f = std::clamp(m_volShown / 100.0f, 0.0f, 1.0f);
+    if (f > 0.0f) fg->AddRectFilled({bx0, by - 3.0f}, {bx0 + (bx1 - bx0) * f, by + 3.0f}, col(1, 1, 1, 0.95f, a), 3.0f);
+    char num[16];
+    std::snprintf(num, sizeof num, "%d", st.muted ? 0 : int(std::lround(st.volume)));
+    const std::string label = st.muted ? std::string(T("Muted")) : std::string(num);
+    ImFont* font = ImGui::GetFont();
+    const ImVec2 ts = font->CalcTextSizeA(17.0f, FLT_MAX, 0.0f, label.c_str());
+    fg->AddText(font, 17.0f, {c.x - ts.x * 0.5f, by + 16.0f}, col(1, 1, 1, 0.9f, a), label.c_str());
+}
+
 void Overlay::drawIdleScreen(OverlayActions& out) {
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     ImDrawList* bg = ImGui::GetBackgroundDrawList();

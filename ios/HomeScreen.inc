@@ -1019,7 +1019,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
     folderReset(id);
     const bool inFolder = !g->compSub && !g->folderStack.empty();
     const char* subPage = g->compSub == 1 ? T("Audio") : g->compSub == 2 ? T("Subtitles")
-                        : g->compSub == 3 ? T("Speed") : g->compSub == 4 ? T("Sleep Timer")
+                        : g->compSub == 3 ? T("Speed") : g->compSub == 4 ? T("Sleep Timer") : g->compSub == 5 ? "OpenSubtitles"
                         : inFolder ? g->folderStack.back().second.c_str() : nullptr;
     boldText(dl, 22.0f, ImVec2(L + 26, barY + (subPage ? 12 : 4)), kWhite,
              fitText(subPage ? std::string(subPage) : c.name, 22.0f, R - L - 30).c_str());
@@ -1032,7 +1032,8 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
         dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(L + 40, barY + 29), kGrey, fitText(status, 13.5f, R - L - 44).c_str());
     }
     if (tapped(backA, backB)) {
-        if (g->compSub) g->compSub = 0;
+        if (g->compSub == 5) g->compSub = 2;   // (the results: back to the subtitles)
+        else if (g->compSub) g->compSub = 0;
         else if (inFolder) folderBack(id);
         else g->linkPage.clear();
         g->compScroll = 0.0f;
@@ -1048,8 +1049,58 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
     dl->PushClipRect(ImVec2(0, top), ImVec2(size.x, bottom), true);
     float y = top + 6.0f - g->compScroll;
 
-    // ---- a list of its sound or subtitle tracks
-    if (g->compSub) {
+    // ---- what OpenSubtitles found, looked for by the computer for the film it plays (as this
+    // app's own list: language and release, how often downloaded, a tick for one made for exactly
+    // this file); a tap has the computer download it and show it, then back to the subtitles
+    if (g->compSub == 5) {
+        const Uint64 nowMs = SDL_GetTicks();
+        const bool waiting = g->compSubFindAt && nowMs - g->compSubFindAt < 3000 && !ls.subFindBusy;   // (said back soon)
+        if (g->compSubFindAt && !waiting && !ls.subFindBusy) g->compSubFindAt = 0;
+        const bool busy = ls.subFindBusy || waiting;
+        if (g->compSubPicked && !busy) {   // picked and done: back to the subtitles (it is chosen there)
+            std::fprintf(stderr, "[link] subtitle %lld: %s\n", (long long)g->compSubPicked, ls.subFindText.c_str());
+            g->compSubPicked = 0;
+            g->compSub = 2;
+            g->compScroll = 0.0f;
+            g->note = ls.subFindText;
+            g->noteUntil = nowMs + 3000;
+        }
+        const std::string head = waiting ? std::string(T("Searching...")) : ls.subFindText;
+        if (!head.empty()) {
+            dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(L + 4, y), kGrey, head.c_str(), nullptr, W - 8);
+            y += 26.0f;
+        }
+        if (busy) g->drawFrames = std::max(g->drawFrames, 2);
+        const std::vector<LinkState::SubResult>& rs = waiting ? std::vector<LinkState::SubResult>{} : ls.subResults;
+        const float rowH = 54.0f;
+        if (!rs.empty()) dl->AddRectFilled(ImVec2(L, y), ImVec2(R, y + rowH * rs.size()), kCard, 16.0f);
+        for (size_t i = 0; i < rs.size(); ++i) {
+            const LinkState::SubResult& r = rs[i];
+            const ImVec2 ra(L, y), rb(R, y + rowH);
+            if (io.MouseDown[0] && !g->compDrag && !busy && inRect(io.MouseClickedPos[0], ra, rb) && io.MouseDragMaxDistanceSqr[0] < 14 * 14)
+                dl->AddRectFilled(ra, rb, IM_COL32(255, 255, 255, 18), 16.0f,
+                                  i == 0 ? ImDrawFlags_RoundCornersTop : i + 1 == rs.size() ? ImDrawFlags_RoundCornersBottom : ImDrawFlags_RoundCornersNone);
+            if (i > 0) dl->AddLine(ImVec2(L + 18, y), ImVec2(R, y), kLine, 1.0f);
+            std::string lang = r.lang;
+            for (char& ch : lang) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            const std::string detail = g->compSubPicked == r.id ? std::string(T("Downloading..."))
+                                     : r.done ? std::string(T("Downloaded")) : std::to_string(r.downloads);
+            const float dw = ImGui::GetFont()->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, detail.c_str()).x;
+            const float right = R - 16 - dw - (r.match ? 30 : 0);
+            dl->AddText(ImGui::GetFont(), 14.0f, ImVec2(L + 18, y + 19), kTeal, lang.c_str());
+            dl->AddText(ImGui::GetFont(), 15.5f, ImVec2(L + 52, y + 18), kWhite, fitText(r.name, 15.5f, right - L - 60).c_str());
+            dl->AddText(ImGui::GetFont(), 14.0f, ImVec2(R - 16 - dw, y + 19), kGrey, detail.c_str());
+            if (r.match) checkMark(dl, ImVec2(R - 26 - dw - 14, y + rowH * 0.5f), kTeal);   // (made for exactly this file)
+            if (tap && !busy && inRect(io.MouseClickedPos[0], ra, rb)) {
+                std::fprintf(stderr, "[link] subdl %lld %s\n", (long long)r.id, r.name.c_str());
+                g->link->command(id, "subdl", std::to_string(r.id));
+                g->compSubPicked = r.id;
+                g->compSubFindAt = nowMs;
+            }
+            y += rowH;
+        }
+        y += 20.0f;
+    } else if (g->compSub) {   // ---- a list of its sound or subtitle tracks
         // one list to pick from: its sound, its subtitles, its speed, its sleep timer
         const bool audio = g->compSub == 1;
         std::vector<std::pair<int64_t, std::string>> items;   // id, name (-1: Off)
@@ -1102,6 +1153,122 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             y += rowH;
         }
         y += 20.0f;
+        // the subtitles' delay on the computer: a ruler, as in this app's own Subtitles panel (a
+        // drag moves it a step, a flick glides, a tap on a mark goes there, a tap on the value back
+        // to zero). Each step goes to the computer (at most ten a second); the value set here shows
+        // till the computer's state says it back.
+        // "Search Online...": the computer looks on OpenSubtitles (by its file's hash and name, in
+        // the languages set there); what it finds opens as a list here (page 5)
+        if (g->compSub == 2 && ls.hasSubFind) {
+            const float rowH = 54.0f;
+            const ImVec2 ra(L, y), rb(R, y + rowH);
+            const bool down = io.MouseDown[0] && !g->compDrag && g->compGrab == 0 && inRect(io.MouseClickedPos[0], ra, rb) &&
+                              io.MouseDragMaxDistanceSqr[0] < 14 * 14;
+            dl->AddRectFilled(ra, rb, down ? kCardHi : kCard, 16.0f);
+            dl->AddText(ImGui::GetFont(), 16.5f, ImVec2(L + 18, y + 17), kWhite, fitText(T("Search Online..."), 16.5f, W - 70).c_str());
+            chevron(dl, ImVec2(R - 22, y + rowH * 0.5f), 1, 0, kGrey);
+            if (tap && inRect(io.MouseClickedPos[0], ra, rb)) {
+                std::fprintf(stderr, "[link] subsearch\n");
+                g->link->command(id, "subsearch", "");
+                g->compSubFindAt = SDL_GetTicks();
+                g->compSubPicked = 0;
+                g->compSub = 5;
+                g->compScroll = 0.0f;
+            }
+            y += rowH + 20.0f;
+        }
+        if (g->compSub == 2 && ls.hasSubDelay) {
+            constexpr float kGap = 9.0f;
+            constexpr double kStep = 0.1, kLo = -30.0, kHi = 30.0;
+            const Uint64 nowMs = SDL_GetTicks();
+            double v = ls.subDelay;
+            if (g->compDelayAt && (nowMs - g->compDelayAt < 2000 || g->compGrab == 4 || g->rulerId == 4)) v = g->compDelay;
+            else g->compDelayAt = 0;
+            auto setDelay = [&](double nv) {
+                nv = std::clamp(std::round(nv / kStep) * kStep, kLo, kHi);
+                if (std::fabs(nv - v) < kStep * 0.5) return;
+                v = g->compDelay = nv;
+                g->compDelayAt = nowMs;
+                g->compDelayDirty = true;
+                hapticTick();
+            };
+            const std::string shown = secs(v);
+            dl->AddText(ImGui::GetFont(), 16.0f, ImVec2(L, y + 8), kWhite, T("Delay"));
+            const float vw = ImGui::GetFont()->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, shown.c_str()).x;
+            const ImVec2 va(R - vw - 10, y + 2), vb(R + 4, y + 30);
+            const bool atZero = std::fabs(v) < kStep * 0.5;
+            if (!atZero) dl->AddRectFilled(va, vb, IM_COL32(255, 255, 255, 22), 9.0f);
+            dl->AddText(ImGui::GetFont(), 15.0f, ImVec2(R - vw - 3, y + 8), atZero ? kMuted : kWhite, shown.c_str());
+            if (tap && !atZero && inRect(io.MouseClickedPos[0], ImVec2(va.x - 8, va.y - 6), ImVec2(vb.x + 8, vb.y + 6))) {
+                g->rulerId = 0;
+                setDelay(0.0);
+            }
+            const float sy = y + 36.0f, sh = 46.0f, cx = (L + R) * 0.5f, half = (R - L) * 0.5f;
+            const double loS = std::ceil(kLo / kStep - 1e-9), hiS = std::floor(kHi / kStep + 1e-9);
+            const double steps = std::round(v / kStep);
+            if (io.MouseClicked[0] && inRect(io.MouseClickedPos[0], ImVec2(L - 6, sy), ImVec2(R + 6, sy + sh))) {
+                g->compGrab = 4;   // (the ruler, not the page)
+                g->rulerId = 4;
+                g->rulerPos = steps;
+                g->rulerLastX = io.MousePos.x;
+                g->rulerVel = 0.0;
+            }
+            if (g->compGrab == 4) {
+                if (io.MouseDown[0]) {
+                    const float dx = io.MousePos.x - g->rulerLastX;
+                    g->rulerLastX = io.MousePos.x;
+                    const double moved = -double(dx) / kGap;
+                    g->rulerPos = std::clamp(g->rulerPos + moved, loS, hiS);
+                    if (io.DeltaTime > 0.0f) g->rulerVel = g->rulerVel * 0.6 + (moved / io.DeltaTime) * 0.4;
+                } else {   // let go: a tap goes to its mark; a flick glides on
+                    g->compGrab = 0;
+                    if (io.MouseDragMaxDistanceSqr[0] < 10 * 10) {
+                        g->rulerId = 0;
+                        setDelay((steps + std::round((io.MouseClickedPos[0].x - cx) / kGap)) * kStep);
+                    }
+                }
+            } else if (g->rulerId == 4) {
+                if (std::fabs(g->rulerVel) > 3.0) {
+                    g->rulerPos = std::clamp(g->rulerPos + g->rulerVel * io.DeltaTime, loS, hiS);
+                    g->rulerVel *= std::pow(0.04, double(io.DeltaTime));   // (about 1 s to stop)
+                    if (g->rulerPos <= loS || g->rulerPos >= hiS) g->rulerVel = 0.0;
+                    g->drawFrames = std::max(g->drawFrames, 2);
+                } else {
+                    g->rulerId = 0;
+                }
+            }
+            if (g->rulerId == 4 && std::round(g->rulerPos) != steps) setDelay(std::round(g->rulerPos) * kStep);
+            if (g->compDelayDirty && (nowMs - g->compDelaySentAt >= 100 || (g->rulerId != 4 && g->compGrab != 4))) {
+                char t[24];
+                std::snprintf(t, sizeof t, "%.2f", g->compDelay);
+                std::fprintf(stderr, "[link] subdelay %s\n", t);
+                g->link->command(id, "subdelay", t);
+                g->compDelaySentAt = nowMs;
+                g->compDelayDirty = false;
+            }
+            if (g->compDelayDirty || g->compDelayAt) g->drawFrames = std::max(g->drawFrames, 2);
+            // the marks, sliding smoothly (between steps while a finger has it)
+            const double at = g->rulerId == 4 ? g->rulerPos : std::round(v / kStep);
+            const int first = int(std::floor(at - half / kGap)) - 1, last = int(std::ceil(at + half / kGap)) + 1;
+            for (int k = std::max(first, int(loS)); k <= std::min(last, int(hiS)); ++k) {
+                const float x = cx + float(k - at) * kGap;
+                if (x < L - 2 || x > R + 2) continue;
+                const float d = std::fabs(x - cx) / half;
+                const int alpha = int(255 * std::clamp(1.0f - d * d, 0.0f, 1.0f));
+                const bool big = k % 10 == 0;
+                const float th = big ? 18.0f : 9.0f;
+                dl->AddLine(ImVec2(x, sy + 6), ImVec2(x, sy + 6 + th), IM_COL32(255, 255, 255, big ? alpha : alpha / 2), big ? 1.6f : 1.0f);
+                if (big) {
+                    char num[24];
+                    const double val = k * kStep;
+                    std::snprintf(num, sizeof num, "%gs", std::fabs(val) < 1e-9 ? 0.0 : val);
+                    centeredText(dl, ImVec2(x, sy + 36), IM_COL32(255, 255, 255, alpha * 3 / 5), num, 11.0f);
+                }
+            }
+            dl->AddLine(ImVec2(cx, sy + 1), ImVec2(cx, sy + 30), kAccent, 2.5f);
+            dl->AddTriangleFilled(ImVec2(cx - 5, sy), ImVec2(cx + 5, sy), ImVec2(cx, sy + 6), kAccent);
+            y += 36.0f + sh + 20.0f;
+        }
     } else if (inFolder) {
         // ---- a folder: its folders, then its videos and songs
         const LinkFolder f = g->link->folder();

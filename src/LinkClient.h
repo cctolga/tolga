@@ -79,6 +79,15 @@ struct LinkState {           // what the computer's player is doing (its remote'
     double pos = 0.0, dur = 0.0;
     int volume = 100;
     std::vector<LinkTrack> audio, subs;
+    double subDelay = 0.0;           // its subtitles' delay (seconds, + later); hasSubDelay: said (newer computers)
+    bool hasSubDelay = false;
+    // its search on OpenSubtitles for this phone ("subsearch", then "subdl" with a result's id):
+    // how it goes (in the computer's language; "" none lately) and what it found
+    bool hasSubFind = false;         // (newer computers)
+    std::string subFindText;
+    bool subFindBusy = false;
+    struct SubResult { int64_t id = 0; std::string lang, name; int64_t downloads = 0; bool match = false, done = false; };
+    std::vector<SubResult> subResults;
     double speed = 1.0;              // its speed, and how the computer says it ("1.25x")
     std::string speedText;
     int sleep = -1;                  // its sleep timer's choice (an index of sleepChoices; -1 none there)

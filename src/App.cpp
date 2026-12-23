@@ -840,6 +840,42 @@ int App::run(int argc, char** argv) {
                 else if (c.name == "prev")       act.playlistPlay = std::max(0, rs.playlistPos - 1);
                 else if (c.name == "fullscreen") act.toggleFullscreen = true;
                 else if (c.name == "speed")      { act.setSpeed = true; act.speed = std::clamp(v, 0.25, 4.0); }
+                else if (c.name == "subsearch") {   // a phone's "Search Online...": this computer looks (its hash, its account)
+                    const PlayerState& pst = player.state();
+                    const OpenSubtitlesSettings os = online.settings();
+                    std::fprintf(stderr, "[remote] subtitles searched for by the phone (%s)\n", pst.title.c_str());
+                    setPhoneSubtitleResults("");
+                    if (pst.idle) setPhoneSubtitleNote(T("Nothing is playing."), false);
+                    else if (!os.hasApiKey()) setPhoneSubtitleNote(T("This build has no OpenSubtitles API key. Add one under Account..."), false);
+                    else if (online.status().busy) setPhoneSubtitleNote(T("Searching..."), true);
+                    else {
+                        const bool local = pst.path.find("://") == std::string::npos;
+                        phoneSubs.path = pst.path;
+                        phoneSubs.serial = online.status().resultsSerial;
+                        phoneSubs.searching = true;
+                        online.search(local ? pst.path : std::string(), OpenSubtitles::queryFromFileName(pst.path), os.languages);
+                        setPhoneSubtitleNote(T("Searching..."), true);
+                    }
+                }
+                else if (c.name == "subdl") {   // one of those results, picked on the phone: downloaded here and shown
+                    const int64_t fileId = int64_t(v);
+                    const OpenSubtitlesStatus os = online.status();
+                    const auto r = std::find_if(os.results.begin(), os.results.end(), [&](const OnlineSubtitle& x) { return x.fileId == fileId; });
+                    std::fprintf(stderr, "[remote] subtitle %lld picked on the phone%s\n", (long long)fileId, r == os.results.end() ? ": not in the results" : "");
+                    if (r == os.results.end() || player.state().path != phoneSubs.path) {
+                        setPhoneSubtitleNote(T("Search again: the results are old."), false);
+                    } else if (!os.busy) {
+                        autoSubs.forced = true;
+                        autoSubs.downloading = true;
+                        online.download(*r);
+                        setPhoneSubtitleNote(T("Downloading..."), true);
+                    }
+                }
+                else if (c.name == "subdelay") {   // the phone's ruler (seconds, + later)
+                    const double d = std::clamp(v, -60.0, 60.0);
+                    std::fprintf(stderr, "[remote] subtitle delay %+.2f s (from the phone)\n", d);
+                    player.setSubDelay(d);
+                }
                 else if (c.name == "sleep")      { act.setSleep = true; act.sleepChoice = std::clamp(int(v), 0, 5); }
                 else if (c.name == "castmenu")   act.airplayMenuOpened = true;  // (the list found again)
                 else if (c.name == "cast" && hasAirPlay) {  // an Apple TV's ID, or "" for this computer

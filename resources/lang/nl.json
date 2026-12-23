@@ -597,5 +597,8 @@
   "Preparing...": "Voorbereiden...",
   "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "Open Tolga Player op de telefoon, tik op Verbinden met een computer (of Toevoegen) en richt de camera op deze code. De telefoon moet op hetzelfde netwerk zitten als deze computer.",
   "To connect it again, scan this computer's code with the phone once more.": "Scan de code van deze computer opnieuw met de telefoon om weer te verbinden.",
-  "{} removed this phone.": "{} heeft deze telefoon verwijderd."
+  "{} removed this phone.": "{} heeft deze telefoon verwijderd.",
+  "Nothing is playing.": "Er wordt niets afgespeeld.",
+  "Search again: the results are old.": "Zoek opnieuw: de resultaten zijn verouderd.",
+  "Muted": "Gedempt"
 }

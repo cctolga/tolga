@@ -218,7 +218,13 @@ struct State {
     float compScroll = 0.0f, compDragY = 0.0f, compContentH = 0.0f;
     bool compDrag = false;
     int compSub = 0;                  // 0 the page, 1 its sound tracks, 2 its subtitles
-    int compGrab = 0;                 // a finger on: 1 the seek bar, 2 the volume
+    int compGrab = 0;                 // a finger on: 1 the seek bar, 2 the volume, 4 the subtitles' delay
+    // the computer's subtitle delay as set here, shown till the computer says it back (or 2 s)
+    double compDelay = 0.0;
+    Uint64 compDelayAt = 0, compDelaySentAt = 0;
+    bool compDelayDirty = false;      // set here, not sent yet (sent at most ten times a second)
+    Uint64 compSubFindAt = 0;         // "Search Online..." or a result tapped (till the computer says how it goes)
+    int64_t compSubPicked = 0;        // the result picked: back to the subtitles once it is added
     double compSeekTo = 0.0;
     int compVolume = 0;
     Uint64 compVolumeAt = 0;
@@ -1893,6 +1899,7 @@ void sendToComputer(const LinkComputer& c, Uint64 now) {
     linkPaired(c.id);   // (its page: the remote)
 }
 
+std::string secs(double d);   // a delay: "+0.3 s" (below; the computer page uses it too)
 #include "HomeScreen.inc"   // the home screen and a computer's page
 
 // Subtitles from OpenSubtitles for the file playing (by its hash and its name), in the
@@ -4389,7 +4396,25 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
             if (font) break;
         }
     }
-    if (!font) io.Fonts->AddFontDefault();
+    if (!font) {   // (not at those paths, e.g. in the simulator: the system's UI font, where CoreText says it is)
+        CTFontRef ui = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 17.0, nullptr);
+        if (ui) {
+            NSURL* url = (__bridge_transfer NSURL*)CTFontCopyAttribute(ui, kCTFontURLAttribute);
+            CFRelease(ui);
+            if (url.path) {
+                font = io.Fonts->AddFontFromFileTTF(url.path.UTF8String, 17.0f) != nullptr;
+                std::fprintf(stderr, "[ios] font %s (CoreText's UI font): %s\n", url.path.UTF8String, font ? "loaded" : "failed");
+            } else {
+                std::fprintf(stderr, "[ios] font: CoreText's UI font has no file\n");
+            }
+        }
+    }
+    if (!font) {   // ImGui's own, at an explicit size (the letters merged below need one: ImGui stops otherwise)
+        ImFontConfig own;
+        own.SizePixels = 17.0f;
+        io.Fonts->AddFontDefault(&own);
+        std::fprintf(stderr, "[ios] font: no system font found, ImGui's own\n");
+    }
     startStep("ImGui, the main font");
     // Japanese, Chinese and Korean letters (the menus in those languages, file and track names):
     // the system's fonts, found through CoreText; their glyphs are loaded only when a text needs

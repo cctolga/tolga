@@ -597,5 +597,8 @@
   "Preparing...": "準備中...",
   "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "iPhoneでTolga Playerを開き、「コンピュータに接続」（または「追加」）をタップして、このコードにカメラを向けてください。iPhoneはこのコンピュータと同じネットワークにある必要があります。",
   "To connect it again, scan this computer's code with the phone once more.": "再接続するには、このコンピュータのコードをもう一度iPhoneで読み取ってください。",
-  "{} removed this phone.": "{} がこのiPhoneを削除しました。"
+  "{} removed this phone.": "{} がこのiPhoneを削除しました。",
+  "Nothing is playing.": "何も再生されていません。",
+  "Search again: the results are old.": "もう一度検索してください：結果が古くなっています。",
+  "Muted": "消音"
 }

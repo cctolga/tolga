@@ -90,6 +90,16 @@ endforeach()
 file(WRITE ${CMAKE_BINARY_DIR}/lang/Languages.inc.new "${_lang_inc}")
 configure_file(${CMAKE_BINARY_DIR}/lang/Languages.inc.new ${CMAKE_BINARY_DIR}/lang/Languages.inc COPYONLY)
 
+# iPhone only (1.0). -D TOLGA_IPAD=ON: the iPad too, its own layout (a test build, e.g. in the
+# iPad simulator; not for the App Store yet)
+option(TOLGA_IPAD "Also the iPad (test builds)" OFF)
+if(TOLGA_IPAD)
+  set(TOLGA_DEVICE_FAMILY "1,2")
+  message(STATUS "Devices: iPhone and iPad (TOLGA_IPAD: a test build)")
+else()
+  set(TOLGA_DEVICE_FAMILY "1")
+endif()
+
 # ---------------------------------------------------------------- AirPlay / Google Cast (closed module)
 # From its private folder next to this repository, with OpenSSL as build-ios-deps.sh made it
 # for the iPhone/iPad (not yet for the simulator). Without it the app builds with no AirPlay.
@@ -200,7 +210,7 @@ set_target_properties(tolga_ios PROPERTIES
   XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${TOLGA_TEAM}"
   XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
   XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "Apple Development"
-  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"                # iPhone (1.0; on an iPad it opens as the iPhone app)
+  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "${TOLGA_DEVICE_FAMILY}"   # iPhone (1.0; on an iPad it opens as the iPhone app)
   XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET ${CMAKE_OSX_DEPLOYMENT_TARGET}
   XCODE_ATTRIBUTE_SUPPORTED_PLATFORMS "iphoneos iphonesimulator"
   XCODE_ATTRIBUTE_SUPPORTS_MACCATALYST NO
@@ -237,7 +247,7 @@ set_target_properties(tolga_live PROPERTIES
   XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${TOLGA_TEAM}"
   XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
   XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "Apple Development"
-  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"
+  XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "${TOLGA_DEVICE_FAMILY}"
   XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET 17.0
   XCODE_ATTRIBUTE_SUPPORTED_PLATFORMS "iphoneos iphonesimulator"
   XCODE_ATTRIBUTE_SWIFT_VERSION 5.0

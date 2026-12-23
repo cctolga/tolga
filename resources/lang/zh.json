@@ -597,5 +597,8 @@
   "Preparing...": "正在准备...",
   "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "在手机上打开 Tolga Player，轻点“连接到电脑”（或“添加”），然后将相机对准此二维码。手机必须与这台电脑在同一网络中。",
   "To connect it again, scan this computer's code with the phone once more.": "要重新连接，请用手机再次扫描这台电脑的二维码。",
-  "{} removed this phone.": "{} 已移除此手机。"
+  "{} removed this phone.": "{} 已移除此手机。",
+  "Nothing is playing.": "当前没有播放内容。",
+  "Search again: the results are old.": "请重新搜索：结果已过期。",
+  "Muted": "静音"
 }

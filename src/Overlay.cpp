@@ -389,6 +389,7 @@ OverlayActions Overlay::draw(const PlayerState& st, bool fullscreen, const AirPl
     if (!m_forgetPhoneId.empty() && st.idle && !wantPin && !m_netOpen) drawForgetPhoneDialog(out);
     else m_forgetPhoneId.clear();
     if (m_netOpen && !wantPin) drawNetworkDialog(out);
+    drawVolumeHud(st);
     drawToast();
     return out;
 }
@@ -401,7 +402,8 @@ bool Overlay::isAnimating() const {
                              (m_playlistOpen ? m_playlistAnim < 1.0f : m_playlistAnim > 0.0f);
     const uint64_t now = SDL_GetTicks();
     const bool toastFading = now < m_toastUntil && (now + 400 >= m_toastUntil || now < m_toastShownAt + 150);  // (and shown at once)
-    return m_alpha != m_targetAlpha || panelMoving || toastFading || now < g_uiAnimUntil;
+    const bool volumeShowing = now < m_volUntil;   // (it fades, and its bar slides)
+    return m_alpha != m_targetAlpha || panelMoving || toastFading || volumeShowing || now < g_uiAnimUntil;
 }
 
 void Overlay::togglePanel(PanelTab tab) {

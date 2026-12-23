@@ -478,6 +478,7 @@ private:
     void drawAbout(const AirPlayView& airplay, OverlayActions& out);
     void drawGeneralTab(float inner, OverlayActions& out);
     void drawToast();
+    void drawVolumeHud(const PlayerState& st);
     void drawNextUp(OverlayActions& out);
     void drawUrlDialog(OverlayActions& out);
     void drawNetworkDialog(OverlayActions& out);
@@ -623,6 +624,13 @@ private:
     uint64_t m_toastSerial = 0;
     uint64_t    m_toastUntil = 0;
     uint64_t    m_toastShownAt = 0;
+    // the volume, big in the middle when it changes (keys, wheel, the slider, a phone, the media
+    // keys): what it was last frame, until when it shows, the bar's level as it moves to the new one
+    double      m_volSeen = -1.0;
+    bool        m_muteSeen = false;
+    std::string m_volPath;            // (another file: its own volume coming back isn't a change)
+    uint64_t    m_volUntil = 0, m_volPathAt = 0;
+    float       m_volShown = 0.0f;
     char        m_pinBuf[8] = {};
     bool        m_pinOpen = false;
     bool        m_pinChecking = false;

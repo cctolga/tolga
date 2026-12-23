@@ -598,5 +598,8 @@
   "Preparing...": "Hazırlanıyor...",
   "Open Tolga Player on the phone, tap Connect to a Computer (or Add), and point the camera at this code. The phone has to be on the same network as this computer.": "Telefonda Tolga Player'ı açın, Bir Bilgisayara Bağlan'a (ya da Ekle'ye) dokunun ve kamerayı bu koda tutun. Telefon bu bilgisayarla aynı ağda olmalı.",
   "To connect it again, scan this computer's code with the phone once more.": "Yeniden bağlamak için bu bilgisayarın kodunu telefonla tekrar okutun.",
-  "{} removed this phone.": "{} bu telefonu kaldırdı."
+  "{} removed this phone.": "{} bu telefonu kaldırdı.",
+  "Nothing is playing.": "Şu an bir şey oynamıyor.",
+  "Search again: the results are old.": "Tekrar arayın: sonuçlar eskimiş.",
+  "Muted": "Sessiz"
 }

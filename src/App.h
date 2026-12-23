@@ -199,7 +199,10 @@ struct App {
     } restore;
     Uint64 noteSettingsFrom = 0, lastNoted = 0;
     std::string settingsOf;
-    struct { std::string doneFor; bool searching = false, downloading = false; uint64_t serial = 0; Uint64 since = 0; } autoSubs;
+    // (forced: a download a phone picked from the results of its search: how it goes is told to it)
+    struct { std::string doneFor; bool searching = false, downloading = false, forced = false; uint64_t serial = 0; Uint64 since = 0; } autoSubs;
+    // a phone's "Search Online..." through this computer: for which video, the results it was sent
+    struct { std::string path; uint64_t serial = 0; bool searching = false; } phoneSubs;
     int ocrPartialSeen = 0;        // the first part of a conversion already added
     std::string ocrPartialShown;   // ... its file (a later part replaces it)
     std::map<int64_t, std::string> textVersions;
