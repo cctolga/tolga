@@ -72,6 +72,7 @@ struct PlayerState {
     // where the sound goes: mpv's device names ("auto", "coreaudio/...") with their descriptions
     std::vector<std::pair<std::string, std::string>> audioDevices;
     std::string audioDevice = "auto";
+    uint64_t    restarts = 0;          // goes up each time playback (re)starts: after loading, after a seek
     uint64_t    soundStartFailed = 0;  // goes up each time the system refuses to start the sound device
     int64_t secondarySid = -1;      // second subtitle shown at the top, -1 = none
     bool   secondarySubVisible = true;
@@ -133,6 +134,8 @@ public:
     void append(const std::string& path);
     // the same with the name to show for it (a media server's file, called by a number)
     void load(const std::string& path, const std::string& title);
+    // ... from `start` seconds: mpv seeks there as it opens it (not from the start, then a seek)
+    void load(const std::string& path, const std::string& title, double start);
     void append(const std::string& path, const std::string& title);
     // the name shown for the file playing now (window, controls, phone, Control Center), for it only
     void setFileTitle(const std::string& title);      // starts playing if nothing is loaded

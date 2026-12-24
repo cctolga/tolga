@@ -279,6 +279,12 @@ struct State {
     // a computer's file playing here (streamed): where it goes back to when it ends here
     std::string linkUrl, linkId, linkKey;
     double linkDur = -1.0, linkStartAt = -1.0, linkLastPos = -1.0;
+    std::string linkStartedWith;   // a computer's file loaded with its start (mpv seeks as it opens it)
+    // "[open]" lines: a film opening, step by step, from the tap to its picture
+    Uint64 openNs = 0;             // (0: not timed now)
+    uint64_t openRestarts = 0;
+    int openStage = 0;             // 0 load sent, 1 loaded, 2 playing, 3 drawn
+    std::string openFrom;          // the computer the film comes from ("" one of this phone's)
     Uint64 linkReportAt = 0;
     bool linkSeen = false;            // it has opened (before: another file may still be the one open)
     // this phone's files for the computers (ios/PhoneShare.h)
@@ -1365,6 +1371,27 @@ void linkReport() {
 }
 
 // A computer's file, played here: streamed from the computer, from where it was left there
+// "[open]" lines: the steps of a film opening (load sent, loaded, playing, first picture drawn)
+// (a computer's film: each line goes to that computer's log too, "[from the phone]" with
+// TOLGA_LINK_DEBUG=1 there: both sides' times in one log)
+void openLine(const std::string& line) {
+    std::fprintf(stderr, "%s\n", line.c_str());
+    if (g->link && !g->openFrom.empty()) g->link->commandNow(g->openFrom, "log", line);
+}
+void openStep(const char* what) {
+    if (!g->openNs) return;
+    char line[200];
+    std::snprintf(line, sizeof line, "[open] +%5.0f ms: %s", (SDL_GetTicksNS() - g->openNs) / 1e6, what);
+    openLine(line);
+}
+void openTimed(const char* kind, const std::string& path) {
+    g->openNs = SDL_GetTicksNS();
+    g->openRestarts = g->player.state().restarts;
+    g->openStage = 0;
+    g->openFrom = !g->linkUrl.empty() && path == g->linkUrl ? g->linkId : std::string();
+    openLine("[open] " + std::string(kind) + ": " + fileName(path));
+}
+
 void linkPlayHere(const std::string& id, const LinkFile& f, Uint64 now) {
     if (!g->link) return;
     const std::string url = g->link->fileUrl(id, f.key, f.name);
@@ -1379,7 +1406,11 @@ void linkPlayHere(const std::string& id, const LinkFile& f, Uint64 now) {
     g->linkLastPos = -1.0;
     g->linkReportAt = now;
     g->linkSeen = false;
-    g->player.load(url, withoutExtension(f.name));
+    // from where it is there, at once: mpv seeks as it opens it (a load from the start, then a
+    // seek, read the film's start over the network first, then its place)
+    g->linkStartedWith = f.pos > 0.0 ? url : std::string();
+    openTimed("a computer's file", url);
+    g->player.load(url, withoutExtension(f.name), f.pos);
     g->panel = 0;
     showControls(now);
 }
@@ -3476,13 +3507,25 @@ void onFileLoaded(Uint64 now) {
     // a computer's file: from where it was left there (or where it plays there now)
     if (!g->linkUrl.empty() && path == g->linkUrl && g->linkStartAt > 0.0) at = g->linkStartAt;
     g->linkStartAt = -1.0;
+    const bool startedThere = !g->linkStartedWith.empty() && path == g->linkStartedWith;   // (loaded with its start)
+    g->linkStartedWith.clear();
+    if (!g->openNs) openTimed("a file", path);   // (opened some other way: timed from here)
+    if (g->openStage < 1) {
+        g->openStage = 1;
+        openStep(startedThere ? "loaded (mpv went to its place as it opened it)" : "loaded");
+    }
     {   // one of ours, back from a computer: from where it was there
         std::lock_guard<std::mutex> lock(g->pendingMutex);
         if (!g->shareStartPath.empty() && path == g->shareStartPath && g->shareStartAt > 0.0) at = g->shareStartAt;
         if (path == g->shareStartPath) g->shareStartPath.clear();
     }
     if (at > 0.0) {
-        p.seekAbsolute(at, true);
+        if (!startedThere) {
+            p.seekAbsolute(at, true);
+            char what[64];
+            std::snprintf(what, sizeof what, "seek to %.1f s sent", at);
+            openStep(what);
+        }
         p.noteTimePos(at);
         g->note = TF("Continuing from {}, where you left off.", {fmtTime(at)});
         g->noteUntil = now + 3000;
@@ -4512,9 +4555,12 @@ static os_log_t startLog() {
     static os_log_t log = os_log_create("app.tolga.player", "start");
     return log;
 }
+static bool debuggerAttached();
 static void startLine(const char* line) {
     std::fprintf(stderr, "%s\n", line);
-    os_log(startLog(), "%{public}s", line);
+    // (Xcode's console shows the system log too: there it would be each line twice)
+    static const bool xcode = debuggerAttached();
+    if (!xcode) os_log(startLog(), "%{public}s", line);
 }
 static void startStep(const char* what) {
     const Uint64 now = SDL_GetTicksNS();
@@ -5187,6 +5233,19 @@ SDL_AppResult SDL_AppIterate(void*) {
         g->statsAt = SDL_GetTicks() + 2000;
         onFileLoaded(SDL_GetTicks());
     }
+    if (g->openNs && g->openStage >= 1 && g->player.state().restarts != g->openRestarts) {
+        // (each start of playback: after loading, after the seek to its place)
+        g->openRestarts = g->player.state().restarts;
+        char what[96];
+        std::snprintf(what, sizeof what, "playing at %.1f s%s", g->player.state().timePos,
+                      g->player.state().waiting ? " (waiting for the network)" : "");
+        openStep(what);
+        g->openStage = 2;
+    }
+    if (g->openNs && SDL_GetTicksNS() - g->openNs > 20000000000ull) {
+        openStep("(20 s: no longer timed)");
+        g->openNs = 0;
+    }
     tickMemory(SDL_GetTicks());
     tickMedia(SDL_GetTicks());
     tickLink(SDL_GetTicks());
@@ -5282,6 +5341,11 @@ SDL_AppResult SDL_AppIterate(void*) {
     glClear(GL_COLOR_BUFFER_BIT);
     if (g->renderOk && !g->player.state().idle) {
         g->player.render(fbo, w, h, false);
+        if (g->openNs && g->openStage == 2 && g->player.state().videoW > 0) {
+            g->openStage = 3;
+            openStep("its picture drawn");
+            g->openNs = 0;
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);   // mpv leaves its own state behind
         glViewport(0, 0, w, h);
     }

@@ -999,9 +999,24 @@ void RemoteServer::sendFile(intptr_t client, const std::string& path, const std:
                          : "");
     sendAll(c, h);
     if (!body || length == 0) return;
+    // TOLGA_LINK_DEBUG=1: each piece of a file a device reads, when it began, what it got and how long
+    static const bool debug = std::getenv("TOLGA_LINK_DEBUG") != nullptr;
+    const uint64_t t0 = nowMs();
+    uint64_t left = length;
+    struct Note {
+        bool on;
+        uint64_t t0, from, length;
+        const uint64_t& left;
+        ~Note() {
+            if (on)
+                std::fprintf(stderr, "[remote] file bytes %llu+%llu: %llu KB sent in %llu ms%s\n", (unsigned long long)from,
+                             (unsigned long long)length, (unsigned long long)((length - left) / 1024),
+                             (unsigned long long)(nowMs() - t0), left ? " (the device stopped reading)" : "");
+        }
+    } note{debug, t0, from, length, left};
+    if (debug) std::fprintf(stderr, "[remote] file bytes %llu+%llu: asked\n", (unsigned long long)from, (unsigned long long)length);
     in.seekg(std::streamoff(from));
     std::vector<char> buf(256 * 1024);
-    uint64_t left = length;
     while (left > 0 && !m_quit) {
         in.read(buf.data(), std::streamsize(std::min<uint64_t>(left, buf.size())));
         const std::streamsize got = in.gcount();

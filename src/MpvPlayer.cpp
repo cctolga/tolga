@@ -697,6 +697,19 @@ void MpvPlayer::load(const std::string& path, const std::string& title) {
     setString(m_mpv, "pause", "no");
 }
 
+void MpvPlayer::load(const std::string& path, const std::string& title, double start) {
+    if (start <= 0.0) {
+        load(path, title);
+        return;
+    }
+    char at[32];
+    std::snprintf(at, sizeof at, "%.3f", start);
+    const std::string opts = "start=" + std::string(at) + ",force-media-title=%" + std::to_string(title.size()) + "%" + title;
+    const char* args[] = {"loadfile", path.c_str(), "replace", "-1", opts.c_str(), nullptr};
+    command(args);
+    setString(m_mpv, "pause", "no");
+}
+
 void MpvPlayer::append(const std::string& path, const std::string& title) {
     const std::string opts = "force-media-title=%" + std::to_string(title.size()) + "%" + title;
     const char* args[] = {"loadfile", path.c_str(), "append-play", "-1", opts.c_str(), nullptr};
@@ -828,6 +841,9 @@ bool MpvPlayer::processEvents(bool& fileLoaded) {
                 ++m_state.soundStartFailed;
             break;
         }
+        case MPV_EVENT_PLAYBACK_RESTART:
+            ++m_state.restarts;
+            break;
         case MPV_EVENT_FILE_LOADED:
             fileLoaded = true;
             // Drop the previous file's size right away; dwidth/dheight for the new file arrive

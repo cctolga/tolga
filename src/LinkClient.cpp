@@ -465,9 +465,11 @@ void LinkClient::watch(const std::string& id, bool slow) {
             m_waitWorks = false;
         }
     }
+    // (waiting on the one before: cut first, then the waiter asks the new one; cut after, it
+    // could cut the new one's first request)
+    cutWaiting();
     m_cv.notify_all();
     m_waitCv.notify_all();
-    cutWaiting();   // (waiting on the one before: the new one is asked at once)
 }
 
 LinkState LinkClient::state() const {

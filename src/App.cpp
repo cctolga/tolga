@@ -378,7 +378,10 @@ int App::run(int argc, char** argv) {
             const PlayerState& rs = player.state();
             for (const RemoteCommand& c : remote.takeCommands()) {
                 const double v = std::atof(c.value.c_str());
-                if (c.name == "toggle")          act.togglePause = !act.togglePause;
+                if (c.name == "log") {   // a paired device's log line, for measuring (TOLGA_LINK_DEBUG=1)
+                    if (std::getenv("TOLGA_LINK_DEBUG")) std::fprintf(stderr, "[from the phone] %s\n", c.value.substr(0, 400).c_str());
+                }
+                else if (c.name == "toggle")     act.togglePause = !act.togglePause;
                 else if (c.name == "seek")       { act.seekRelative += v; act.seekRelativeExact = true; }
                 else if (c.name == "seekto")     { act.seekAbsolute = true; act.seekExact = true; act.seekTo = std::max(0.0, v); }
                 else if (c.name == "volume")     { act.setVolume = true; act.volume = std::clamp(v, 0.0, 100.0); }
