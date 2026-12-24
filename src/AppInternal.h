@@ -23,6 +23,9 @@
 
 namespace appint {
 
+// the music screen's sphere: ms between two of its frames (App.cpp; TOLGA_SPHERE_FPS)
+int sphereFrameMs();
+
 extern FILE* g_trace;
 extern Uint64 g_traceStart;
 extern Uint32 g_wakeEvent, g_aboutEvent, g_mediaEvent, g_openEvent;

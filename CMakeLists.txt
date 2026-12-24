@@ -171,6 +171,7 @@ endif()
 add_executable(tolga
   src/main.cpp
   src/App.cpp
+  src/AppInit.cpp
   src/AppInternal.cpp
   src/AppCast.cpp
   src/AppFrame.cpp
@@ -201,12 +202,16 @@ add_executable(tolga
   src/MpvPlayer.cpp
   src/Overlay.cpp
   src/OverlayInternal.cpp
+  src/OverlayIcons.cpp
   src/OverlayScreens.cpp
+  src/OverlayHome.cpp
+  src/OverlayDialogs.cpp
   src/MusicSphere.cpp
   src/SphereGl.cpp
   src/GlassGl.cpp
   src/OverlayControls.cpp
   src/OverlayPanels.cpp
+  src/OverlaySettings.cpp
   src/Ffmpeg.cpp
   src/DefaultApp.cpp
   src/WindowChrome.cpp
