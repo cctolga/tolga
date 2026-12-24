@@ -314,15 +314,18 @@ void phoneIcon(ImDrawList* dl, ImVec2 c, ImU32 col) {
     dl->AddRect(ImVec2(c.x - 5.5f, c.y - 9.5f), ImVec2(c.x + 5.5f, c.y + 9.5f), col, 3.0f, 0, 1.9f);
     dl->AddLine(ImVec2(c.x - 1.5f, c.y + 6.5f), ImVec2(c.x + 1.5f, c.y + 6.5f), col, 1.9f);
 }
-// a round arrow with "10" in it: back (left) or on (right)
+// a round arrow with "10" in it: back (left) or on (right). As iOS draws them: the arrow's head
+// at the top, pointing the way it turns (on: right, clockwise; back: left), and the circle open
+// between the head and the side it turns to.
 void tenIcon(ImDrawList* dl, ImVec2 c, float r, ImU32 col, bool forward) {
     const float pi = 3.14159265f;
-    const float a0 = forward ? -pi * 0.5f + 0.35f : -pi * 0.5f - 0.35f;
-    const float a1 = forward ? -pi * 0.5f + 0.35f + pi * 1.65f : -pi * 0.5f - 0.35f - pi * 1.65f;
-    dl->PathArcTo(c, r, std::min(a0, a1), std::max(a0, a1), 28);
+    const float top = -pi * 0.5f, sweep = pi * 1.7f;
+    // (on: from the top back round the left, the bottom and up the right side to ~2 o'clock;
+    // back: the same mirrored)
+    if (forward) dl->PathArcTo(c, r, top - sweep, top, 30);
+    else         dl->PathArcTo(c, r, top, top + sweep, 30);
     dl->PathStroke(col, 0, 2.0f);
-    // the arrow head at the open end, by the top
-    const ImVec2 end(c.x + std::cos(a0) * r, c.y + std::sin(a0) * r);
+    const ImVec2 end(c.x, c.y - r);   // (the top)
     const float d = forward ? 1.0f : -1.0f;
     dl->AddTriangleFilled(ImVec2(end.x + d * 6.5f, end.y), ImVec2(end.x - d * 1.5f, end.y - 5.5f), ImVec2(end.x - d * 1.5f, end.y + 5.5f), col);
     centeredText(dl, ImVec2(c.x, c.y + 1), col, "10", r * 0.62f);
