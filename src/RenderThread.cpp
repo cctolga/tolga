@@ -8,6 +8,7 @@
 #include <imgui_impl_opengl3.h>
 
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -540,9 +541,28 @@ void RenderThread::draw(const Frame& f, bool newVideoFrame) {
 }
 
 void RenderThread::drawContent(const Frame& f, int fbo, int w, int h) {
+    // The surface this frame goes to, bound before it is cleared: without it the clear went to
+    // the one bound last (the frame before's surface; after the surfaces were made again for a
+    // new size, framebuffer 0, which has nothing to draw into on macOS with Metal: an
+    // INVALID_FRAMEBUFFER_OPERATION, that mpv reported as its own as it made its textures)
+    if (g_bindFramebuffer) g_bindFramebuffer(0x8D40 /* GL_FRAMEBUFFER */, unsigned(fbo));
     glViewport(0, 0, w, h);
     glClearColor(0, 0, 0, !f.video && m_seeThrough ? 0.0f : 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+    {   // (an OpenGL error here, in the few frames after the size changed: said, with the
+        // framebuffer it was in. Not asked every frame: asking can make the driver wait.)
+        static int told = 0, lastW = 0, lastH = 0, sinceResize = 0;
+        if (w != lastW || h != lastH) {
+            lastW = w;
+            lastH = h;
+            sinceResize = 0;
+        }
+        const GLenum e = told < 3 && sinceResize++ < 5 ? glGetError() : GL_NO_ERROR;
+        if (e != GL_NO_ERROR) {
+            ++told;
+            std::fprintf(stderr, "[render] OpenGL error 0x%x clearing the frame (framebuffer %d, %dx%d)\n", unsigned(e), fbo, w, h);
+        }
+    }
     if (f.video) m_player->render(fbo, w, h, false);  // (its time waited for already, in run())
     if (g_bindFramebuffer) g_bindFramebuffer(0x8D40 /* GL_FRAMEBUFFER */, unsigned(fbo));  // the controls go there too
     glViewport(0, 0, w, h);

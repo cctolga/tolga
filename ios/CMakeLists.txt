@@ -146,6 +146,7 @@ add_executable(tolga_ios MACOSX_BUNDLE
   ${TOLGA_ROOT}/src/SubtitleOcrMac.mm
   IosLibrary.mm
   IosThumbs.cpp
+  IosCtFont.mm
   IosProbe.cpp
   ${TOLGA_ROOT}/src/DurationCache.cpp
   ${TOLGA_ROOT}/src/ImageCodec.cpp

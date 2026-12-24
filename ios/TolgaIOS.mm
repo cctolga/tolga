@@ -39,6 +39,7 @@
 #import <Security/Security.h>
 #import <CoreText/CoreText.h>
 #include "IosThumbs.h"
+#include "IosCtFont.h"
 #include "SubtitleOcr.h"
 #include "SphereGl.h"
 #include "MediaUtils.h"
@@ -935,6 +936,10 @@ static void askForgetComputer(const std::string& id, const std::string& name, bo
 // private copy of the same reader (static), so a file it refuses is left out instead of
 // stopping the app in ImGui's assert.
 #define STBTT_STATIC
+// (the reader stops the app on a character map it doesn't know, the "high-byte" one some
+// Japanese and Chinese fonts have: in this copy it says "no such letter" instead, and that font
+// isn't used)
+#define STBTT_assert(x) ((void)0)
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "imstb_truetype.h"
 
@@ -961,18 +966,71 @@ static bool mapFont(const std::string& path, MappedFont& out) {
     return true;
 }
 
-static std::string fontReadable(const MappedFont& f) {
-    const unsigned char* data = static_cast<const unsigned char*>(f.data);
-    const int offset = stbtt_GetFontOffsetForIndex(data, 0);
-    if (offset < 0 || size_t(offset) + 12 > f.size) return "not a font the reader knows";
-    stbtt_fontinfo info;
-    if (!stbtt_InitFont(&info, data, offset)) {
-        char why[128];
-        std::snprintf(why, sizeof why, "the reader can't parse it (%zu bytes, font at %d is %02x %02x %02x %02x)", f.size, offset,
-                      data[offset], data[offset + 1], data[offset + 2], data[offset + 3]);
-        return why;
+// A font's PostScript name, as the reader sees it ("" none)
+static std::string fontPsName(const stbtt_fontinfo& info) {
+    int len = 0;
+    const char* n = stbtt_GetFontNameString(&info, &len, STBTT_PLATFORM_ID_MICROSOFT, STBTT_MS_EID_UNICODE_BMP,
+                                            STBTT_MS_LANG_ENGLISH, 6);
+    std::string out;
+    if (n) {   // (UTF-16, big-endian: the PostScript name is ASCII)
+        for (int i = 0; i + 1 < len; i += 2) out += n[i + 1];
+        return out;
     }
-    return {};
+    n = stbtt_GetFontNameString(&info, &len, STBTT_PLATFORM_ID_MAC, STBTT_MAC_EID_ROMAN, STBTT_MAC_LANG_ENGLISH, 6);
+    return n ? std::string(n, size_t(len)) : std::string();
+}
+
+// A font's tables, by their names ("cmap head glyf ..."), for the log
+static std::string fontTables(const unsigned char* data, size_t size, int offset) {
+    std::string out;
+    if (size_t(offset) + 12 > size) return out;
+    const int n = (data[offset + 4] << 8) | data[offset + 5];
+    for (int i = 0; i < n && size_t(offset) + 12 + size_t(i) * 16 + 4 <= size; ++i) {
+        const unsigned char* t = data + offset + 12 + i * 16;
+        if (!out.empty()) out += ' ';
+        out.append(reinterpret_cast<const char*>(t), 4);
+    }
+    return out;
+}
+
+// Which font of a file (a .ttc holds several) ImGui's reader can use for `wanted` (a PostScript
+// name), one that has the letter `sample`: its number in `index`, "" if found, else why not.
+// The one named first; else any of the file's that the reader reads and that has the letter.
+static std::string fontReadable(const MappedFont& f, const std::string& wanted, int sample, int& index) {
+    const unsigned char* data = static_cast<const unsigned char*>(f.data);
+    const int count = std::max(1, stbtt_GetNumberOfFonts(data));
+    int readable = 0, withLetter = -1, named = -1;
+    std::string firstTables, namedTables;
+    for (int i = 0; i < count; ++i) {
+        const int offset = stbtt_GetFontOffsetForIndex(data, i);
+        if (offset < 0 || size_t(offset) + 12 > f.size) continue;
+        stbtt_fontinfo info;
+        const std::string ps = [&] {   // (the name table alone: read even when the glyphs can't be)
+            stbtt_fontinfo probe{};
+            probe.data = const_cast<unsigned char*>(data);
+            probe.fontstart = offset;
+            return fontPsName(probe);
+        }();
+        const bool ok = stbtt_InitFont(&info, data, offset) != 0;
+        if (i == 0) firstTables = fontTables(data, f.size, offset);
+        if (ps == wanted) namedTables = fontTables(data, f.size, offset);
+        if (!ok) continue;
+        ++readable;
+        const bool has = stbtt_FindGlyphIndex(&info, sample) != 0;
+        if (ps == wanted && has) named = i;
+        if (has && withLetter < 0) withLetter = i;
+    }
+    if (named >= 0) { index = named; return {}; }
+    if (withLetter >= 0) {
+        index = withLetter;
+        std::fprintf(stderr, "[ios] font %s: not readable itself; font %d of the same file is (%d of %d readable)\n",
+                     wanted.c_str(), withLetter, readable, count);
+        return {};
+    }
+    char why[600];
+    std::snprintf(why, sizeof why, "the reader can't use it (%zu bytes, %d font(s), %d readable; its tables: %s)", f.size, count,
+                  readable, (namedTables.empty() ? firstTables : namedTables).c_str());
+    return why;
 }
 
 // ---------------------------------------------------------------- shared folders (SMB)
@@ -4716,6 +4774,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
             {"Japanese", {@"HiraginoSans-W3", @"HiraginoKakuGothicProN-W3"}},
             {"Chinese", {@"PingFangSC-Regular", @"STHeitiSC-Light", @"STHeitiSC-Medium"}},
             {"Korean", {@"AppleSDGothicNeo-Regular", @"AppleSDGothicNeo-Medium"}}};
+        // a letter each must have (あ, 的, 가)
+        auto sampleOf = [](const char* script) { return std::strcmp(script, "Japanese") == 0 ? 0x3042
+                                                       : std::strcmp(script, "Chinese") == 0 ? 0x7684 : 0xAC00; };
         if (i18n::language() == "zh") std::swap(scripts[0], scripts[1]);
         if (i18n::language() == "ko") std::swap(scripts[0], scripts[2]);
         for (const Script& sc : scripts) {
@@ -4733,9 +4794,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
                 const Uint64 t0 = SDL_GetTicksNS();
                 std::string why;
                 MappedFont mapped;
+                int index = 0;
                 if (![real isEqualToString:name]) why = std::string("not on this device (CoreText gave ") + real.UTF8String + ")";
                 else if (!mapFont(url.path.UTF8String, mapped)) why = "can't be opened";
-                else if (why = fontReadable(mapped); !why.empty()) munmap(mapped.data, mapped.size);
+                else if (why = fontReadable(mapped, real.UTF8String, sampleOf(sc.name), index); !why.empty())
+                    munmap(mapped.data, mapped.size);
                 if (!why.empty()) {
                     std::fprintf(stderr, "[ios] font %s (%s): left out: %s\n", name.UTF8String, url.path.UTF8String, why.c_str());
                     continue;
@@ -4743,11 +4806,26 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
                 ImFontConfig merge;
                 merge.MergeMode = true;
                 merge.FontDataOwnedByAtlas = false;   // (the mapping: ImGui neither copies nor frees it)
+                merge.FontNo = index;                  // (which font of a .ttc)
                 const Uint64 t1 = SDL_GetTicksNS();
                 added = io.Fonts->AddFontFromMemoryTTF(mapped.data, int(mapped.size), 17.0f, &merge) != nullptr;
                 std::fprintf(stderr, "[ios] font %s (%s): %s (check %.1f ms, adding %.1f ms)\n", name.UTF8String,
                              url.path.UTF8String, added ? "merged" : "failed", (t1 - t0) / 1e6, (SDL_GetTicksNS() - t1) / 1e6);
                 if (added) break;
+            }
+            // Chinese: iOS 27's PingFang keeps its outlines in a form ImGui's reader can't use
+            // ("hvgl"): its letters are drawn by iOS itself then (IosCtFont.mm)
+            if (!added && std::strcmp(sc.name, "Chinese") == 0) {
+                for (const char* ps : {"PingFangSC-Regular", "PingFangTC-Regular"}) {
+                    if (!iosCoreTextFontExists(ps)) continue;
+                    ImFontConfig merge;
+                    merge.MergeMode = true;
+                    merge.SizePixels = 17.0f;
+                    merge.FontLoader = iosCoreTextFontLoader();
+                    std::snprintf(merge.Name, sizeof merge.Name, "%s", ps);
+                    added = io.Fonts->AddFont(&merge) != nullptr;
+                    if (added) break;
+                }
             }
             if (!added) std::fprintf(stderr, "[ios] no %s font: those letters show as boxes\n", sc.name);
         }
