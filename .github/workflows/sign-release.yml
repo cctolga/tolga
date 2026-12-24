@@ -18,7 +18,7 @@ jobs:
   sign:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Sign and publish
         env:
           GH_TOKEN: ${{ github.token }}

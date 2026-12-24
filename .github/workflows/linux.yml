@@ -15,7 +15,7 @@ jobs:
   appimage:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build tools and system headers
         run: |
@@ -31,7 +31,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Cache LGPL libraries
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             deps/linux-x86_64
@@ -54,7 +54,7 @@ jobs:
           TOLGA_REQUIRE_AIRPLAY: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
         run: scripts/make-appimage.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Tolga-Player-Linux
           path: dist/Tolga-Player-Linux.AppImage*
