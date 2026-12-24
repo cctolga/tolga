@@ -20,6 +20,7 @@
 #include <atomic>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -114,6 +115,15 @@ private:
     std::atomic<uint64_t> m_lastSeenMs{0};
     std::atomic<int> m_active{0};               // connections being answered (each on its own thread)
     std::vector<intptr_t> m_open;               // their sockets (stop() cuts them, so a stalled stream ends at once)
+    // Their threads, joined: stop() returns only when each has ended, so none of them uses this
+    // object (or the app's callbacks: posters, previews) after it. Finished ones are joined as the
+    // server goes (serve()); only serve() and stop(), after serve() ended, touch the list.
+    struct Connection {
+        std::thread thread;
+        std::shared_ptr<std::atomic<bool>> done;
+    };
+    std::vector<Connection> m_connections;
+    void joinFinished();
 };
 
 // This computer's address on the home network (192.168.1.20...), for the phone; "" if none.

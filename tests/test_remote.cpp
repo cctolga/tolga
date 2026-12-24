@@ -3,7 +3,23 @@
 #include "Http.h"
 #include "RemoteServer.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+namespace {
+// the keys a /browse listing gives, by name
+std::string keyOf(const std::string& json, const std::string& name) {
+    const size_t at = json.find("\"n\":\"" + name + "\"");
+    if (at == std::string::npos) return {};
+    const size_t k = json.rfind("\"k\":\"", at);
+    if (k == std::string::npos) return {};
+    return json.substr(k + 5, json.find('"', k + 5) - (k + 5));
+}
+}  // namespace
 
 int main() {
     const std::string tok = "0123456789abcdef01234567";
@@ -62,7 +78,61 @@ int main() {
     srv.setLicenseKey("");
     CHECK_EQ(httpGet(port, base + "/license"), 404);
 
+    std::printf("shared folders: links leading out of them aren't listed\n");
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "tolga-test-remote";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "Movies" / "Inside");
+    fs::create_directories(dir / "Elsewhere");
+    std::ofstream(dir / "Movies" / "film.mkv") << "x";
+    std::ofstream(dir / "Movies" / "Inside" / "other.mkv") << "x";
+    std::ofstream(dir / "Elsewhere" / "secret.mkv") << "x";
+    std::error_code ec;
+    fs::create_directory_symlink(dir / "Movies" / "Inside", dir / "Movies" / "LinkInside", ec);
+    fs::create_directory_symlink(dir / "Elsewhere", dir / "Movies" / "LinkOut", ec);
+    fs::create_symlink(dir / "Elsewhere" / "secret.mkv", dir / "Movies" / "secret.mkv", ec);
+    fs::create_symlink(dir / "Movies" / "film.mkv", dir / "Movies" / "same.mkv", ec);
+    srv.setSharedFolders({{"Movies", (dir / "Movies").string()}});
+    CHECK_EQ(httpGet(port, base + "/browse", &body), 200);
+    const std::string movies = keyOf(body, "Movies");
+    CHECK(!movies.empty());
+    CHECK_EQ(httpGet(port, base + "/browse/" + movies, &body), 200);
+    CHECK(body.find("\"film.mkv\"") != std::string::npos);
+    CHECK(body.find("\"Inside\"") != std::string::npos);
+    CHECK(body.find("\"LinkInside\"") != std::string::npos);   // (a link that stays inside)
+    CHECK(body.find("\"same.mkv\"") != std::string::npos);
+    CHECK(body.find("LinkOut") == std::string::npos);
+    CHECK(body.find("secret") == std::string::npos);
+
+    std::printf("subtitles beside a film: a link to elsewhere isn't one\n");
+    std::ofstream(dir / "Movies" / "film.tr.srt") << "1";
+    fs::create_symlink(dir / "Elsewhere" / "secret.mkv", dir / "Movies" / "film.en.srt", ec);
+    srv.setLibrary("{}", {{"f1", (dir / "Movies" / "film.mkv").string()}});
+    CHECK_EQ(httpGet(port, base + "/subs/f1", &body), 200);
+    CHECK(body.find("film.tr.srt") != std::string::npos);
+    CHECK(body.find("film.en.srt") == std::string::npos);
+
+    std::printf("stop() waits for a connection still working (a poster being made)\n");
+    std::atomic<bool> started{false}, finished{false};
+    srv.setPosters([&](const std::string&, const std::string&, std::string& jpeg) {
+        started = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        jpeg = "x";
+        finished = true;
+        return 200;
+    });
+    std::thread asker([&] { httpGet(port, base + "/poster/f1"); });
+    for (int i = 0; i < 100 && !started; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK(started);
     srv.stop();
+    CHECK(finished);   // (it ended before stop() returned)
+    asker.join();
     CHECK(!srv.running());
+
+    std::printf("started and stopped again\n");
+    CHECK(srv.start(0, tok, [] {}, err));
+    CHECK_EQ(httpGet(srv.port(), base + "/info"), 200);
+    srv.stop();
+    fs::remove_all(dir);
     return finish("test_remote");
 }

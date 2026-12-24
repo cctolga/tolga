@@ -207,8 +207,8 @@ void RemoteServer::stop() {
     m_quit = true;
     if (m_thread.joinable()) m_thread.join();
     // the connections still being answered see m_quit within a moment (a film being streamed
-    // stops between two pieces) and end; they use this object, so it waits for them. One
-    // waiting on a phone that stopped reading is cut off, not waited for (up to 30 s).
+    // stops between two pieces) and end; they use this object, so it waits for them. Their
+    // sockets are cut first, so one waiting on a phone that stopped reading ends at once.
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         for (intptr_t c : m_open) {
@@ -219,14 +219,19 @@ void RemoteServer::stop() {
 #endif
         }
     }
-    // (their sockets are shut: only a moment's work of theirs can be left. Waited for in full,
-    // past 5 s too, as they use this object: freed under them, the app would crash on quitting)
+    // (their sockets are shut: only a moment's work of theirs can be left, a poster being made
+    // say. Each is joined, however long it takes: they use this object and the app's callbacks,
+    // and freed under them the app would crash on quitting)
+    const auto started = std::chrono::steady_clock::now();
     for (int i = 0; i < 500 && m_active > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    if (m_active > 0) {
-        std::fprintf(stderr, "[remote] %d connection(s) still open after 5 s: waiting for them\n", int(m_active));
-        for (int i = 0; i < 2500 && m_active > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        if (m_active > 0) std::fprintf(stderr, "[remote] %d connection(s) still open after 30 s\n", int(m_active));
-    }
+    if (m_active > 0)
+        std::fprintf(stderr, "[remote] %d connection(s) still open after 5 s: waiting for them to end\n", int(m_active));
+    const size_t count = m_connections.size();
+    for (Connection& k : m_connections)
+        if (k.thread.joinable()) k.thread.join();
+    m_connections.clear();
+    const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+    if (ms >= 1000) std::fprintf(stderr, "[remote] %zu connection thread(s) ended after %lld ms\n", count, ms);
     closeSocket(socket_t(m_listen));
     m_listen = -1;
     m_running = false;
@@ -328,6 +333,40 @@ int mediaOf(const std::string& name) {
     return 0;
 }
 // "Episode 2" before "Episode 10", case left aside
+// Whether a link (a symlink) found in a listing leads somewhere inside one
+// of `within` (canonical paths). One leading out of the folders the phone may look into, to the
+// rest of the disk, is left out of the listing; plain files and folders are always fine.
+bool linkStaysInside(const std::filesystem::path& entry, const std::vector<std::filesystem::path>& within) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::is_symlink(entry, ec)) return true;
+    const fs::path target = fs::canonical(entry, ec);
+    if (ec) return false;   // (a broken link: nothing to show)
+    for (const fs::path& root : within) {
+        auto t = target.begin();
+        bool inside = true;
+        for (auto r = root.begin(); r != root.end(); ++r, ++t) {
+            if (r->empty()) continue;   // (a trailing separator)
+            if (t == target.end() || *t != *r) {
+                inside = false;
+                break;
+            }
+        }
+        if (inside) return true;
+    }
+    return false;
+}
+
+std::vector<std::filesystem::path> canonicalOf(const std::vector<std::string>& paths) {
+    std::vector<std::filesystem::path> out;
+    for (const std::string& p : paths) {
+        std::error_code ec;
+        const std::filesystem::path c = std::filesystem::canonical(utf8Path(p), ec);
+        if (!ec) out.push_back(c);
+    }
+    return out;
+}
+
 bool naturalLess(const std::string& a, const std::string& b) {
     size_t i = 0, j = 0;
     while (i < a.size() && j < b.size()) {
@@ -382,6 +421,10 @@ std::string RemoteServer::browse(const std::string& key) {
         // (inside a shared folder only: its key was made from a listing of one)
         struct E { std::string name, path; bool dir; int kind; };
         std::vector<E> list;
+        std::vector<std::string> rootPaths;
+        for (const auto& r : roots) rootPaths.push_back(r.second);
+        const std::vector<fs::path> within = canonicalOf(rootPaths);
+        int linksOut = 0;
         std::error_code ec;
         for (fs::directory_iterator it(utf8Path(path), fs::directory_options::skip_permission_denied, ec), end;
              !ec && it != end; it.increment(ec)) {
@@ -392,6 +435,10 @@ std::string RemoteServer::browse(const std::string& key) {
             const std::string n = p.filename().string(), full = p.string();
 #endif
             if (n.empty() || n[0] == '.') continue;   // (hidden)
+            if (!linkStaysInside(p, within)) {
+                ++linksOut;
+                continue;
+            }
             std::error_code e2;
             const bool dir = it->is_directory(e2);
             const int kind = dir ? 0 : mediaOf(n);
@@ -400,6 +447,8 @@ std::string RemoteServer::browse(const std::string& key) {
             list.push_back({n, full, dir, kind});
             if (list.size() >= 5000) break;
         }
+        if (linksOut > 0)
+            std::fprintf(stderr, "[remote] a listing: %d link(s) leading out of the shared folders left out\n", linksOut);
         std::sort(list.begin(), list.end(), [](const E& a, const E& b) {
             if (a.dir != b.dir) return a.dir;
             return naturalLess(a.name, b.name);
@@ -494,15 +543,30 @@ void RemoteServer::serve() {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_open.push_back(intptr_t(c));
         }
-        std::thread([this, c] {
-            handle(intptr_t(c));
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_open.erase(std::remove(m_open.begin(), m_open.end(), intptr_t(c)), m_open.end());
-            }
-            closeSocket(c);
-            --m_active;
-        }).detach();
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        m_connections.push_back({std::thread([this, c, done] {
+                                     handle(intptr_t(c));
+                                     {
+                                         std::lock_guard<std::mutex> lock(m_mutex);
+                                         m_open.erase(std::remove(m_open.begin(), m_open.end(), intptr_t(c)), m_open.end());
+                                     }
+                                     closeSocket(c);
+                                     --m_active;
+                                     *done = true;
+                                 }),
+                                 done});
+        joinFinished();
+    }
+}
+
+void RemoteServer::joinFinished() {
+    for (auto it = m_connections.begin(); it != m_connections.end();) {
+        if (*it->done) {
+            if (it->thread.joinable()) it->thread.join();
+            it = m_connections.erase(it);
+        } else {
+            ++it;
+        }
     }
 }
 
@@ -606,8 +670,11 @@ void RemoteServer::handle(intptr_t client) {
         std::error_code ec;
         const std::filesystem::path fp = utf8Path(film);
         const std::string stem = fp.stem().u8string();
+        // (a subtitle beside the film: one that is a link to somewhere else on the disk isn't one)
+        const std::vector<std::filesystem::path> beside = canonicalOf({utf8String(fp.parent_path())});
         for (const auto& e : std::filesystem::directory_iterator(fp.parent_path(), ec)) {
             if (!e.is_regular_file(ec)) continue;
+            if (!linkStaysInside(e.path(), beside)) continue;
             const std::string n = e.path().filename().u8string();
             std::string ext = e.path().extension().u8string();
             for (char& ch : ext) ch = char(std::tolower(static_cast<unsigned char>(ch)));
