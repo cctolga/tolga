@@ -52,6 +52,7 @@
 #include <sstream>
 #include <tuple>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -1039,10 +1040,29 @@ int App::run(int argc, char** argv) {
         tickPosters();
     }
 
+    // how long quitting takes, step by step (a step of 50 ms or more is named)
+    const auto quitStart = std::chrono::steady_clock::now();
+    if (quitAskedAt)
+        std::fprintf(stderr, "[quit] asked for %llu ms ago (the last frame)\n", (unsigned long long)(SDL_GetTicks() - quitAskedAt));
+    auto quitLast = quitStart;
+    auto quitStep = [&](const char* what) {
+        const auto now = std::chrono::steady_clock::now();
+        const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(now - quitLast).count();
+        if (ms >= 50) std::fprintf(stderr, "[quit] %s: %lld ms\n", what, ms);
+        quitLast = now;
+    };
+    // Gone from the screen and silent at once: what is left (telling the phone, up to 1.5 s, and
+    // closing the rest) goes on behind, so quitting feels instant.
+    player.setPause(true);
+    SDL_HideWindow(window);
+    SDL_PumpEvents();   // (the window goes now, not when the loop would draw again)
+    quitStep("hiding the window");
     remote.closing(1500);  // (the phone's page says Tolga Player was closed)
+    quitStep("telling the phone");
     // a check still asking the AirPlay module (a file on the network can take seconds): it ends
     // before the module goes away with `airplay`, or it would ask a module that is gone
     while (castCheck->running > 0) SDL_Delay(5);  // a fast local check; let it finish before airplay is torn down
+    quitStep("the AirPlay check");
     // a phone's picture still being fetched: its thread uses `phones` and this App, so it ends
     // first (it gives up on its own within 15 s; a phone that answers, in a moment)
     {
@@ -1057,19 +1077,31 @@ int App::run(int argc, char** argv) {
         }
         if (said) std::fprintf(stderr, "[home] it ended after %llu ms\n", (unsigned long long)(SDL_GetTicks() - since));
     }
+    quitStep("the phone's picture");
     linkAdvertiser.stop();   // (a goodbye on the network: the phone's list drops this computer at once)
+    quitStep("the goodbye on the network");
     remote.stop();
+    quitStep("the remote server");
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);
     positions.flush();
+    quitStep("saving positions");
     if (updater.finishOnQuit()) std::fprintf(stderr, "[update] it is put in place now; Tolga Player starts again\n");
+    quitStep("the update");
     airplay->shutdown();
+    quitStep("AirPlay");
     renderer.stop();    // first: mpv's drawing and the textures go with the OpenGL context's thread
+    quitStep("the drawing thread");
     overlay.shutdown();
+    quitStep("the overlay");
     player.shutdown();
+    quitStep("mpv");
     g_waker.stop();
     SDL_GL_DestroyContext(gl);
     SDL_DestroyWindow(window);
     g_mediaHandler = nullptr;
     SDL_Quit();
+    quitStep("SDL");
+    std::fprintf(stderr, "[quit] the app's own steps: %lld ms in all\n",
+                 (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - quitStart).count());
     return 0;
 }

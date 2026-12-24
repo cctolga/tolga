@@ -229,6 +229,7 @@ struct App {
 
     // --- window / loop bookkeeping ---
     bool running = true;
+    Uint64 quitAskedAt = 0;   // (SDL_GetTicks when quitting was asked for: [quit] in the log)
     bool fullscreen = false;
     int redrawFrames = 2;
     int fittedW = 0, fittedH = 0;   // video size the window was last fitted to

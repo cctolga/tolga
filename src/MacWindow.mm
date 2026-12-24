@@ -639,6 +639,7 @@ bool macMetalActive() { return g_mtlLayer != nil; }
 
 void macSetSeeThrough(SDL_Window* window, bool on) {
     static int state = -1;
+    static bool redo = false;   // (put back after something made it opaque: not logged each time)
     if (!g_mtlLayer) return;
     NSWindow* win = nsWindowOf(window);
     if (!win) return;
@@ -649,10 +650,21 @@ void macSetSeeThrough(SDL_Window* window, bool on) {
             const double sdlBg = win.contentView.layer && win.contentView.layer.backgroundColor
                                      ? CGColorGetAlpha(win.contentView.layer.backgroundColor) : 0.0;
             if (winOpaque || layerOpaque || sdlBg > 0.0) {
-                static int told = 0;
-                if (told++ < 5)
-                    fprintf(stderr, "[mac] see-through: made opaque again (window %d, layer %d, SDL's view bg %.2f): undone\n",
-                            int(winOpaque), int(layerOpaque), sdlBg);
+                // how often, and by what: one line every 10 s at most (it was once a line a frame)
+                static int count = 0, byWindow = 0, byLayer = 0, bySdl = 0;
+                static double since = 0;
+                ++count;
+                byWindow += int(winOpaque);
+                byLayer += int(layerOpaque);
+                bySdl += int(sdlBg > 0.0);
+                const double now = CACurrentMediaTime();
+                if (since == 0 || now - since >= 10.0) {
+                    fprintf(stderr, "[mac] see-through: made opaque again %d time(s) in %.0f s (the window %d, the Metal layer %d, SDL's view %d): undone\n",
+                            count, since == 0 ? 0.0 : now - since, byWindow, byLayer, bySdl);
+                    count = byWindow = byLayer = bySdl = 0;
+                    since = now;
+                }
+                redo = true;
                 state = -1;  // (set again below)
             } else {
                 return;
@@ -685,8 +697,10 @@ void macSetSeeThrough(SDL_Window* window, bool on) {
 #pragma clang diagnostic pop
     CGColorRelease(bgc);
     [CATransaction commit];
-    fprintf(stderr, "[mac] see-through %s (SDL's view layer bg alpha now %.2f)\n", on ? "on" : "off",
-            sdlView.layer && sdlView.layer.backgroundColor ? CGColorGetAlpha(sdlView.layer.backgroundColor) : -1.0);
+    if (!redo)
+        fprintf(stderr, "[mac] see-through %s (SDL's view layer bg alpha now %.2f)\n", on ? "on" : "off",
+                sdlView.layer && sdlView.layer.backgroundColor ? CGColorGetAlpha(sdlView.layer.backgroundColor) : -1.0);
+    redo = false;
 }
 
 // main thread (macDrawableSize): the layer follows the view

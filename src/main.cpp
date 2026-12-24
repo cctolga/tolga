@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>  // WinMain -> main, with UTF-8 arguments
 #include <curl/curl.h>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -31,8 +32,15 @@ int main(int argc, char** argv) {
         SDL_free(pref);
     }
     curl_global_init(CURL_GLOBAL_DEFAULT);  // once, before any subsystem uses libcurl
-    App app(configDir);
-    const int rc = app.run(argc, argv);
+    int rc;
+    std::chrono::steady_clock::time_point ended;
+    {
+        App app(configDir);
+        rc = app.run(argc, argv);
+        ended = std::chrono::steady_clock::now();
+    }   // (the App's parts end here: the phone link, the network listings, the AirPlay module)
+    const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - ended).count();
+    if (ms >= 50) std::fprintf(stderr, "[quit] the app's parts ending: %lld ms\n", ms);
     curl_global_cleanup();
     return rc;
 }

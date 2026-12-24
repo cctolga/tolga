@@ -196,6 +196,7 @@ bool App::handleEvent(const SDL_Event& e) {
         switch (e.type) {
         case SDL_EVENT_QUIT:
             running = false;
+            if (!quitAskedAt) quitAskedAt = SDL_GetTicks();
             break;
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             fullscreen = false;
@@ -361,7 +362,7 @@ bool App::handleEvent(const SDL_Event& e) {
             case keys::OpenFile:        showOpenDialog(window); break;
             case keys::OpenUrl:         openUrlDialog(); break;
             case keys::Network:         overlay.openNetworkDialog(); dlna.discover(); break;
-            case keys::Quit:            running = false; break;
+            case keys::Quit:            running = false; if (!quitAskedAt) quitAskedAt = SDL_GetTicks(); break;
             case keys::Screenshot:      if (!isSoundFile(player.state())) takeScreenshot(); break;
             case keys::SubtitlesPanel:  // (a song has none: the key does nothing)
                 if (!isSoundFile(player.state())) overlay.togglePanel(Overlay::PanelTab::Subtitles);
