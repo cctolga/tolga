@@ -25,7 +25,9 @@
   const CONFIG = {
     price: "$9.99",
     downloadUrl: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg",   // Apple Silicon and Intel
-    // smaller: one kind of Mac each (offered when the page can tell which Mac it is)
+    // smaller: one kind of Mac each (offered when the page can tell which Mac it is). Set
+    // macSplitReady to true once the latest release has them (0.1.37 and later).
+    macSplitReady: false,
     downloadMacArm: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac-AppleSilicon.dmg",
     downloadMacIntel: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac-Intel.dmg",
     // Linux visitors get the AppImage once it is published (set linuxReady to true then)
@@ -808,7 +810,7 @@
   // A Mac: the smaller download for its kind when the page can tell (Apple's chips can read
   // ASTC textures, Intel's graphics can't; Chrome and Firefox also name the graphics chip). Else
   // the one for both, which fits every Mac.
-  else if (/Mac/.test(navigator.platform || navigator.userAgent) && !("ontouchend" in document)) {
+  else if (CONFIG.macSplitReady && /Mac/.test(navigator.platform || navigator.userAgent) && !("ontouchend" in document)) {
     let kind = "";
     try {
       const gl = document.createElement("canvas").getContext("webgl");
