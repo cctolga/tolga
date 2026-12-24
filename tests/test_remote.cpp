@@ -190,6 +190,27 @@ int main() {
         srv.setLibrary(R"({"recent":[{"k":"a","n":"a.mkv"}]})", {});
         waiting2.join();
         CHECK(waitedBody.find("\"sv\":" + std::to_string(ver2 + 1)) != std::string::npos);
+        // quitting: told to one waiting at once, and not waited for when none asked lately
+        {
+            CHECK_EQ(httpGet(port, base + "/state", &body), 200);
+            const size_t a = body.find("\"sv\":");
+            const unsigned long long v = a == std::string::npos ? 0 : std::strtoull(body.c_str() + a + 5, nullptr, 10);
+            std::string got;
+            std::thread w([&] { httpGet(port, base + "/state?w=" + std::to_string(v), &got); });
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            const auto q0 = std::chrono::steady_clock::now();
+            srv.closing(1500);
+            w.join();
+            const auto qms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - q0).count();
+            std::printf("  (closing with one waiting: %lld ms)\n", (long long)qms);
+            CHECK(qms < 500);
+            CHECK(got.find("\"closed\":true") != std::string::npos);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));   // (nobody asks now)
+            const auto q1 = std::chrono::steady_clock::now();
+            srv.closing(1500);
+            CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - q1).count() < 100);
+            srv.setState(R"({"idle":true})");
+        }
         // stop() answers one still waiting at once
         CHECK_EQ(httpGet(port, base + "/state", &body), 200);
         const size_t at3 = body.find("\"sv\":");

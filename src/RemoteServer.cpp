@@ -577,10 +577,19 @@ void RemoteServer::setTexts(const std::string& appName, const std::string& stale
 
 void RemoteServer::closing(int ms) {
     if (!m_running) return;
-    const bool watching = phoneConnected();
+    const bool waiting = m_waiting > 0;   // (one waiting for a change hears of it at once)
+    const uint64_t seen = m_lastSeenMs;
     const uint64_t since = nowMs();
+    // A device that asks every second or so (an older Tolga Player) asked within the last
+    // second; one gone from the network didn't ask since: no use waiting for it.
+    const bool watching = waiting || (seen != 0 && since - seen < 1200);
     setState("{\"closed\":true}");
-    if (!watching) return;
+    if (!watching) {
+        if (phoneConnected())
+            std::fprintf(stderr, "[remote] closing: the phone asked %llu ms ago, not waiting for it\n",
+                         (unsigned long long)(since - seen));
+        return;
+    }
     while (nowMs() - since < uint64_t(ms) && m_lastSeenMs < since)
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }
