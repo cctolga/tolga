@@ -301,7 +301,21 @@ EOF
 fi
 } > "$NOTICES"
 
-# ---------------------------------------------------------------- 5. sign
+# ---------------------------------------------------------------- 5. symbols out (a smaller download)
+# The programs' symbol tables (names for crash reports, ~2.7 MB an architecture in the app
+# alone) are taken out; the app's are kept beside it, for reading a crash report later:
+#   atos -o dist/symbols/<version>/Tolga -arch arm64 -l <load address> <addresses>
+log "symbols out"
+SYMS="$DIST/symbols/$VERSION"
+mkdir -p "$SYMS"
+cp "$APP/Contents/MacOS/Tolga" "$SYMS/Tolga"
+before=$(du -sk "$APP" | cut -f1)
+strip "$APP/Contents/MacOS/Tolga"                                   # (a program: all of them)
+strip -x "$APP/Contents/MacOS/ffmpeg" "$APP/Contents/MacOS/ffprobe"
+for f in "$FW/"*.dylib; do strip -x "$f"; done                         # (libraries: their own names stay)
+echo "  the app: $((before / 1024)) MB -> $(( $(du -sk "$APP" | cut -f1) / 1024 )) MB (unstripped Tolga kept in $SYMS)"
+
+# ---------------------------------------------------------------- 6. sign
 if [ -n "$SIGN_ID" ]; then
     log "sign with: $SIGN_ID"
     SIGN=(codesign --force --timestamp --options runtime -s "$SIGN_ID")
@@ -313,7 +327,7 @@ for f in "$FW/"*.dylib "$APP/Contents/MacOS/ffmpeg" "$APP/Contents/MacOS/ffprobe
 "${SIGN[@]}" "$APP"
 codesign --verify --deep --strict "$APP"
 
-# ---------------------------------------------------------------- 6. smoke test: the bundle starts its own libs
+# ---------------------------------------------------------------- 7. smoke test: the bundle starts its own libs
 "$APP/Contents/MacOS/ffmpeg" -hide_banner -version | head -1
 for a in "${ARCHS[@]}"; do
     [ "$a" = "$HOST_ARCH" ] && continue
@@ -327,7 +341,7 @@ if "$APP/Contents/MacOS/ffmpeg" -hide_banner -buildconf | grep -Eq -- '--enable-
     die "bundled ffmpeg is a GPL build"
 fi
 
-# ---------------------------------------------------------------- 7. dmg
+# ---------------------------------------------------------------- 8. dmg
 DMG="$DIST/Tolga-Player-Mac.dmg"   # same name every version: releases/latest/download/... stays valid
 log "disk image $DMG"
 STAGE="$(mktemp -d)"
@@ -336,7 +350,9 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 cp "$NOTICES" "$STAGE/Third-Party Notices.txt"
 rm -f "$DMG"
-hdiutil create -quiet -volname "Tolga Player $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO "$DMG"
+# LZMA (ULMO, macOS 10.15 and later; the app needs 12): a smaller download than zlib (UDZO)
+hdiutil create -quiet -volname "Tolga Player $VERSION" -srcfolder "$STAGE" -fs HFS+ -format ULMO "$DMG"
+echo "  $(du -h "$DMG" | cut -f1) $DMG"
 [ -n "$SIGN_ID" ] && codesign --force --timestamp -s "$SIGN_ID" "$DMG"
 
 if [ -n "$NOTARY" ]; then
