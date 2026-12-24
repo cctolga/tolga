@@ -538,6 +538,17 @@ int App::run(int argc, char** argv) {
                     if (pos >= 0 && dur > 0) positions.update(path, pos, dur);
                     if (c.name == "resume") {
                         positions.flush();
+                        // The film still open here, paused (it went on on the phone): it moves to
+                        // where the phone is, so a play here goes on from there, not from where it
+                        // was left here. (Playing here, or on a TV: left as it is.)
+                        if (path == rs.path && !rs.idle && rs.paused && !castActive() && pos >= 0 &&
+                            std::fabs(pos - rs.timePos) > 1.0) {
+                            std::fprintf(stderr, "[link] %s is open here, paused at %.1f s: moved to %.1f s, where the phone is\n",
+                                         path.c_str(), rs.timePos, pos);
+                            act.seekAbsolute = true;
+                            act.seekExact = true;
+                            act.seekTo = pos;
+                        }
                     } else if (path == rs.path && !rs.idle) {
                         if (pos >= 0) { act.seekAbsolute = true; act.seekExact = true; act.seekTo = pos; }
                         if (rs.paused) act.togglePause = !act.togglePause;
