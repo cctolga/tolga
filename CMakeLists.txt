@@ -181,6 +181,9 @@ add_executable(tolga
   src/PosterMaker.cpp
   src/ImageCodec.cpp
   src/Updater.cpp
+  src/ReleaseCheck.cpp
+  third_party/monocypher/monocypher.c
+  third_party/monocypher/monocypher-ed25519.c
   src/Keymap.cpp
   src/Dlna.cpp
   src/MediaUtils.cpp
@@ -209,7 +212,7 @@ add_executable(tolga
   src/WindowChrome.cpp
   src/I18n.cpp)
 target_include_directories(tolga PRIVATE ${TOLGA_API_INCLUDE} ${CMAKE_SOURCE_DIR}/third_party/qrcodegen
-                           ${CMAKE_SOURCE_DIR}/third_party/mdns)
+                           ${CMAKE_SOURCE_DIR}/third_party/mdns ${CMAKE_SOURCE_DIR}/third_party/monocypher)
 
 # Translations: resources/lang/<code>.json are built into the program (src/I18n.cpp)
 file(GLOB _lang_files CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/lang/*.json)
@@ -235,6 +238,18 @@ target_link_libraries(tolga PRIVATE imgui PkgConfig::MPV PkgConfig::LIBAV ${_air
                       Threads::Threads)
 target_compile_definitions(tolga PRIVATE TOLGA_WEBSITE="${TOLGA_WEBSITE}" TOLGA_VERSION="${PROJECT_VERSION}"
                           TOLGA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+# The release signing key's public half (base64 of its 32 bytes; docs/release-signing.md): the
+# updater installs a download only when the release's signed list of sums has it. Without the
+# file the build still works, and an update only opens its page.
+if(EXISTS ${CMAKE_SOURCE_DIR}/resources/release-signing.pub)
+  file(READ ${CMAKE_SOURCE_DIR}/resources/release-signing.pub _release_pub)
+  string(STRIP "${_release_pub}" _release_pub)
+  target_compile_definitions(tolga PRIVATE TOLGA_RELEASE_PUBKEY="${_release_pub}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/release-signing.pub)
+else()
+  message(STATUS "No resources/release-signing.pub: updates will only open their page")
+endif()
 
 # OpenSubtitles API key built into the app, so users are never asked for one.
 # Put the key in a file named "opensubtitles.key" next to this CMakeLists.txt (it is in

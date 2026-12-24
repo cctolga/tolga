@@ -64,6 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --draft --title "Tolga Player ${TAG#v}" --notes "Tolga Player ${TAG#v}"
@@ -78,6 +79,8 @@ jobs:
               exit 0
             fi
           done
+          # the signed list of sums the app's updater checks a download against
+          scripts/sign-release.sh "$TAG"
           gh release edit "$TAG" --draft=false --latest
           echo "published $TAG"
 

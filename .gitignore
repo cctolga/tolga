@@ -13,3 +13,8 @@ build-release-*/
 build-dev/
 *.log
 build-ios/
+
+# tests (tests/CMakeLists.txt)
+build-tests/
+# the release signing key: never in the repository (docs/release-signing.md)
+*.pem

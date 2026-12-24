@@ -600,5 +600,7 @@
   "{} removed this phone.": "{}에서 이 휴대폰을 삭제했습니다.",
   "Nothing is playing.": "재생 중인 항목이 없습니다.",
   "Search again: the results are old.": "다시 검색하세요. 결과가 오래되었습니다.",
-  "Muted": "음소거"
+  "Muted": "음소거",
+  "AirPlay and Google Cast are unlocked with {}'s license.": "{}의 라이선스로 AirPlay와 Google Cast가 잠금 해제되었습니다.",
+  "The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.": "다운로드한 파일이 릴리스 서명과 일치하지 않아 설치하지 않았습니다. 새 버전은 웹사이트에서 받으세요."
 }

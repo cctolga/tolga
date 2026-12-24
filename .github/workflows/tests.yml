@@ -1,0 +1,28 @@
+# The tests in tests/ (the phone remote's server, the phone's link to the computer, the
+# updater's check of a download), on every push and pull request.
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests -j 4
+      - name: Run
+        run: ctest --test-dir build-tests --output-on-failure

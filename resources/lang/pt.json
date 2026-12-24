@@ -600,5 +600,7 @@
   "{} removed this phone.": "{} removeu este telefone.",
   "Nothing is playing.": "Nada está a ser reproduzido.",
   "Search again: the results are old.": "Pesquise de novo: os resultados estão desatualizados.",
-  "Muted": "Sem som"
+  "Muted": "Sem som",
+  "AirPlay and Google Cast are unlocked with {}'s license.": "AirPlay e Google Cast estão desbloqueados com a licença de {}.",
+  "The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.": "O download não correspondia à assinatura da versão, por isso não foi instalado. Baixe a nova versão no site."
 }

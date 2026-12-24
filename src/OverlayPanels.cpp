@@ -1161,7 +1161,9 @@ void Overlay::drawGeneralTab(float inner, OverlayActions& out) {
             button = T("Restart Now");
             break;
         case S::Failed:
-            text = T("Couldn't reach the update server. Check the internet connection.");
+            text = m_update.error == "signature"
+                       ? T("The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.")
+                       : T("Couldn't reach the update server. Check the internet connection.");
             button = T("Try Again");
             break;
         default:

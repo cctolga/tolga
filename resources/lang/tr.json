@@ -601,5 +601,7 @@
   "{} removed this phone.": "{} bu telefonu kaldırdı.",
   "Nothing is playing.": "Şu an bir şey oynamıyor.",
   "Search again: the results are old.": "Tekrar arayın: sonuçlar eskimiş.",
-  "Muted": "Sessiz"
+  "Muted": "Sessiz",
+  "AirPlay and Google Cast are unlocked with {}'s license.": "AirPlay ve Google Cast, {} lisansıyla açıldı.",
+  "The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.": "İndirilen dosya sürümün imzasıyla uyuşmadı, bu yüzden kurulmadı. Yeni sürümü web sitesinden indir."
 }

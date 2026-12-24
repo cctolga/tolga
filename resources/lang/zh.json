@@ -600,5 +600,7 @@
   "{} removed this phone.": "{} 已移除此手机。",
   "Nothing is playing.": "当前没有播放内容。",
   "Search again: the results are old.": "请重新搜索：结果已过期。",
-  "Muted": "静音"
+  "Muted": "静音",
+  "AirPlay and Google Cast are unlocked with {}'s license.": "已使用 {} 的许可证解锁 AirPlay 和 Google Cast。",
+  "The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.": "下载的文件与版本签名不符，因此没有安装。请从网站获取新版本。"
 }

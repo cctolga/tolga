@@ -58,6 +58,7 @@ private:
     mutable std::mutex m_mutex;
     UpdateStatus m_status;
     std::string m_assetUrl, m_assetName, m_downloaded;
+    std::string m_sumsUrl, m_sigUrl;   // (the release's SHA512SUMS and its signature)
     std::mutex m_jobMutex;
     std::condition_variable m_jobCv;
     std::function<void()> m_job;

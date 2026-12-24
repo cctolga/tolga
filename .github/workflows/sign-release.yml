@@ -1,0 +1,42 @@
+# Signs a release and publishes it, by hand: for when the Mac download is attached last (the
+# Linux and Windows jobs sign and publish only once all five downloads are there).
+#
+#   gh workflow run sign-release.yml -f tag=v0.1.37
+name: Sign and publish a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag (v0.1.37)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          names=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          for f in Tolga-Player-Mac.dmg Tolga-Player-Win.exe Tolga-Player-Win.zip \
+                   Tolga-Player-Linux.AppImage Tolga-Player-Linux.AppImage.zsync; do
+            if ! printf '%s\n' "$names" | grep -qx "$f"; then
+              echo "::error::$f isn't attached to $TAG yet"
+              exit 1
+            fi
+          done
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::the RELEASE_SIGNING_KEY secret isn't set (docs/release-signing.md)"
+            exit 1
+          fi
+          scripts/sign-release.sh "$TAG"
+          gh release edit "$TAG" --draft=false --latest
+          echo "published $TAG"

@@ -6,3 +6,6 @@ The Tolga AirPlay module is not part of this product: it is proprietary and lice
 
 third_party/mdns/mdns.h: mDNS/DNS-SD library by Mattias Jansson (https://github.com/mjansson/mdns),
 public domain. Used to announce Tolga Player on the home network on Linux and Windows.
+
+third_party/monocypher/: Monocypher 4.0.2 by Loup Vaillant (https://monocypher.org), BSD-2-Clause
+or CC0-1.0 (see its LICENCE.md). Used to check the signature of an update before it is installed.

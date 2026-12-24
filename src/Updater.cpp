@@ -15,6 +15,8 @@
 #include <sstream>
 #include <vector>
 
+#include "ReleaseCheck.h"
+
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
@@ -41,6 +43,13 @@ constexpr const char* kAsset = "Tolga-Player-Linux.AppImage";
 
 uint64_t now() { return uint64_t(std::time(nullptr)); }
 
+// The release signing key's public half (resources/release-signing.pub, built in by CMake): a
+// download goes in only if the release's signed list of sums has it (ReleaseCheck.h)
+#ifndef TOLGA_RELEASE_PUBKEY
+#define TOLGA_RELEASE_PUBKEY ""
+#endif
+constexpr const char* kReleaseKey = TOLGA_RELEASE_PUBKEY;
+
 size_t collect(char* data, size_t size, size_t n, void* user) {
     static_cast<std::string*>(user)->append(data, size * n);
     return size * n;
@@ -51,6 +60,33 @@ size_t toFile(char* data, size_t size, size_t n, void* user) {
 
 // curl handle that trusts the system's certificates (the Linux build's curl doesn't know where
 // this distribution keeps them; as in OpenSubtitles.cpp)
+CURL* newCurl();
+
+constexpr bool isMac() {
+#ifdef __APPLE__
+    return true;
+#else
+    return false;
+#endif
+}
+
+// a small file of a release (its list of sums, their signature) into `out`
+bool fetch(const std::string& url, std::string& out) {
+    out.clear();
+    if (url.empty()) return false;
+    CURL* c = newCurl();
+    if (!c) return false;
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, collect);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &out);
+    long code = 0;
+    const bool ok = curl_easy_perform(c) == CURLE_OK;
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+    curl_easy_cleanup(c);
+    return ok && code == 200 && out.size() < (1 << 20);
+}
+
 CURL* newCurl() {
     CURL* c = curl_easy_init();
 #if defined(__linux__)
@@ -226,14 +262,19 @@ void Updater::check() {
         curl_slist_free_all(headers);
         curl_easy_cleanup(c);
     }
-    std::string tag, page, asset;
+    std::string tag, page, asset, sums, sig;
     try {
         if (code == 200) {
             const json j = json::parse(body);
             tag = j.value("tag_name", "");
             page = j.value("html_url", "");
             for (const json& a : j.value("assets", json::array()))
-                if (a.value("name", "") == kAsset) asset = a.value("browser_download_url", "");
+            {
+                const std::string n = a.value("name", "");
+                if (n == kAsset) asset = a.value("browser_download_url", "");
+                else if (n == "SHA512SUMS") sums = a.value("browser_download_url", "");
+                else if (n == "SHA512SUMS.sig") sig = a.value("browser_download_url", "");
+            }
         }
     } catch (...) {
         tag.clear();
@@ -251,9 +292,25 @@ void Updater::check() {
     }
     m_assetUrl = asset;
     m_assetName = kAsset;
-    const bool install = !asset.empty() && canInstallHere();
+    m_sumsUrl = sums;
+    m_sigUrl = sig;
+    // installed here only when the release is signed and this build knows the key (otherwise its
+    // page is opened: the download there is the user's own choice). The Mac's download is also
+    // checked by its own code signature (Apple's, with our team), so there the sums are checked
+    // when the release has them.
+    const bool haveSums = !sums.empty() && !sig.empty() && *kReleaseKey;
+#ifdef __APPLE__
+    (void)haveSums;
+    const bool signedRelease = true;
+#else
+    const bool signedRelease = haveSums;
+#endif
+    const bool install = !asset.empty() && canInstallHere() && signedRelease;
     std::fprintf(stderr, "[update] %s is out (this is %s)%s\n", tag.c_str(), mine.c_str(),
-                 install ? "" : "; only its page can be opened");
+                 install                      ? ""
+                 : !*kReleaseKey              ? "; only its page can be opened (no release key in this build)"
+                 : sums.empty() || sig.empty() ? "; only its page can be opened (the release has no signed sums)"
+                                               : "; only its page can be opened");
     set([&](UpdateStatus& s) {
         s.state = UpdateStatus::State::Available;
         s.version = tag[0] == 'v' ? tag.substr(1) : tag;
@@ -318,6 +375,21 @@ void Updater::download() {
             curl_easy_cleanup(c);
         }
         ok = std::fclose(f) == 0 && ok;
+    }
+    // the download against the release's signed list of sums, before anything is done with it
+    if (ok && (!isMac() || (!m_sumsUrl.empty() && !m_sigUrl.empty() && *kReleaseKey))) {
+        std::string sums, sig, error;
+        if (!fetch(m_sumsUrl, sums) || !fetch(m_sigUrl, sig)) {
+            error = "the signed list of sums couldn't be downloaded";
+        } else if (releasecheck::checkFile(target, m_assetName, sums, sig, kReleaseKey, error)) {
+            std::fprintf(stderr, "[update] %s matches the release's signed sums\n", m_assetName.c_str());
+        }
+        if (!error.empty()) {
+            std::fprintf(stderr, "[update] refused: %s\n", error.c_str());
+            fs::remove(utf8Path(target), ec);
+            set([](UpdateStatus& s) { s.state = UpdateStatus::State::Failed; s.error = "signature"; });
+            return;
+        }
     }
 #if defined(__linux__)
     if (ok) {

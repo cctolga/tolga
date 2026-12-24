@@ -600,5 +600,7 @@
   "{} removed this phone.": "{} がこのiPhoneを削除しました。",
   "Nothing is playing.": "何も再生されていません。",
   "Search again: the results are old.": "もう一度検索してください：結果が古くなっています。",
-  "Muted": "消音"
+  "Muted": "消音",
+  "AirPlay and Google Cast are unlocked with {}'s license.": "{}のライセンスで AirPlay と Google Cast が使えるようになりました。",
+  "The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.": "ダウンロードがリリースの署名と一致しなかったため、インストールしませんでした。新しいバージョンはWebサイトから入手してください。"
 }

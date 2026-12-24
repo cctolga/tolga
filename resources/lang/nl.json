@@ -600,5 +600,7 @@
   "{} removed this phone.": "{} heeft deze telefoon verwijderd.",
   "Nothing is playing.": "Er wordt niets afgespeeld.",
   "Search again: the results are old.": "Zoek opnieuw: de resultaten zijn verouderd.",
-  "Muted": "Gedempt"
+  "Muted": "Gedempt",
+  "AirPlay and Google Cast are unlocked with {}'s license.": "AirPlay en Google Cast zijn ontgrendeld met de licentie van {}.",
+  "The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.": "De download kwam niet overeen met de handtekening van de versie en is niet geïnstalleerd. Haal de nieuwe versie van de website."
 }

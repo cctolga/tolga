@@ -600,5 +600,7 @@
   "{} removed this phone.": "{} удалил этот телефон.",
   "Nothing is playing.": "Ничего не воспроизводится.",
   "Search again: the results are old.": "Повторите поиск: результаты устарели.",
-  "Muted": "Без звука"
+  "Muted": "Без звука",
+  "AirPlay and Google Cast are unlocked with {}'s license.": "AirPlay и Google Cast разблокированы лицензией {}.",
+  "The download didn't match the release's signature, so it wasn't installed. Get the new version from the website.": "Загруженный файл не совпал с подписью выпуска, поэтому он не установлен. Скачайте новую версию с сайта."
 }
