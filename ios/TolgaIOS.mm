@@ -4692,6 +4692,16 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
                      rc < 0 ? mpv_error_string(rc) : "on");
     }
 
+    // VideoToolbox hands 10-bit video (HEVC Main10, most x265 encodes, HDR) over as P010, two
+    // 16-bit planes, and mpv's OpenGL ES way of showing its frames takes only 8-bit planes: such
+    // a film played with its sound and no picture ("[libmpv_render/videotoolbox] Format
+    // unsupported."). Asked for NV12, VideoToolbox makes 8-bit frames itself, on its hardware.
+    {
+        const int rc = mpv_set_property_string(g->player.handle(), "hwdec-image-format", "nv12");
+        std::fprintf(stderr, "[ios] mpv: hardware-decoded frames as nv12 (10-bit video too): %s\n",
+                     rc < 0 ? mpv_error_string(rc) : "on");
+    }
+
     // TOLGA_HWDEC=no (Xcode: Edit Scheme > Run > Environment Variables): decode on the processor,
     // to tell a VideoToolbox / OpenGL ES problem from anything else
     if (const char* hw = std::getenv("TOLGA_HWDEC"); hw && std::strcmp(hw, "no") == 0) {
@@ -5139,8 +5149,16 @@ SDL_AppResult SDL_AppIterate(void*) {
         // not while the picture track is off (behind the screen, or a song): there is no decoder
         // then, and the line read as if the processor were decoding. Back on the screen asks again.
         const PlayerState& st = g->player.state();
-        if (!g->background && st.videoW > 0)
-            std::fprintf(stderr, "[ios] video %dx%d, %s\n", st.videoW, st.videoH, g->player.frameCounters().c_str());
+        if (!g->background && st.videoW > 0) {
+            // the decoder and the pixels it hands over (a picture that doesn't show starts here:
+            // a 10-bit film decoded to a format the screen can't take)
+            char* src = mpv_get_property_string(g->player.handle(), "video-params/pixelformat");
+            char* hw = mpv_get_property_string(g->player.handle(), "video-params/hw-pixelformat");
+            std::fprintf(stderr, "[ios] video %dx%d (frames: %s%s%s), %s\n", st.videoW, st.videoH, src ? src : "?",
+                         hw ? " " : "", hw ? hw : "", g->player.frameCounters().c_str());
+            mpv_free(src);
+            mpv_free(hw);
+        }
         // what the sound costs iOS: how often it asks for more (the piece), at what rate, where to
         AVAudioSession* as = [AVAudioSession sharedInstance];
         AVAudioSessionPortDescription* out = as.currentRoute.outputs.firstObject;
