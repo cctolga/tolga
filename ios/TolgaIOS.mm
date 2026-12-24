@@ -50,6 +50,7 @@
 #include "tolga/AirPlayApi.h"
 
 #include <algorithm>
+#include <os/log.h>
 #include <sys/sysctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -4502,12 +4503,46 @@ static TolgaVolumeWatch* g_volumeWatch = nil;
 // ---------------------------------------------------------------- start-up timing
 // "[start]" lines: how long each step of opening the app takes, and how long iOS took before
 // the app's own code ran (loading the libraries); the first frames are timed too.
+// They go to the system's log too (subsystem app.tolga.player, category start), so a start
+// without Xcode can be read: Console on the Mac, the iPhone picked, "subsystem:app.tolga.player".
 static Uint64 g_startNs = 0, g_stepNs = 0;
 static int g_framesTimed = 0;
+static double g_beforeCodeMs = -1.0;   // iOS's part: the process started -> the app's code
+static os_log_t startLog() {
+    static os_log_t log = os_log_create("app.tolga.player", "start");
+    return log;
+}
+static void startLine(const char* line) {
+    std::fprintf(stderr, "%s\n", line);
+    os_log(startLog(), "%{public}s", line);
+}
 static void startStep(const char* what) {
     const Uint64 now = SDL_GetTicksNS();
-    std::fprintf(stderr, "[start] %7.1f ms  (+%6.1f ms)  %s\n", (now - g_startNs) / 1e6, (now - g_stepNs) / 1e6, what);
+    char line[256];
+    std::snprintf(line, sizeof line, "[start] %7.1f ms  (+%6.1f ms)  %s", (now - g_startNs) / 1e6, (now - g_stepNs) / 1e6, what);
+    startLine(line);
     g_stepNs = SDL_GetTicksNS();
+}
+static bool debuggerAttached() {   // (run from Xcode: iOS loads the app far slower then)
+    kinfo_proc info{};
+    size_t size = sizeof info;
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+    return sysctl(mib, 4, &info, &size, nullptr, 0) == 0 && (info.kp_proc.p_flag & P_TRACED) != 0;
+}
+// Whether this build of the app runs for the first time (iOS prepares its libraries then: a
+// slower start), from a note of the last build that ran in Library/Caches
+static bool firstRunOfThisBuild() {
+    NSString* exe = [[NSBundle mainBundle] executablePath];
+    NSDictionary* attrs = exe ? [[NSFileManager defaultManager] attributesOfItemAtPath:exe error:nil] : nil;
+    NSDate* built = attrs[NSFileModificationDate];
+    const long long stamp = built ? (long long)[built timeIntervalSince1970] : 0;
+    NSString* caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    NSString* note = [caches stringByAppendingPathComponent:@"last-build-run.txt"];
+    NSString* was = [NSString stringWithContentsOfFile:note encoding:NSUTF8StringEncoding error:nil];
+    NSString* now = [NSString stringWithFormat:@"%lld %s", stamp, TOLGA_VERSION];
+    if (was && [was isEqualToString:now]) return false;
+    [now writeToFile:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    return true;
 }
 static double msSinceProcessStart() {   // the process's start, as the kernel noted it
     kinfo_proc info{};
@@ -4522,8 +4557,19 @@ static double msSinceProcessStart() {   // the process's start, as the kernel no
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
     g_startNs = g_stepNs = SDL_GetTicksNS();
-    std::fprintf(stderr, "[start] the app's code begins %.0f ms after the process started (iOS loading the app and its libraries)\n",
-                 msSinceProcessStart());
+    g_beforeCodeMs = msSinceProcessStart();
+    {
+        // (iOS may start an app ahead of time, "prewarming" it, and only open it when it is
+        // tapped: then the time before the app's code also holds the time it waited)
+        const char* prewarm = std::getenv("ActivePrewarm");
+        char line[320];
+        std::snprintf(line, sizeof line,
+                      "[start] the app's code begins %.0f ms after the process started (iOS loading the app and its libraries)"
+                      "; Xcode's debugger: %s; this build's first run: %s; started ahead of time by iOS: %s",
+                      g_beforeCodeMs, debuggerAttached() ? "attached (slower)" : "no", firstRunOfThisBuild() ? "yes (slower)" : "no",
+                      prewarm && std::strcmp(prewarm, "1") == 0 ? "yes" : "no");
+        startLine(line);
+    }
     g = new State;
     *appstate = g;
 
@@ -5283,6 +5329,12 @@ SDL_AppResult SDL_AppIterate(void*) {
         char what[64];
         std::snprintf(what, sizeof what, "frame %d drawn (it took %.1f ms)", g_framesTimed, (SDL_GetTicksNS() - frameStart) / 1e6);
         startStep(what);
+        if (g_framesTimed == 1) {
+            char line[200];
+            std::snprintf(line, sizeof line, "[start] the first picture: %.0f ms after the process started (iOS %.0f ms, the app %.0f ms)",
+                          g_beforeCodeMs + (SDL_GetTicksNS() - g_startNs) / 1e6, g_beforeCodeMs, (SDL_GetTicksNS() - g_startNs) / 1e6);
+            startLine(line);
+        }
     }
     g->player.reportSwap();
     return SDL_APP_CONTINUE;
