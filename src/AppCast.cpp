@@ -838,6 +838,8 @@ Overlay::HomeView App::homeView() {
         auto result = std::make_shared<std::pair<std::string, int>>(name, 0);
         phonePosterResult = result;
         std::filesystem::create_directories(utf8Path(configDir + "posters"));
+        // (detached, and waited for as the app quits: App::run ends only once phonePosterBusy
+        // is false again, before `phones` and this App go away)
         std::thread([link, shared, result, id = id, key = key, file, this] {
             int status = 0;
             std::string jpeg;

@@ -54,7 +54,9 @@ public:
     void setLicenseKey(std::string key);
     // the library the app shows (GET .../library) and the files behind its keys (GET .../file/<key>)
     void setLibrary(std::string json, std::map<std::string, std::string> files);
-    std::string libraryPath(const std::string& key) const;   // the file behind a key ("" none)
+    std::string libraryPath(const std::string& key) const;
+    // a key's file ("" none); false (and "") when it is a listed one that leads out of its folder now
+    bool listedPath(const std::string& key, std::string& path) const;   // the file behind a key ("" none)
     // Folders the app may look into (GET .../browse: these; GET .../browse/<key>: the folders and
     // the video and sound files in one of them). Their files can then be streamed by their keys
     // too, and nothing outside them is listed. `name`, `path` each.
@@ -111,6 +113,9 @@ private:
     std::vector<std::pair<std::string, std::string>> m_roots;   // shared folders: name, path
     std::map<std::string, std::string> m_folderKeys;            // a folder listed: key -> path
     std::map<std::string, std::string> m_browseFiles;           // a file listed in one: key -> path
+    // those of them checked again as they are opened: key -> the canonical folder they must be
+    // in ("" the shared folders). (Files offered by the app itself, offerFile, aren't.)
+    std::map<std::string, std::string> m_checkInside;
     std::string browse(const std::string& key);                 // the JSON of a folder ("" none)
     std::atomic<uint64_t> m_lastSeenMs{0};
     std::atomic<int> m_active{0};               // connections being answered (each on its own thread)

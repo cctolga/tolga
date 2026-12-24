@@ -7,7 +7,9 @@
 #include <SDL3/SDL.h>
 
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -459,25 +461,42 @@ bool Updater::finishOnQuit() {
         }
     }
     const pid_t me = getpid();
-    if (fork() == 0) {
+    const pid_t child = fork();
+    if (child == 0) {
         setsid();
         const std::string pid = std::to_string(me);
         execl("/bin/sh", "sh", script.c_str(), pid.c_str(), m_downloaded.c_str(), app.c_str(), (char*)nullptr);
         _exit(1);
     }
+    if (child < 0) {   // (no new process: nothing will put the update in place)
+        std::fprintf(stderr, "[update] the update script couldn't be started: %s\n", std::strerror(errno));
+        ::unlink(script.c_str());
+        return false;
+    }
     return true;
 #elif defined(_WIN32)
     // the installer: it closes Tolga (if still running) and offers to start it again
-    ShellExecuteW(nullptr, L"open", utf8Path(m_downloaded).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    // (ShellExecute tells success by a value above 32)
+    const INT_PTR rc = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(nullptr, L"open", utf8Path(m_downloaded).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    if (rc <= 32) {
+        std::fprintf(stderr, "[update] the installer couldn't be started (ShellExecute %lld)\n", (long long)rc);
+        return false;
+    }
     return true;
 #else
     // the AppImage was replaced already: the new one started
     const char* appimage = std::getenv("APPIMAGE");
     if (!appimage) return false;
-    if (fork() == 0) {
+    const pid_t child = fork();
+    if (child == 0) {
         setsid();
         execl(appimage, appimage, (char*)nullptr);
         _exit(1);
+    }
+    if (child < 0) {
+        std::fprintf(stderr, "[update] the new AppImage couldn't be started: %s\n", std::strerror(errno));
+        return false;
     }
     return true;
 #endif

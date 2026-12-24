@@ -1043,6 +1043,20 @@ int App::run(int argc, char** argv) {
     // a check still asking the AirPlay module (a file on the network can take seconds): it ends
     // before the module goes away with `airplay`, or it would ask a module that is gone
     while (castCheck->running > 0) SDL_Delay(5);  // a fast local check; let it finish before airplay is torn down
+    // a phone's picture still being fetched: its thread uses `phones` and this App, so it ends
+    // first (it gives up on its own within 15 s; a phone that answers, in a moment)
+    {
+        const Uint64 since = SDL_GetTicks();
+        bool said = false;
+        while (phonePosterBusy) {
+            if (!said && SDL_GetTicks() - since >= 1000) {
+                std::fprintf(stderr, "[home] waiting for a phone's picture still being fetched\n");
+                said = true;
+            }
+            SDL_Delay(5);
+        }
+        if (said) std::fprintf(stderr, "[home] it ended after %llu ms\n", (unsigned long long)(SDL_GetTicks() - since));
+    }
     linkAdvertiser.stop();   // (a goodbye on the network: the phone's list drops this computer at once)
     remote.stop();
     SDL_RemoveEventWatch(liveResizeWatch, &liveDraw);

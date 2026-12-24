@@ -104,6 +104,28 @@ int main() {
     CHECK(body.find("LinkOut") == std::string::npos);
     CHECK(body.find("secret") == std::string::npos);
 
+    std::printf("a listed file turned into a link to elsewhere afterwards: refused as it opens\n");
+    std::ofstream(dir / "Movies" / "later.mkv") << "mine";
+    CHECK_EQ(httpGet(port, base + "/browse/" + movies, &body), 200);
+    const std::string later = keyOf(body, "later.mkv");
+    CHECK(!later.empty());
+    CHECK_EQ(httpGet(port, base + "/file/" + later, &body), 200);
+    CHECK_EQ(body, std::string("mine"));
+    fs::remove(dir / "Movies" / "later.mkv");
+    fs::create_symlink(dir / "Elsewhere" / "secret.mkv", dir / "Movies" / "later.mkv", ec);
+    CHECK_EQ(httpGet(port, base + "/file/" + later, &body), 404);
+    std::printf("a listed folder turned into a link to elsewhere afterwards: refused as it opens\n");
+    const std::string insideKey = [&] {
+        std::string b;
+        httpGet(port, base + "/browse/" + movies, &b);
+        return keyOf(b, "Inside");
+    }();
+    CHECK(!insideKey.empty());
+    fs::rename(dir / "Movies" / "Inside", dir / "Inside-moved");
+    fs::create_directory_symlink(dir / "Elsewhere", dir / "Movies" / "Inside", ec);
+    CHECK(httpGet(port, base + "/browse/" + insideKey, &body) != 200 || body.find("secret") == std::string::npos);
+    CHECK(body.find("secret") == std::string::npos);
+
     std::printf("subtitles beside a film: a link to elsewhere isn't one\n");
     std::ofstream(dir / "Movies" / "film.tr.srt") << "1";
     fs::create_symlink(dir / "Elsewhere" / "secret.mkv", dir / "Movies" / "film.en.srt", ec);

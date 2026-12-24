@@ -279,16 +279,18 @@ void RemoteServer::setResolver(std::function<std::string(const std::string&)> re
 }
 
 std::string RemoteServer::libraryPath(const std::string& key) const {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    const auto it = m_files.find(key);
-    if (it != m_files.end()) return it->second;
-    const auto b = m_browseFiles.find(key);   // (a file of a shared folder)
-    return b == m_browseFiles.end() ? std::string() : b->second;
+    std::string path;
+    if (!listedPath(key, path)) {
+        std::fprintf(stderr, "[remote] a listed file leads out of its folder now: refused\n");
+        return {};
+    }
+    return path;
 }
 
 void RemoteServer::offerFile(const std::string& key, const std::string& path) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_browseFiles[key] = path;
+    m_checkInside.erase(key);   // (the app's own choice: not one of a listing)
 }
 
 void RemoteServer::setPosters(std::function<int(const std::string&, const std::string&, std::string&)> poster) {
@@ -306,6 +308,7 @@ void RemoteServer::setSharedFolders(std::vector<std::pair<std::string, std::stri
     m_roots = std::move(roots);
     m_folderKeys.clear();
     m_browseFiles.clear();
+    m_checkInside.clear();
 }
 
 namespace {
@@ -336,13 +339,9 @@ int mediaOf(const std::string& name) {
 // Whether a link (a symlink) found in a listing leads somewhere inside one
 // of `within` (canonical paths). One leading out of the folders the phone may look into, to the
 // rest of the disk, is left out of the listing; plain files and folders are always fine.
-bool linkStaysInside(const std::filesystem::path& entry, const std::vector<std::filesystem::path>& within) {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    if (!fs::is_symlink(entry, ec)) return true;
-    const fs::path target = fs::canonical(entry, ec);
-    if (ec) return false;   // (a broken link: nothing to show)
-    for (const fs::path& root : within) {
+// Whether `target` (a canonical path) is one of `within` or inside one.
+bool insideOf(const std::filesystem::path& target, const std::vector<std::filesystem::path>& within) {
+    for (const std::filesystem::path& root : within) {
         auto t = target.begin();
         bool inside = true;
         for (auto r = root.begin(); r != root.end(); ++r, ++t) {
@@ -355,6 +354,25 @@ bool linkStaysInside(const std::filesystem::path& entry, const std::vector<std::
         if (inside) return true;
     }
     return false;
+}
+
+bool linkStaysInside(const std::filesystem::path& entry, const std::vector<std::filesystem::path>& within) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::is_symlink(entry, ec)) return true;
+    const fs::path target = fs::canonical(entry, ec);
+    if (ec) return false;   // (a broken link: nothing to show)
+    return insideOf(target, within);
+}
+
+// The same once more as a listed file or folder is opened: where it leads now is inside. A link
+// put in its place since the listing (to somewhere else on the disk) is refused. Left between
+// this and the opening is a moment only, and changing a link there needs the right to write in
+// the user's own folders.
+bool stillInside(const std::string& path, const std::vector<std::filesystem::path>& within) {
+    std::error_code ec;
+    const std::filesystem::path now = std::filesystem::canonical(utf8Path(path), ec);
+    return !ec && insideOf(now, within);
 }
 
 std::vector<std::filesystem::path> canonicalOf(const std::vector<std::string>& paths) {
@@ -393,6 +411,36 @@ bool naturalLess(const std::string& a, const std::string& b) {
 }
 }  // namespace
 
+bool RemoteServer::listedPath(const std::string& key, std::string& path) const {
+    std::vector<std::string> rootPaths;
+    std::string folder;
+    bool check = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        path.clear();
+        if (const auto it = m_files.find(key); it != m_files.end()) {
+            path = it->second;
+            return true;
+        }
+        const auto b = m_browseFiles.find(key);   // (a file of a shared folder)
+        if (b == m_browseFiles.end()) return true;
+        path = b->second;
+        if (const auto ci = m_checkInside.find(key); ci != m_checkInside.end()) {
+            check = true;
+            folder = ci->second;
+            if (folder.empty())
+                for (const auto& r : m_roots) rootPaths.push_back(r.second);
+        }
+    }
+    if (!check) return true;
+    // (on the disk, outside the lock)
+    const std::vector<std::filesystem::path> within =
+        folder.empty() ? canonicalOf(rootPaths) : std::vector<std::filesystem::path>{std::filesystem::path(utf8Path(folder))};
+    if (stillInside(path, within)) return true;
+    path.clear();
+    return false;
+}
+
 // {"name":..., "entries":[{"k","n","d":true (a folder),"m":1 video / 2 sound}]}; "" = no such folder
 std::string RemoteServer::browse(const std::string& key) {
     namespace fs = std::filesystem;
@@ -419,6 +467,12 @@ std::string RemoteServer::browse(const std::string& key) {
         }
     } else {
         // (inside a shared folder only: its key was made from a listing of one)
+        std::vector<std::string> rootPaths0;
+        for (const auto& r : roots) rootPaths0.push_back(r.second);
+        if (!stillInside(path, canonicalOf(rootPaths0))) {
+            std::fprintf(stderr, "[remote] a listed folder leads out of the shared folders now: refused\n");
+            return {};
+        }
         struct E { std::string name, path; bool dir; int kind; };
         std::vector<E> list;
         std::vector<std::string> rootPaths;
@@ -471,9 +525,13 @@ std::string RemoteServer::browse(const std::string& key) {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (m_folderKeys.size() > 20000) m_folderKeys.clear();
-        if (m_browseFiles.size() > 50000) m_browseFiles.clear();
+        if (m_browseFiles.size() > 50000) {
+            m_browseFiles.clear();
+            m_checkInside.clear();
+        }
         m_folderKeys.insert(folders.begin(), folders.end());
         m_browseFiles.insert(files.begin(), files.end());
+        for (const auto& f : files) m_checkInside[f.first] = "";   // (inside the shared folders)
     }
     return nlohmann::json{{"name", name}, {"entries", entries}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
@@ -684,6 +742,7 @@ void RemoteServer::handle(intptr_t client) {
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 m_browseFiles[key] = path;
+                if (!beside.empty()) m_checkInside[key] = beside.front().u8string();   // (beside the film)
             }
             list.push_back({{"k", key}, {"n", n}});
         }
@@ -723,11 +782,10 @@ void RemoteServer::handle(intptr_t client) {
         std::string key = rest.substr(6);
         if (const size_t sl = key.find('/'); sl != std::string::npos) key.erase(sl);
         std::string path;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            const auto it = m_files.find(key);
-            if (it != m_files.end()) path = it->second;
-            else if (const auto b = m_browseFiles.find(key); b != m_browseFiles.end()) path = b->second;
+        if (!listedPath(key, path)) {
+            std::fprintf(stderr, "[remote] a listed file leads out of its folder now: refused\n");
+            reply(c, 404, "Not Found", "text/plain", "");
+            return;
         }
         std::function<std::string(const std::string&)> resolve;
         {
