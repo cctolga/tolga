@@ -340,29 +340,51 @@ bool Updater::finishOnQuit() {
     if (status().state != UpdateStatus::State::Ready || m_downloaded.empty()) return false;
 #if defined(__APPLE__)
     // after Tolga has quit: the .dmg mounted, its app copied over this one (the old one put back
-    // if that fails), the .dmg put away, the app started again
+    // if that fails), the .dmg put away, the app started again. The new app goes in only if its
+    // signature is whole and made by the same developer as this one (codesign: the Team ID): a
+    // file changed on the way, or put in the release by someone else, is left out. What happened
+    // is written to ~/Library/Logs/Tolga Player update.log.
     const std::string app = appBundle();
     std::error_code ec;
-    const std::string script = utf8String(fs::temp_directory_path(ec) / "tolga-update.sh");
+    // (a new file of its own in the temporary folder, readable by this user only)
+    std::string script = utf8String(fs::temp_directory_path(ec) / "tolga-update.XXXXXX");
+    const int fd = mkstemp(script.data());
+    if (fd < 0) return false;
     {
-        std::ofstream out(script, std::ios::trunc);
-        out << "#!/bin/sh\n"
+        const std::string text =
+               "#!/bin/sh\n"
                "pid=\"$1\"; dmg=\"$2\"; app=\"$3\"\n"
+               "log=\"$HOME/Library/Logs/Tolga Player update.log\"\n"
+               "say() { echo \"$(date '+%Y-%m-%d %H:%M:%S') $*\" >> \"$log\"; }\n"
+               "team() { codesign -dv \"$1\" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }\n"
                "while kill -0 \"$pid\" 2>/dev/null; do sleep 0.3; done\n"
                "mnt=$(mktemp -d /tmp/tolga-update.XXXXXX)\n"
                "if hdiutil attach -nobrowse -noautoopen -quiet -mountpoint \"$mnt\" \"$dmg\"; then\n"
                "  src=$(ls -d \"$mnt\"/*.app 2>/dev/null | head -n 1)\n"
-               "  if [ -d \"$src\" ]; then\n"
+               "  want=$(team \"$app\"); got=$(team \"$src\")\n"
+               "  if [ ! -d \"$src\" ]; then say \"no app in the update\"\n"
+               "  elif [ -z \"$want\" ] || [ \"$want\" = \"not set\" ] || [ \"$want\" != \"$got\" ]; then\n"
+               "    say \"update refused: signed by '$got', this app by '$want'\"\n"
+               "  elif ! codesign --verify --deep --strict \"$src\" 2>>\"$log\"; then say \"update refused: its signature is broken\"\n"
+               "  else\n"
                "    rm -rf \"$app.old\"\n"
                "    if mv \"$app\" \"$app.old\"; then\n"
-               "      if ditto \"$src\" \"$app\"; then rm -rf \"$app.old\"; else rm -rf \"$app\"; mv \"$app.old\" \"$app\"; fi\n"
+               "      if ditto \"$src\" \"$app\"; then rm -rf \"$app.old\"; say \"updated (team $got)\"\n"
+               "      else rm -rf \"$app\"; mv \"$app.old\" \"$app\"; say \"update failed: copying\"; fi\n"
                "    fi\n"
                "  fi\n"
                "  hdiutil detach \"$mnt\" -quiet\n"
+               "else say \"update failed: the disk image didn't open\"\n"
                "fi\n"
                "rmdir \"$mnt\" 2>/dev/null\n"
                "rm -f \"$dmg\" \"$0\"\n"
                "open \"$app\"\n";
+        const bool written = ::write(fd, text.data(), text.size()) == ssize_t(text.size());
+        ::close(fd);
+        if (!written) {
+            ::unlink(script.c_str());
+            return false;
+        }
     }
     const pid_t me = getpid();
     if (fork() == 0) {

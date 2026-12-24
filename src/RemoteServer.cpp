@@ -219,8 +219,14 @@ void RemoteServer::stop() {
 #endif
         }
     }
+    // (their sockets are shut: only a moment's work of theirs can be left. Waited for in full,
+    // past 5 s too, as they use this object: freed under them, the app would crash on quitting)
     for (int i = 0; i < 500 && m_active > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    if (m_active > 0) std::fprintf(stderr, "[remote] %d connection(s) still open at stop\n", int(m_active));
+    if (m_active > 0) {
+        std::fprintf(stderr, "[remote] %d connection(s) still open after 5 s: waiting for them\n", int(m_active));
+        for (int i = 0; i < 2500 && m_active > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (m_active > 0) std::fprintf(stderr, "[remote] %d connection(s) still open after 30 s\n", int(m_active));
+    }
     closeSocket(socket_t(m_listen));
     m_listen = -1;
     m_running = false;
@@ -701,6 +707,11 @@ void RemoteServer::handle(intptr_t client) {
             if (n <= 0) break;
             body.append(buf, size_t(n));
         }
+        if (body.size() < length) {   // (the connection ended before the whole command came)
+            reply(c, 400, "Bad Request", "text/plain", "");
+            return;
+        }
+        body.resize(length);
         RemoteCommand cmd{formField(body, "c"), formField(body, "v"), formField(body, "p"), formField(body, "d"), formField(body, "o")};
         if (cmd.name.empty()) {
             reply(c, 400, "Bad Request", "text/plain", "");
