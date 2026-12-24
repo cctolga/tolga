@@ -18,3 +18,4 @@ build-ios/
 build-tests/
 # the release signing key: never in the repository (docs/release-signing.md)
 *.pem
+build-ios-sim/

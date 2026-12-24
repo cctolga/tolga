@@ -61,8 +61,7 @@ on it (iOS), so its files are on the computer's list only then.
    only the computer's.
 3. **The computer as the phone's relay to a TV.** A film the phone can't convert fast enough
    (4K HEVC to H.264) converted by the computer.
-4. **One license** for both: the computer's key unlocks the app's AirPlay (needs the App Store's
-   rules looked at: in-app purchase is required for what is sold in the app).
+4. **One license** for both: done (see "One license" below).
 5. **The desktop finding phones**, and Linux/Windows browsing for computers (mdns.h queries).
 
 ## To check on real devices
@@ -94,3 +93,15 @@ Sending a film over (the phone's TV list, the computer's cast menu): it stops (p
   sender was streaming, back home.
 - `resume` goes both ways: where a streamed file was left.
 The phone then shows the computer's page (its remote).
+
+## One license
+
+A computer with a license key (bought on the website, Paddle) unlocks casting on the iPhone /
+iPad it is paired with. The computer gives its key to the paired devices (`GET <secret>/license`:
+`{"key":"TOLGA1-..."}`, 404 when it has none). While casting isn't unlocked on the phone, the app
+asks each paired computer that answers for it (at most every 10 minutes each), checks the key's
+Ed25519 signature itself (the same check as a key typed in) and saves it: the phone stays
+unlocked from then on, also away from the computer. The App Store purchase stays in the app as
+well (App Review Guideline 3.1.3(b), Multiplatform Services: features bought on another platform
+may be unlocked when they can also be bought in the app). Nothing in the app points to buying
+elsewhere. The other way round (the App Store purchase unlocking a computer) is not done.
