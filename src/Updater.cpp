@@ -25,6 +25,9 @@
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -36,7 +39,18 @@ constexpr const char* kLatest = "https://api.github.com/repos/cctolga/tolga/rele
 constexpr uint64_t kDay = 24 * 60 * 60;
 
 #if defined(__APPLE__)
-constexpr const char* kAsset = "Tolga-Player-Mac.dmg";
+constexpr const char* kAsset = "Tolga-Player-Mac.dmg";   // (Apple Silicon and Intel in one)
+// The smaller download that fits this Mac: Apple Silicon's (also for this app running in
+// Rosetta there: the update is the native one) or Intel's. "" if it can't tell.
+std::string macAssetForThisMac() {
+    int arm = 0;
+    size_t size = sizeof arm;
+    if (sysctlbyname("hw.optional.arm64", &arm, &size, nullptr, 0) != 0) arm = 0;
+#if defined(__arm64__) || defined(__aarch64__)
+    arm = 1;
+#endif
+    return arm ? "Tolga-Player-Mac-AppleSilicon.dmg" : "Tolga-Player-Mac-Intel.dmg";
+}
 #elif defined(_WIN32)
 constexpr const char* kAsset = "Tolga-Player-Win.exe";
 #else
@@ -264,7 +278,7 @@ void Updater::check() {
         curl_slist_free_all(headers);
         curl_easy_cleanup(c);
     }
-    std::string tag, page, asset, sums, sig;
+    std::string tag, page, asset, sums, sig, assetName = kAsset;
     try {
         if (code == 200) {
             const json j = json::parse(body);
@@ -273,7 +287,14 @@ void Updater::check() {
             for (const json& a : j.value("assets", json::array()))
             {
                 const std::string n = a.value("name", "");
-                if (n == kAsset) asset = a.value("browser_download_url", "");
+                if (n == kAsset && asset.empty()) asset = a.value("browser_download_url", "");
+#if defined(__APPLE__)
+                // (this Mac's own, when the release has it: before the one for both)
+                if (n == macAssetForThisMac()) {
+                    asset = a.value("browser_download_url", "");
+                    assetName = n;
+                }
+#endif
                 else if (n == "SHA512SUMS") sums = a.value("browser_download_url", "");
                 else if (n == "SHA512SUMS.sig") sig = a.value("browser_download_url", "");
             }
@@ -293,7 +314,8 @@ void Updater::check() {
         return;
     }
     m_assetUrl = asset;
-    m_assetName = kAsset;
+    m_assetName = assetName;
+    std::fprintf(stderr, "[update] %s: %s\n", tag.c_str(), assetName.c_str());
     m_sumsUrl = sums;
     m_sigUrl = sig;
     // installed here only when the release is signed and this build knows the key (otherwise its
@@ -440,6 +462,10 @@ bool Updater::finishOnQuit() {
                "  elif [ -z \"$want\" ] || [ \"$want\" = \"not set\" ] || [ \"$want\" != \"$got\" ]; then\n"
                "    say \"update refused: signed by '$got', this app by '$want'\"\n"
                "  elif ! codesign --verify --deep --strict \"$src\" 2>>\"$log\"; then say \"update refused: its signature is broken\"\n"
+               // (an app without this Mac's code wouldn't start: Apple Silicon's on an Intel Mac)
+               // (file, not lipo: lipo is in Xcode's tools, which most Macs don't have)
+               "  elif ! file \"$src/Contents/MacOS/Tolga\" | grep -q \"$(sysctl -n hw.optional.arm64 2>/dev/null | grep -q 1 && echo arm64 || echo x86_64)\"; then\n"
+               "    say \"update refused: it isn't made for this Mac\"\n"
                "  else\n"
                "    rm -rf \"$app.old\"\n"
                "    if mv \"$app\" \"$app.old\"; then\n"

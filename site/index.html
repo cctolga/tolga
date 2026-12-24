@@ -24,7 +24,10 @@
   // ---- edit these when you publish ----
   const CONFIG = {
     price: "$9.99",
-    downloadUrl: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg",
+    downloadUrl: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg",   // Apple Silicon and Intel
+    // smaller: one kind of Mac each (offered when the page can tell which Mac it is)
+    downloadMacArm: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac-AppleSilicon.dmg",
+    downloadMacIntel: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac-Intel.dmg",
     // Linux visitors get the AppImage once it is published (set linuxReady to true then)
     linuxReady: true,
     downloadLinux: "https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Linux.AppImage",
@@ -801,6 +804,32 @@
     for (const el of document.querySelectorAll("[data-os-label]")) el.textContent = "Download free for Windows";
     document.getElementById("os-note").innerHTML =
       'For Windows 10 and 11 (64-bit). Also for <a class="alt" href="' + macUrl + '">Mac</a>, <a class="alt" href="' + CONFIG.downloadLinux + '">Linux</a> and <a class="alt" href="#iphone">iPhone</a>.';
+  }
+  // A Mac: the smaller download for its kind when the page can tell (Apple's chips can read
+  // ASTC textures, Intel's graphics can't; Chrome and Firefox also name the graphics chip). Else
+  // the one for both, which fits every Mac.
+  else if (/Mac/.test(navigator.platform || navigator.userAgent) && !("ontouchend" in document)) {
+    let kind = "";
+    try {
+      const gl = document.createElement("canvas").getContext("webgl");
+      if (gl) {
+        const info = gl.getExtension("WEBGL_debug_renderer_info");
+        const renderer = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+        if (/Apple M\d|Apple GPU/.test(renderer) && gl.getExtension("WEBGL_compressed_texture_astc")) kind = "arm";
+        else if (/Intel|AMD|Radeon|NVIDIA/i.test(renderer)) kind = "intel";
+        else if (gl.getExtension("WEBGL_compressed_texture_astc")) kind = "arm";
+      }
+    } catch (e) {}
+    const note = document.getElementById("os-note");
+    const others = '<span class="keep">Also for <a class="alt" href="' + CONFIG.downloadWindows + '">Windows</a>, <a class="alt" href="' +
+      CONFIG.downloadLinux + '">Linux</a> and <a class="alt" href="#iphone">iPhone</a>.</span>';
+    if (kind === "arm") {
+      CONFIG.downloadUrl = CONFIG.downloadMacArm;
+      note.innerHTML = 'For Macs with Apple Silicon (M1 and later). <a class="alt" href="' + CONFIG.downloadMacIntel + '">Intel Mac?</a> ' + others;
+    } else if (kind === "intel") {
+      CONFIG.downloadUrl = CONFIG.downloadMacIntel;
+      note.innerHTML = 'For Macs with an Intel processor. <a class="alt" href="' + CONFIG.downloadMacArm + '">Apple Silicon Mac?</a> ' + others;
+    }
   }
   // the ecosystem: a moment of the day lights the movie's path between the devices
   {

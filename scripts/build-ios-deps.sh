@@ -16,6 +16,7 @@
 set -eo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/scripts/ffmpeg-encoders.sh"   # FF_ENCODER_OPTS, FF_MARK: only the encoders used
 # the versions the desktop builds use
 eval "$(grep -E '^(FFMPEG|MPV|PLACEBO|LIBASS|HARFBUZZ|FRIBIDI|DAV1D|UCHARDET|OPENSSL)_VER=|^FREETYPE_TAG=' "$ROOT/scripts/build-deps.sh")"
 IOS_MIN="${IOS_MIN:-16.0}"
@@ -181,7 +182,7 @@ EOF
     fi
 
     # -------------------------------------------------- FFmpeg (LGPL-2.1 build)
-    if ! done_mark ffmpeg; then
+    if ! done_mark "$FF_MARK"; then
         log "$SLICE: ffmpeg (takes a while)"
         local fb="$SRC/ffmpeg/$B"
         rm -rf "$fb" && mkdir -p "$fb"
@@ -195,9 +196,9 @@ EOF
              --enable-shared --disable-static --disable-programs --disable-doc --disable-debug \
              --disable-avdevice --enable-pic --disable-autodetect \
              --enable-libdav1d --enable-zlib --enable-iconv --enable-pthreads \
-             --enable-videotoolbox --enable-audiotoolbox &&
+             --enable-videotoolbox --enable-audiotoolbox "${FF_ENCODER_OPTS[@]}" &&
          run ffmpeg-build make -j"$JOBS" && run ffmpeg-install make install) || exit 1
-        mark ffmpeg
+        mark "$FF_MARK"
     fi
     # refuse to go on with a GPL FFmpeg
     grep -q '^#define CONFIG_GPL 0' "$SRC/ffmpeg/$B/config.h" && grep -q '^#define CONFIG_NONFREE 0' "$SRC/ffmpeg/$B/config.h" ||

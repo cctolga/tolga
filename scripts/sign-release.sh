@@ -9,7 +9,7 @@
 # so the release still goes out (its updates then only open the page).
 set -eu
 TAG=${1:?usage: sign-release.sh <tag>}
-FILES="Tolga-Player-Mac.dmg Tolga-Player-Win.exe Tolga-Player-Win.zip Tolga-Player-Linux.AppImage Tolga-Player-Linux.AppImage.zsync"
+FILES="Tolga-Player-Mac.dmg Tolga-Player-Mac-AppleSilicon.dmg Tolga-Player-Mac-Intel.dmg Tolga-Player-Win.exe Tolga-Player-Win.zip Tolga-Player-Linux.AppImage Tolga-Player-Linux.AppImage.zsync"
 
 if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
   echo "::warning::RELEASE_SIGNING_KEY isn't set: $TAG is not signed, so its updates only open the page"

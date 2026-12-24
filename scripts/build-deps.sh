@@ -35,6 +35,7 @@ ZIMG_VER=3.0.6
 NCNN_TAG=20261020
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/scripts/ffmpeg-encoders.sh"   # FF_ENCODER_OPTS, FF_MARK: only the encoders used
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 ARCH="$(uname -m)"
 CROSS=""   # tool prefix when cross-compiling (Windows from Linux)
@@ -359,11 +360,11 @@ fi
 # ---------------------------------------------------------------- FFmpeg (LGPL-2.1 build)
 fetch_git ffmpeg https://github.com/FFmpeg/FFmpeg.git "n$FFMPEG_VER"
 version ffmpeg "$FFMPEG_VER" "LGPL-2.1+ (built without --enable-gpl/--enable-nonfree)  https://ffmpeg.org"
-if ! done_mark ffmpeg; then
+if ! done_mark "$FF_MARK"; then
     log ffmpeg
     FF_OPTS=(--prefix="$PREFIX" --enable-shared --disable-static --disable-doc --disable-debug
              --disable-ffplay --disable-avdevice --enable-pic
-             --disable-autodetect --enable-libdav1d)
+             --disable-autodetect --enable-libdav1d "${FF_ENCODER_OPTS[@]}")
     [ "$OS" = windows ] || FF_OPTS+=(--enable-zlib --enable-iconv --enable-pthreads)
     if [ "$OS" = windows ]; then
         # D3D11/DXVA2 (any GPU) and NVDEC copy-back decoding, TLS from Windows (Schannel)
@@ -390,7 +391,7 @@ if ! done_mark ffmpeg; then
     fi
     (cd "$SRC/ffmpeg" && make distclean >/dev/null 2>&1 || true
      cd "$SRC/ffmpeg" && ./configure "${FF_OPTS[@]}" && make -j"$JOBS" && make install)
-    mark ffmpeg
+    mark "$FF_MARK"
 fi
 # refuse to continue with a GPL FFmpeg
 # (DYLD/LD_LIBRARY_PATH: the libraries are found even if the project folder was moved)

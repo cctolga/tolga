@@ -5,7 +5,9 @@ to your TV: an Apple TV over AirPlay, or a Chromecast, Google TV or smart TV ove
 (MKV, DTS, every audio language and subtitle).
 libmpv (playback) + SDL3 (window, GL context, file dialog) + Dear ImGui (controls).
 
-**Download:** [Mac (Apple Silicon and Intel)](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg) ·
+**Download:** Mac: [Apple Silicon](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac-AppleSilicon.dmg),
+[Intel](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac-Intel.dmg) or
+[both in one](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Mac.dmg) ·
 [Windows 10/11](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Win.exe) ·
 [Linux (AppImage)](https://github.com/cctolga/tolga/releases/latest/download/Tolga-Player-Linux.AppImage) ·
 [website](https://cctolga.github.io/tolga/) · [help](https://cctolga.github.io/tolga/help.html)
@@ -113,8 +115,8 @@ The AppImage carries its libraries in `usr/lib`; only what must match the user's
 the distribution. It runs on distributions with the same or a newer glibc than the build
 machine, so release builds are made on Ubuntu 22.04 by `.github/workflows/linux.yml`:
 a tag `v*` attaches `Tolga-Player-Linux.AppImage` to that release. Release files keep the
-same name in every version (`Tolga-Player-Mac.dmg`, `Tolga-Player-Win.exe`,
-`Tolga-Player-Linux.AppImage`), so the website's `releases/latest/download/...` links always
+same name in every version (`Tolga-Player-Mac.dmg`, `Tolga-Player-Mac-AppleSilicon.dmg`,
+`Tolga-Player-Mac-Intel.dmg`, `Tolga-Player-Win.exe`, `Tolga-Player-Linux.AppImage`), so the website's `releases/latest/download/...` links always
 point to the newest one.
 
 ### Windows installer

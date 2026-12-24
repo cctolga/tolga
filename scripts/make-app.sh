@@ -3,6 +3,7 @@
 #
 #   scripts/build-deps.sh                 # once (takes a while)
 #   scripts/make-app.sh                   # -> dist/Tolga Player.app, dist/Tolga-Player-Mac.dmg
+#                                         #    (and, built for both: -AppleSilicon.dmg, -Intel.dmg)
 #
 # Universal app (Apple Silicon + Intel): on an Apple Silicon Mac also build the Intel libraries
 # once with  TOLGA_ARCH=x86_64 scripts/build-deps.sh . When deps/darwin-x86_64 exists, the app
@@ -342,27 +343,61 @@ if "$APP/Contents/MacOS/ffmpeg" -hide_banner -buildconf | grep -Eq -- '--enable-
 fi
 
 # ---------------------------------------------------------------- 8. dmg
-DMG="$DIST/Tolga-Player-Mac.dmg"   # same name every version: releases/latest/download/... stays valid
-log "disk image $DMG"
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-cp "$NOTICES" "$STAGE/Third-Party Notices.txt"
-rm -f "$DMG"
-# LZMA (ULMO, macOS 10.15 and later; the app needs 12): a smaller download than zlib (UDZO)
-hdiutil create -quiet -volname "Tolga Player $VERSION" -srcfolder "$STAGE" -fs HFS+ -format ULMO "$DMG"
-echo "  $(du -h "$DMG" | cut -f1) $DMG"
-[ -n "$SIGN_ID" ] && codesign --force --timestamp -s "$SIGN_ID" "$DMG"
+# A disk image of an app: LZMA (ULMO, macOS 10.15 and later; the app needs 12), a smaller
+# download than zlib (UDZO); signed and notarized like the app when that is set up.
+make_dmg() {   # app, dmg
+    local app="$1" dmg="$2" stage
+    log "disk image $dmg"
+    stage="$(mktemp -d)"
+    cp -R "$app" "$stage/"
+    ln -s /Applications "$stage/Applications"
+    cp "$NOTICES" "$stage/Third-Party Notices.txt"
+    rm -f "$dmg"
+    hdiutil create -quiet -volname "Tolga Player $VERSION" -srcfolder "$stage" -fs HFS+ -format ULMO "$dmg"
+    rm -rf "$stage"
+    echo "  $(du -h "$dmg" | cut -f1) $dmg"
+    [ -n "$SIGN_ID" ] && codesign --force --timestamp -s "$SIGN_ID" "$dmg"
+    if [ -n "$NOTARY" ]; then
+        [ -n "$SIGN_ID" ] || die "notarization needs TOLGA_SIGN_ID"
+        log "notarize $(basename "$dmg") (a few minutes)"
+        xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY" --wait
+        xcrun stapler staple "$dmg"
+        spctl -a -t open --context context:primary-signature -v "$dmg"
+    fi
+    return 0
+}
+# the app for both (same name every version: releases/latest/download/... stays valid; the
+# updaters of 0.1.37 and before download this one)
+DMG="$DIST/Tolga-Player-Mac.dmg"
+make_dmg "$APP" "$DMG"
 
-if [ -n "$NOTARY" ]; then
-    [ -n "$SIGN_ID" ] || die "notarization needs TOLGA_SIGN_ID"
-    log "notarize (a few minutes)"
-    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY" --wait
-    xcrun stapler staple "$DMG"
-    spctl -a -t open --context context:primary-signature -v "$DMG"
+# ---------------------------------------------------------------- 9. one architecture each
+# Smaller downloads: the app with only Apple Silicon's code, and only Intel's (the site offers
+# the one that fits; the updater takes the one that fits this Mac). Made from the app for both:
+# each program and library cut down to the one architecture (lipo -thin), signed again.
+THIN_DMGS=()
+if [ ${#ARCHS[@]} -gt 1 ]; then
+    for a in "${ARCHS[@]}"; do
+        case "$a" in arm64) name=AppleSilicon ;; x86_64) name=Intel ;; *) name="$a" ;; esac
+        log "$name only ($a)"
+        T="$DIST/thin-$a/Tolga Player.app"
+        rm -rf "$DIST/thin-$a" && mkdir -p "$DIST/thin-$a"
+        cp -R "$APP" "$T"
+        for f in "$T/Contents/MacOS/"* "$T/Contents/Frameworks/"*.dylib; do
+            lipo -thin "$a" "$f" -output "$f.thin" && mv "$f.thin" "$f"
+        done
+        for f in "$T/Contents/Frameworks/"*.dylib "$T/Contents/MacOS/ffmpeg" "$T/Contents/MacOS/ffprobe"; do "${SIGN[@]}" "$f"; done
+        "${SIGN[@]}" "$T"
+        codesign --verify --deep --strict "$T"
+        echo "  $(lipo -archs "$T/Contents/MacOS/Tolga"): $(du -sh "$T" | cut -f1)"
+        make_dmg "$T" "$DIST/Tolga-Player-Mac-$name.dmg"
+        THIN_DMGS+=("$DIST/Tolga-Player-Mac-$name.dmg")
+        # (a second copy of the app would be listed by Spotlight and "Open With")
+        rm -rf "$DIST/thin-$a"
+    done
 fi
 
 log "done"
 echo "  app: $APP"
 echo "  dmg: $DMG  ($(du -h "$DMG" | cut -f1))"
+for d in "${THIN_DMGS[@]}"; do echo "  dmg: $d  ($(du -h "$d" | cut -f1))"; done

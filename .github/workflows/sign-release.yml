@@ -26,7 +26,8 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           names=$(gh release view "$TAG" --json assets -q '.assets[].name')
-          for f in Tolga-Player-Mac.dmg Tolga-Player-Win.exe Tolga-Player-Win.zip \
+          for f in Tolga-Player-Mac.dmg Tolga-Player-Mac-AppleSilicon.dmg Tolga-Player-Mac-Intel.dmg \
+                   Tolga-Player-Win.exe Tolga-Player-Win.zip \
                    Tolga-Player-Linux.AppImage Tolga-Player-Linux.AppImage.zsync; do
             if ! printf '%s\n' "$names" | grep -qx "$f"; then
               echo "::error::$f isn't attached to $TAG yet"
