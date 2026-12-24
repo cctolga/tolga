@@ -6,6 +6,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -205,6 +206,10 @@ bool RemoteServer::start(int port, const std::string& token, std::function<void(
 void RemoteServer::stop() {
     if (!m_running) return;
     m_quit = true;
+    {   // (a device waiting for a change is answered now)
+        std::lock_guard<std::mutex> lock(m_mutex);
+    }
+    m_stateCv.notify_all();
     if (m_thread.joinable()) m_thread.join();
     // the connections still being answered see m_quit within a moment (a film being streamed
     // stops between two pieces) and end; they use this object, so it waits for them. Their
@@ -238,9 +243,31 @@ void RemoteServer::stop() {
     std::fprintf(stderr, "[remote] stopped\n");
 }
 
+namespace {
+// the state without its "pos" (the playing time), to tell a change from time going on
+std::string withoutTime(const std::string& json) {
+    const size_t at = json.find("\"pos\":");
+    if (at == std::string::npos) return json;
+    size_t end = at + 6;
+    while (end < json.size() && json[end] != ',' && json[end] != '}') ++end;
+    return json.substr(0, at) + json.substr(end);
+}
+}  // namespace
+
 void RemoteServer::setState(std::string json) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_state = std::move(json);
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::string key = withoutTime(json);
+        if (key != m_stateKey) {
+            m_stateKey = std::move(key);
+            ++m_stateVer;
+            m_stateChangedMs = nowMs();
+            changed = true;
+        }
+        m_state = std::move(json);
+    }
+    if (changed) m_stateCv.notify_all();
 }
 
 void RemoteServer::setInfo(std::string json) {
@@ -268,6 +295,12 @@ void RemoteServer::setLibrary(std::string json, std::map<std::string, std::strin
         m_libraryLite = lite.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     } else {
         m_libraryLite = json;
+    }
+    if (json != m_library) {   // (its number in the state changes: a device watching reads it again)
+        ++m_libraryVer;
+        m_stateChangedMs = nowMs();
+        ++m_stateVer;
+        m_stateCv.notify_all();
     }
     m_library = std::move(json);
     m_files = std::move(files);
@@ -560,6 +593,7 @@ std::vector<RemoteCommand> RemoteServer::takeCommands() {
 }
 
 bool RemoteServer::phoneConnected() const {
+    if (m_waiting > 0) return true;   // (one is waiting for the state to change)
     const uint64_t seen = m_lastSeenMs;
     return seen != 0 && nowMs() - seen < 5000;
 }
@@ -644,7 +678,11 @@ void RemoteServer::handle(intptr_t client) {
     if (sp1 == std::string::npos || sp2 == std::string::npos) return;
     const std::string method = req.substr(0, sp1);
     std::string path = req.substr(sp1 + 1, sp2 - sp1 - 1);
-    if (const size_t q = path.find('?'); q != std::string::npos) path.erase(q);
+    std::string query;
+    if (const size_t q = path.find('?'); q != std::string::npos) {
+        query = path.substr(q + 1);
+        path.erase(q);
+    }
 
     // "/<token>", "/<token>/", "/<token>/state", "/<token>/cmd"
     const size_t slash = path.find('/', 1);
@@ -806,11 +844,44 @@ void RemoteServer::handle(intptr_t client) {
     }
     if (method == "GET" && rest == "/state") {
         m_lastSeenMs = nowMs();
-        std::string state;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            state = m_state;
+        // "w=<n>": the number of the state the device has; answered when there is a newer one
+        // (at once if there is), or after 10 s with the same. Without it: at once, as before.
+        uint64_t has = 0;
+        bool wait = false;
+        if (const size_t at = ("&" + query).find("&w="); at != std::string::npos) {
+            has = std::strtoull(query.c_str() + at + 2, nullptr, 10);
+            wait = true;
         }
+        std::string state;
+        uint64_t ver = 0, libVer = 0, changedMs = 0, waited = 0;
+        bool woke = false;
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            if (wait && has == m_stateVer && !m_quit) {
+                const uint64_t t0 = nowMs();
+                ++m_waiting;
+                m_stateCv.wait_for(lock, std::chrono::seconds(10), [&] { return m_quit || m_stateVer != has; });
+                --m_waiting;
+                waited = nowMs() - t0;
+                woke = m_stateVer != has;
+            }
+            state = m_state;
+            ver = m_stateVer;
+            libVer = m_libraryVer;
+            changedMs = m_stateChangedMs;
+        }
+        m_lastSeenMs = nowMs();
+        // its number, the library's, how long ago it changed ("age", ms) and how long the request
+        // waited here ("wt", ms): for the device's logs
+        const uint64_t now = nowMs();
+        const std::string head = "\"sv\":" + std::to_string(ver) + ",\"lv\":" + std::to_string(libVer) +
+                                 ",\"age\":" + std::to_string(changedMs && now > changedMs ? now - changedMs : 0) +
+                                 ",\"wt\":" + std::to_string(waited);
+        if (state.size() >= 2 && state[0] == '{')
+            state = "{" + head + (state.size() > 2 ? "," : "") + state.substr(1);
+        if (woke && std::getenv("TOLGA_LINK_DEBUG"))
+            std::fprintf(stderr, "[remote] state %llu to a waiting device %llu ms after the change (it waited %llu ms)\n",
+                         (unsigned long long)ver, (unsigned long long)(now - changedMs), (unsigned long long)waited);
         reply(c, 200, "OK", "application/json", state);
         return;
     }

@@ -84,16 +84,30 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
         overlay.setRemoteInfo(url, problem, remote.phoneConnected());
     }
 
-    // ---- the state for the page (a few times a second; the page moves the time on itself between)
+    // ---- the state for the page (ten times a second; the page moves the time on itself between).
+    // A paired device waiting for it hears of a change at once (RemoteServer: GET state?w=), the
+    // time going on aside: a jump in it (a seek) is a change, "seek" counts them.
     static uint64_t statedAt = 0;
-    if (!remote.running() || SDL_GetTicks() - statedAt < 300) return;
+    if (!remote.running() || SDL_GetTicks() - statedAt < 100) return;
+    const uint64_t sinceLast = statedAt ? SDL_GetTicks() - statedAt : 0;
     statedAt = SDL_GetTicks();
     const PlayerState& ps = player.state();
     const bool tv = castActive;
     nlohmann::json j;
     j["idle"] = ps.idle;
     j["title"] = ps.title;
-    j["pos"] = tv ? castStatus.position : ps.timePos;
+    const double pos = tv ? castStatus.position : ps.timePos;
+    j["pos"] = pos;
+    {
+        static double lastPos = -1.0;
+        static int64_t seeks = 0;
+        static bool lastPlaying = false;
+        const double expected = lastPos + (lastPlaying ? double(sinceLast) / 1000.0 * (tv ? 1.0 : ps.speed) : 0.0);
+        if (lastPos >= 0.0 && std::fabs(pos - expected) > (tv ? 2.5 : 1.5)) ++seeks;
+        lastPos = pos;
+        lastPlaying = tv ? castStatus.phase == CastStatus::Phase::Playing : !ps.paused && !ps.idle;
+        j["seek"] = seeks;
+    }
     j["dur"] = tv ? (castStatus.duration > 0 ? castStatus.duration : ps.duration) : ps.duration;
     j["paused"] = tv ? castStatus.phase != CastStatus::Phase::Playing : ps.paused;
     j["vol"] = int(std::lround(ps.volume));
@@ -187,7 +201,7 @@ std::string baseName(const std::string& p) {
 void publishLibrary(RemoteServer& remote, MpvPlayer& player, RecentFiles& recent, ResumePositions& positions,
                     DurationCache& durations, bool castActive, const CastStatus& castStatus) {
     static uint64_t publishedAt = 0;
-    if (!remote.running() || SDL_GetTicks() - publishedAt < 1500) return;
+    if (!remote.running() || SDL_GetTicks() - publishedAt < 1000) return;
     publishedAt = SDL_GetTicks();
     const PlayerState& ps = player.state();
     std::map<std::string, std::string> files;   // key -> path

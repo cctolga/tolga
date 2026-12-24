@@ -151,6 +151,56 @@ int main() {
     asker.join();
     CHECK(!srv.running());
 
+    std::printf("the state: a device waiting with its number is answered when it changes\n");
+    {
+        CHECK(srv.start(0, tok, [&] { ++woke; }, err));
+        const int port = srv.port();
+        srv.setState(R"({"idle":false,"paused":false,"pos":10.0,"title":"Film"})");
+        CHECK_EQ(httpGet(port, base + "/state", &body), 200);   // (no number: at once)
+        const size_t at = body.find("\"sv\":");
+        CHECK(at != std::string::npos);
+        const unsigned long long ver = at == std::string::npos ? 0 : std::strtoull(body.c_str() + at + 5, nullptr, 10);
+        CHECK(body.find("\"title\":\"Film\"") != std::string::npos);
+        CHECK(body.find("\"lv\":") != std::string::npos);
+        // an older number: at once
+        CHECK_EQ(httpGet(port, base + "/state?w=" + std::to_string(ver - 1), &body), 200);
+        std::atomic<bool> answered{false};
+        std::string waitedBody;
+        const auto t0 = std::chrono::steady_clock::now();
+        std::thread waiting([&] {
+            httpGet(port, base + "/state?w=" + std::to_string(ver), &waitedBody);
+            answered = true;
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        CHECK(srv.phoneConnected());
+        srv.setState(R"({"idle":false,"paused":false,"pos":10.3,"title":"Film"})");   // (only the time: no)
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        CHECK(!answered);
+        srv.setState(R"({"idle":false,"paused":true,"pos":10.4,"title":"Film"})");   // paused: yes
+        waiting.join();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(ms < 1500);
+        CHECK(waitedBody.find("\"paused\":true") != std::string::npos);
+        // the library's lists changing is a change too (its number with it)
+        CHECK_EQ(httpGet(port, base + "/state", &body), 200);
+        const size_t at2 = body.find("\"sv\":");
+        const unsigned long long ver2 = at2 == std::string::npos ? 0 : std::strtoull(body.c_str() + at2 + 5, nullptr, 10);
+        std::thread waiting2([&] { httpGet(port, base + "/state?w=" + std::to_string(ver2), &waitedBody); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        srv.setLibrary(R"({"recent":[{"k":"a","n":"a.mkv"}]})", {});
+        waiting2.join();
+        CHECK(waitedBody.find("\"sv\":" + std::to_string(ver2 + 1)) != std::string::npos);
+        // stop() answers one still waiting at once
+        CHECK_EQ(httpGet(port, base + "/state", &body), 200);
+        const size_t at3 = body.find("\"sv\":");
+        const unsigned long long ver3 = at3 == std::string::npos ? 0 : std::strtoull(body.c_str() + at3 + 5, nullptr, 10);
+        std::thread waiting3([&] { httpGet(port, base + "/state?w=" + std::to_string(ver3)); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        const auto s0 = std::chrono::steady_clock::now();
+        srv.stop();
+        waiting3.join();
+        CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - s0).count() < 1000);
+    }
     std::printf("started and stopped again\n");
     CHECK(srv.start(0, tok, [] {}, err));
     CHECK_EQ(httpGet(srv.port(), base + "/info"), 200);

@@ -18,6 +18,7 @@
 // command wakes the main loop.
 
 #include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
@@ -98,6 +99,14 @@ private:
 
     mutable std::mutex m_mutex;
     std::string m_state = "{}";
+    // The state's number, one more each time it changes (the playing time moving on doesn't count:
+    // the phone moves it on itself), and when it last did. A device that asks for the state with
+    // the number it has (GET state?w=<n>) is answered when it changes, or after 10 s.
+    std::string m_stateKey;               // (the state without its time, to see a change)
+    uint64_t m_stateVer = 1, m_stateChangedMs = 0;
+    uint64_t m_libraryVer = 1;            // the same for the library's lists (setLibrary)
+    std::condition_variable m_stateCv;
+    std::atomic<int> m_waiting{0};        // devices waiting for a change now
     std::string m_appName = "Tolga Player Remote";
     std::string m_staleLink = "This remote link no longer works. Scan the code in Tolga Player again: Settings > General > Phone Remote.";
     std::vector<RemoteCommand> m_commands;

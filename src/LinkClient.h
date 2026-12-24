@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <map>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -189,6 +190,13 @@ private:
     };
     bool tellUnpaired(const LinkComputer& c, const std::string& selfId);   // "unpair" sent: it answered
     void worker();
+    // The watched one's state as it changes: asks it with the number of the state it has and is
+    // answered when there is a newer one (RemoteServer: GET state?w=). A computer with an older
+    // Tolga Player answers at once without a number: then the worker's reading every 850 ms does.
+    void waiter();
+    // The commands, sent in order on a thread of their own (not behind the worker's reading); a
+    // volume, seek or subtitle delay not sent yet is replaced by a newer one of the same kind
+    void sender();
     void load();
     void save() const;   // (m_mutex held)
     void refresh(const std::string& id);
@@ -227,6 +235,16 @@ private:
     std::map<std::string, uint64_t> m_licenseAsked;   // (computer id: when it was last asked)
     bool m_watchChanged = false;   // another computer's page opened: read at once   // whether each computer answers: asked at the start, and when Bonjour sees one
     std::thread m_thread;
+    std::thread m_waitThread, m_sendThread;
+    std::condition_variable m_waitCv, m_sendCv;
+    std::deque<Job> m_commands;          // (sender's)
+    std::string m_waitingOn;             // the one waiter has a state number from ("" none)
+    bool m_waitWorks = false;            // ... and it answers that way (the worker reads less often)
+    bool m_libraryChanged = false;       // its lists changed: the worker reads them at once
+    std::set<std::string> m_noWaiting;   // ones that answered without a number (older Tolga Player)
+    std::mutex m_waitSockMutex;
+    intptr_t m_waitSock = -1;            // waiter's request now (cut when the watched one changes)
+    void cutWaiting();
 
     struct Browser;
     std::unique_ptr<Browser> m_browser;   // Bonjour (Apple); none elsewhere yet
@@ -234,5 +252,8 @@ private:
 
 // tiny HTTP for the home network (exposed for tests): one request, "Connection: close"
 // host: an IPv4 address; false when nothing came back (status 0)
+// onSocket: told the socket once it is made, and -1 just before it is closed (another thread may
+// shut it down in between, to end a request that waits)
 bool linkHttp(const std::string& host, int port, const std::string& method, const std::string& path,
-              const std::string& body, int timeoutMs, int& status, std::string& reply);
+              const std::string& body, int timeoutMs, int& status, std::string& reply,
+              const std::function<void(intptr_t)>& onSocket = {});

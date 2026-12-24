@@ -110,7 +110,8 @@ thread_local std::string t_httpError;
 constexpr int kUsualPort = 7480;   // the remote server's (RemoteServer::start(7480, ...) here and on the phone)
 
 bool linkHttp(const std::string& host, int port, const std::string& method, const std::string& path,
-              const std::string& body, int timeoutMs, int& status, std::string& reply) {
+              const std::string& body, int timeoutMs, int& status, std::string& reply,
+              const std::function<void(intptr_t)>& onSocket) {
     status = 0;
     reply.clear();
     t_httpError.clear();
@@ -127,6 +128,12 @@ bool linkHttp(const std::string& host, int port, const std::string& method, cons
         t_httpError = "no socket: " + std::string(std::strerror(errno));
         return false;
     }
+    // (the caller may cut it from another thread: told of it now, and before it is closed)
+    if (onSocket) onSocket(intptr_t(s));
+    auto closeSocket = [&onSocket](socket_t sock) {
+        if (onSocket) onSocket(-1);
+        ::closeSocket(sock);
+    };
 #ifdef SO_NOSIGPIPE
     int one = 1;
     setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
@@ -315,6 +322,8 @@ LinkClient::LinkClient(std::string configDir, std::function<void()> wake, const 
     if (!configDir.empty()) m_file = configDir + file;
     load();
     m_thread = std::thread([this] { worker(); });
+    m_waitThread = std::thread([this] { waiter(); });
+    m_sendThread = std::thread([this] { sender(); });
     m_browser = std::make_unique<Browser>();
     m_browser->owner = this;
     m_browser->start();
@@ -327,7 +336,12 @@ LinkClient::~LinkClient() {
         m_quit = true;
     }
     m_cv.notify_all();
+    m_waitCv.notify_all();
+    m_sendCv.notify_all();
+    cutWaiting();
     if (m_thread.joinable()) m_thread.join();
+    if (m_waitThread.joinable()) m_waitThread.join();
+    if (m_sendThread.joinable()) m_sendThread.join();
 }
 
 void LinkClient::load() {
@@ -448,9 +462,12 @@ void LinkClient::watch(const std::string& id, bool slow) {
             m_fullLibraryAt = 0;
             m_state = {};
             m_library = {};
+            m_waitWorks = false;
         }
     }
     m_cv.notify_all();
+    m_waitCv.notify_all();
+    cutWaiting();   // (waiting on the one before: the new one is asked at once)
 }
 
 LinkState LinkClient::state() const {
@@ -528,9 +545,18 @@ void LinkClient::command(const std::string& id, const std::string& name, const s
         Job j{Job::Command, "", id, name, value, style};
         j.pos = pos;
         j.dur = dur;
-        m_jobs.push_back(j);
+        // a volume, seek or subtitle delay to the same one not sent yet: this one in its place
+        const bool latestOnly = name == "volume" || name == "seekto" || name == "subdelay";
+        bool replaced = false;
+        if (latestOnly)
+            for (Job& q : m_commands)
+                if (q.id == id && q.name == name) {
+                    q = j;
+                    replaced = true;
+                }
+        if (!replaced) m_commands.push_back(j);
     }
-    m_cv.notify_all();
+    m_sendCv.notify_all();
 }
 
 void LinkClient::browse(const std::string& id, const std::string& key) {
@@ -684,6 +710,69 @@ LinkFile parseFile(const nlohmann::json& e) {
 }
 }  // namespace
 
+namespace {
+// A computer's state (GET state) read into `st`; false: not one
+bool parseLinkState(const std::string& body, LinkState& st) {
+    try {
+        const nlohmann::json j = nlohmann::json::parse(body);
+        st.ok = true;
+        st.closed = j.value("closed", false);
+        st.idle = j.value("idle", true);
+        st.paused = j.value("paused", false);
+        st.muted = j.value("muted", false);
+        st.title = j.value("title", "");
+        st.tv = j.value("tv", "");
+        st.style = j.value("style", "");
+        st.hasSubDelay = j.contains("subDelay") && j["subDelay"].is_number();
+        st.subDelay = st.hasSubDelay ? j["subDelay"].get<double>() : 0.0;
+        st.hasSubFind = j.contains("subFind") && j["subFind"].is_object();
+        st.subFindText = st.hasSubFind ? j["subFind"].value("t", "") : "";
+        st.subFindBusy = st.hasSubFind && j["subFind"].value("busy", false);
+        st.subResults.clear();
+        if (st.hasSubFind && j["subFind"].contains("r") && j["subFind"]["r"].is_array())
+            for (const auto& r : j["subFind"]["r"]) {
+                LinkState::SubResult x;
+                x.id = r.value("id", int64_t(0));
+                x.lang = r.value("lang", "");
+                x.name = r.value("name", "");
+                x.downloads = r.value("dl", int64_t(0));
+                x.match = r.value("match", false);
+                x.done = r.value("done", false);
+                if (x.id) st.subResults.push_back(x);
+            }
+        if (j.contains("nextUp") && j["nextUp"].is_object()) {
+            st.nextUp = j["nextUp"].value("t", "");
+            st.nextUpSecs = j["nextUp"].value("s", -1);
+        }
+        if (j.contains("speed") && j["speed"].is_object()) {
+            st.speed = j["speed"].value("v", 1.0);
+            st.speedText = j["speed"].value("t", "");
+        }
+        if (j.contains("sleep") && j["sleep"].is_object()) {
+            st.sleep = j["sleep"].value("c", -1);
+            st.sleepText = j["sleep"].value("t", "");
+            for (const auto& o : j["sleep"].value("opts", nlohmann::json::array()))
+                if (o.is_string()) st.sleepChoices.push_back(o.get<std::string>());
+            for (const auto& m : j["sleep"].value("m", nlohmann::json::array()))
+                if (m.is_number_integer()) st.sleepMinutes.push_back(m.get<int>());
+            st.sleepLeft = j["sleep"].value("left", 0);
+            if (st.sleepMinutes.size() != st.sleepChoices.size()) st.sleepMinutes.clear();
+        }
+        st.pos = j.value("pos", 0.0);
+        st.dur = j.value("dur", 0.0);
+        st.volume = j.value("vol", 100);
+        for (const char* kind : {"audio", "subs"})
+            for (const auto& t : j.value(kind, nlohmann::json::array()))
+                (std::string(kind) == "audio" ? st.audio : st.subs)
+                    .push_back({t.value("id", int64_t(0)), t.value("t", ""), t.value("s", false)});
+        st.atMs = nowMs();
+    } catch (...) {
+        st.ok = false;
+    }
+    return st.ok;
+}
+}  // namespace
+
 // The computer's state and library, read now (the one whose page is open)
 void LinkClient::refresh(const std::string& id) {
     std::string host, token;
@@ -693,62 +782,7 @@ void LinkClient::refresh(const std::string& id) {
     std::string body;
     LinkState st;
     if (linkHttp(host, port, "GET", "/" + token + "/state", "", 2000, status, body) && status == 200) {
-        try {
-            const nlohmann::json j = nlohmann::json::parse(body);
-            st.ok = true;
-            st.closed = j.value("closed", false);
-            st.idle = j.value("idle", true);
-            st.paused = j.value("paused", false);
-            st.muted = j.value("muted", false);
-            st.title = j.value("title", "");
-            st.tv = j.value("tv", "");
-            st.style = j.value("style", "");
-            st.hasSubDelay = j.contains("subDelay") && j["subDelay"].is_number();
-            st.subDelay = st.hasSubDelay ? j["subDelay"].get<double>() : 0.0;
-            st.hasSubFind = j.contains("subFind") && j["subFind"].is_object();
-            st.subFindText = st.hasSubFind ? j["subFind"].value("t", "") : "";
-            st.subFindBusy = st.hasSubFind && j["subFind"].value("busy", false);
-            st.subResults.clear();
-            if (st.hasSubFind && j["subFind"].contains("r") && j["subFind"]["r"].is_array())
-                for (const auto& r : j["subFind"]["r"]) {
-                    LinkState::SubResult x;
-                    x.id = r.value("id", int64_t(0));
-                    x.lang = r.value("lang", "");
-                    x.name = r.value("name", "");
-                    x.downloads = r.value("dl", int64_t(0));
-                    x.match = r.value("match", false);
-                    x.done = r.value("done", false);
-                    if (x.id) st.subResults.push_back(x);
-                }
-            if (j.contains("nextUp") && j["nextUp"].is_object()) {
-                st.nextUp = j["nextUp"].value("t", "");
-                st.nextUpSecs = j["nextUp"].value("s", -1);
-            }
-            if (j.contains("speed") && j["speed"].is_object()) {
-                st.speed = j["speed"].value("v", 1.0);
-                st.speedText = j["speed"].value("t", "");
-            }
-            if (j.contains("sleep") && j["sleep"].is_object()) {
-                st.sleep = j["sleep"].value("c", -1);
-                st.sleepText = j["sleep"].value("t", "");
-                for (const auto& o : j["sleep"].value("opts", nlohmann::json::array()))
-                    if (o.is_string()) st.sleepChoices.push_back(o.get<std::string>());
-                for (const auto& m : j["sleep"].value("m", nlohmann::json::array()))
-                    if (m.is_number_integer()) st.sleepMinutes.push_back(m.get<int>());
-                st.sleepLeft = j["sleep"].value("left", 0);
-                if (st.sleepMinutes.size() != st.sleepChoices.size()) st.sleepMinutes.clear();
-            }
-            st.pos = j.value("pos", 0.0);
-            st.dur = j.value("dur", 0.0);
-            st.volume = j.value("vol", 100);
-            for (const char* kind : {"audio", "subs"})
-                for (const auto& t : j.value(kind, nlohmann::json::array()))
-                    (std::string(kind) == "audio" ? st.audio : st.subs)
-                        .push_back({t.value("id", int64_t(0)), t.value("t", ""), t.value("s", false)});
-            st.atMs = nowMs();
-        } catch (...) {
-            st.ok = false;
-        }
+        parseLinkState(body, st);
     }
     LinkLibrary lib;
     // the whole library (a phone's Photos and Music: thousands of entries) when the page opens and
@@ -966,6 +1000,150 @@ void LinkClient::readRecentsSoon() {
     m_cv.notify_all();
 }
 
+namespace {
+void shutSocket(intptr_t s) {
+#ifdef _WIN32
+    ::shutdown(socket_t(s), SD_BOTH);
+#else
+    ::shutdown(socket_t(s), SHUT_RDWR);
+#endif
+}
+}  // namespace
+
+void LinkClient::cutWaiting() {
+    std::lock_guard<std::mutex> lock(m_waitSockMutex);
+    if (m_waitSock >= 0) shutSocket(m_waitSock);
+}
+
+void LinkClient::waiter() {
+    uint64_t has = 0, libHas = 0;
+    std::string from, lastKey;
+    for (;;) {
+        std::string id;
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            m_waitCv.wait(lock, [&] { return m_quit || (!m_watch.empty() && !m_noWaiting.count(m_watch)); });
+            if (m_quit) return;
+            id = m_watch;
+        }
+        if (id != from) {
+            from = id;
+            has = libHas = 0;
+            lastKey.clear();
+        }
+        std::string host, token;
+        int port = 0;
+        if (!target(id, host, port, token)) {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            m_waitCv.wait_for(lock, std::chrono::seconds(1), [&] { return m_quit || m_watch != id; });
+            continue;
+        }
+        const uint64_t t0 = nowMs();
+        int status = 0;
+        std::string body;
+        const bool ok = linkHttp(host, port, "GET", "/" + token + "/state?w=" + std::to_string(has), "", 15000, status, body,
+                                 [this, &id](intptr_t sock) {
+                                     {
+                                         std::lock_guard<std::mutex> lock(m_waitSockMutex);
+                                         m_waitSock = sock;
+                                     }
+                                     bool stale = false;   // (quitting, or another one watched, since)
+                                     if (sock >= 0) {
+                                         std::lock_guard<std::mutex> lock(m_mutex);
+                                         stale = m_quit || m_watch != id;
+                                     }
+                                     if (stale) shutSocket(sock);
+                                 });
+        const uint64_t took = nowMs() - t0;
+        uint64_t ver = 0, libVer = 0, age = 0, waited = 0;
+        LinkState st;
+        if (ok && status == 200 && parseLinkState(body, st)) {
+            try {
+                const nlohmann::json j = nlohmann::json::parse(body);
+                ver = j.value("sv", uint64_t(0));
+                libVer = j.value("lv", uint64_t(0));
+                age = j.value("age", uint64_t(0));
+                waited = j.value("wt", uint64_t(0));
+            } catch (...) {
+            }
+        }
+        if (!ok || status != 200 || !st.ok) {   // (the worker says whether it is there)
+            std::unique_lock<std::mutex> lock(m_mutex);
+            if (m_waitingOn == id) m_waitWorks = false;
+            m_waitCv.wait_for(lock, std::chrono::seconds(1), [&] { return m_quit || m_watch != id; });
+            continue;
+        }
+        if (ver == 0) {   // an older Tolga Player there: the worker reads it every 850 ms, as before
+            std::fprintf(stderr, "[link] %s answers the state at once (an older Tolga Player): read every 850 ms\n",
+                         id.substr(0, 8).c_str());
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_noWaiting.insert(id);
+            m_waitWorks = false;
+            continue;
+        }
+        bool libraryChanged = false;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_watch != id) continue;
+            st.atMs = nowMs();
+            m_state = st;
+            m_waitingOn = id;
+            m_waitWorks = true;
+            if (libHas != 0 && libVer != libHas) libraryChanged = m_libraryChanged = true;
+        }
+        // what changed, how long after it changed there (the time going on and the lists aside)
+        std::string key = body;
+        for (const char* field : {"\"age\":", "\"wt\":", "\"pos\":", "\"sv\":", "\"lv\":"}) {
+            const size_t at = key.find(field);
+            if (at == std::string::npos) continue;
+            size_t end = at + std::strlen(field);
+            while (end < key.size() && key[end] != ',' && key[end] != '}') ++end;
+            if (end < key.size() && key[end] == ',') ++end;
+            key.erase(at, end - at);
+        }
+        // (the way there and back: what the request took less what it waited there)
+        const uint64_t net = took > waited ? took - waited : 0;
+        if (has != 0 && key != lastKey)
+            std::fprintf(stderr, "[link] %s's state changed: here about %llu ms after it changed there (network %llu ms there and back)\n",
+                         id.substr(0, 8).c_str(), (unsigned long long)(age + net / 2), (unsigned long long)net);
+        lastKey = std::move(key);
+        has = ver;
+        libHas = libVer;
+        if (libraryChanged) m_cv.notify_all();
+        if (m_wake) m_wake();
+    }
+}
+
+void LinkClient::sender() {
+    for (;;) {
+        Job job;
+        size_t behind = 0;
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            m_sendCv.wait(lock, [&] { return m_quit || !m_commands.empty(); });
+            if (m_quit) return;
+            job = m_commands.front();
+            m_commands.pop_front();
+            behind = m_commands.size();
+        }
+        std::string host, token;
+        int port = 0;
+        if (!target(job.id, host, port, token)) continue;
+        std::string body = "c=" + urlEncode(job.name) + "&v=" + urlEncode(job.value);
+        char num[64];
+        if (job.pos >= 0) { std::snprintf(num, sizeof num, "%.3f", job.pos); body += "&p=" + std::string(num); }
+        if (job.dur > 0) { std::snprintf(num, sizeof num, "%.3f", job.dur); body += "&d=" + std::string(num); }
+        if (!job.style.empty()) body += "&o=" + urlEncode(job.style);
+        const uint64_t t0 = nowMs();
+        int status = 0;
+        std::string reply;
+        const bool ok = linkHttp(host, port, "POST", "/" + token + "/cmd", body, 3000, status, reply) && status == 204;
+        std::fprintf(stderr, "[link] %s %s: %s in %llu ms%s\n", job.name.c_str(), job.value.c_str(),
+                     ok ? "delivered" : "not delivered", (unsigned long long)(nowMs() - t0),
+                     behind ? (" (" + std::to_string(behind) + " more waiting)").c_str() : "");
+    }
+}
+
 void LinkClient::worker() {
     uint64_t lastRefresh = 0, lastCheck = 0, lastRecents = 0, watchEvery = 850, lastAlive = 0;
     std::string alive;
@@ -976,7 +1154,7 @@ void LinkClient::worker() {
         {
             std::unique_lock<std::mutex> lock(m_mutex);
             m_cv.wait_for(lock, std::chrono::milliseconds(!m_alive.empty() ? 500 : m_watch.empty() || m_watchSlow ? 3000 : 900),
-                          [&] { return m_quit || !m_jobs.empty() || m_checkSoon || m_watchChanged || m_recentsSoon; });
+                          [&] { return m_quit || !m_jobs.empty() || m_checkSoon || m_watchChanged || m_recentsSoon || m_libraryChanged; });
             if (m_quit) return;
             if (m_watchChanged) {
                 m_watchChanged = false;
@@ -996,7 +1174,15 @@ void LinkClient::worker() {
                 haveJob = true;
             }
             watching = m_watch;
-            watchEvery = m_watchSlow ? 5000 : 850;
+            // (the waiter has its state as it changes: read here for its lists and whether it
+            // answers, less often; at once when its lists changed)
+            const bool waits = m_waitWorks && m_waitingOn == m_watch;
+            watchEvery = m_watchSlow ? 5000 : waits ? 3000 : 850;
+            if (m_libraryChanged) {
+                m_libraryChanged = false;
+                if (lastRefresh + 400 < nowMs()) lastRefresh = 0;
+                if (lastRecents + 1500 < nowMs()) lastRecents = 0;
+            }
             alive = m_alive;
         }
         if (haveJob && job.kind == Job::Pair) {

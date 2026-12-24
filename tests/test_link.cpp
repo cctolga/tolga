@@ -5,6 +5,11 @@
 #include "RemoteServer.h"
 
 #include <chrono>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <thread>
@@ -81,6 +86,41 @@ int main() {
         CHECK(!lc.takeLicense(key, from));   // (taken once)
     }
     srv.setLicenseKey("");
+
+    std::printf("the watched computer's state: here as soon as it changes there\n");
+    {
+        srv.setState(R"({"idle":false,"paused":false,"pos":5.0,"dur":100.0,"title":"Film","vol":50})");
+        auto lc = std::make_unique<LinkClient>(cfg, [] {});
+        lc->watch(id);
+        CHECK(waitFor([&] { return lc->state().ok && lc->state().title == "Film"; }, 10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));   // (the waiter waits now)
+        const auto t0 = std::chrono::steady_clock::now();
+        srv.setState(R"({"idle":false,"paused":true,"pos":5.4,"dur":100.0,"title":"Film","vol":50})");
+        CHECK(waitFor([&] { return lc->state().paused; }, 5));
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("  (here after %lld ms)\n", (long long)ms);
+        CHECK(ms < 400);   // (the worker alone reads it every 850 ms or so)
+
+        std::printf("  volumes sent while one is on its way: the last one comes, in order\n");
+        srv.takeCommands();
+        for (int v = 1; v <= 30; ++v) lc->command(id, "volume", std::to_string(v));
+        lc->command(id, "toggle", "");
+        std::vector<RemoteCommand> got;
+        waitFor([&] {
+            for (auto& c : srv.takeCommands()) got.push_back(c);
+            return !got.empty() && got.back().name == "toggle";
+        }, 5);
+        CHECK(!got.empty() && got.back().name == "toggle");
+        CHECK(got.size() >= 2 && got[got.size() - 2].name == "volume" && got[got.size() - 2].value == "30");
+        CHECK(got.size() < 30);
+
+        std::printf("  closed while it waits: at once\n");
+        const auto c0 = std::chrono::steady_clock::now();
+        lc.reset();
+        const auto cms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - c0).count();
+        std::printf("  (closed in %lld ms)\n", (long long)cms);
+        CHECK(cms < 1000);
+    }
 
     std::printf("taken off while the computer answers: it is told at once\n");
     {
