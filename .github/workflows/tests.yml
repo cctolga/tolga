@@ -1,5 +1,6 @@
 # The tests in tests/ (the phone remote's server, the phone's link to the computer, the
-# updater's check of a download), on every push and pull request.
+# updater's check of a download), on every push and pull request. On Linux only: GitHub's macOS
+# runners were too often not to be had; on the Mac they are run by hand (docs/release-signing.md).
 name: Tests
 
 on:
@@ -13,11 +14,7 @@ permissions:
 
 jobs:
   tests:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - name: Build
