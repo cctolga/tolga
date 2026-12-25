@@ -1363,7 +1363,10 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             const bool canContinue = !lib.now.key.empty() || !ownKey.empty();
             // its lines: sound and subtitles (when there is a choice), speed (not on a TV), sleep timer
             const bool hasSpeed = !tv && !ls.speedText.empty(), hasSleep = !ls.sleepChoices.empty();
-            const int nLines = int(ls.audio.size() > 1) + int(!ls.subs.empty()) + int(hasSpeed) + int(hasSleep);
+            // Subtitles: also with none in the film, when the computer can look for some online
+            // (a phone's own film played there has none in it, often)
+            const bool hasSubs = !ls.subs.empty() || ls.hasSubFind;
+            const int nLines = int(ls.audio.size() > 1) + int(hasSubs) + int(hasSpeed) + int(hasSleep);
             const float lineH = wide ? 46.0f : 54.0f;
             float padH, cardH;
             if (wide) {
@@ -1597,7 +1600,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 // (two to a row)
                 std::vector<std::tuple<const char*, std::string, int>> chips;
                 if (ls.audio.size() > 1) chips.emplace_back(T("Audio"), audioNow, 1);
-                if (!ls.subs.empty()) chips.emplace_back(T("Subtitles"), subsNow, 2);
+                if (hasSubs) chips.emplace_back(T("Subtitles"), subsNow, 2);
                 if (hasSpeed) chips.emplace_back(T("Speed"), ls.speedText, 3);
                 if (hasSleep) chips.emplace_back(T("Sleep Timer"), sleepNowText(ls), 4);
                 const float gap = 10.0f, cw = chips.size() > 1 ? (xR - xL - gap) * 0.5f : xR - xL;
@@ -1623,8 +1626,8 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 }
                 cy += 52;
             } else {
-                if (ls.audio.size() > 1) line(T("Audio"), audioNow, 1, ls.subs.empty() && !hasSpeed && !hasSleep);
-                if (!ls.subs.empty()) line(T("Subtitles"), subsNow, 2, !hasSpeed && !hasSleep);
+                if (ls.audio.size() > 1) line(T("Audio"), audioNow, 1, !hasSubs && !hasSpeed && !hasSleep);
+                if (hasSubs) line(T("Subtitles"), subsNow, 2, !hasSpeed && !hasSleep);
                 if (hasSpeed) line(T("Speed"), ls.speedText, 3, !hasSleep);
                 if (hasSleep) line(T("Sleep Timer"), sleepNowText(ls), 4, true);
             }
