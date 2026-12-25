@@ -1,6 +1,8 @@
 {
   "@name": "Türkçe",
   "Files, AirDrop, Share": "Dosyalar, AirDrop, Paylaş",
+  "Tap Files to open a video.": "Bir video açmak için Dosyalar'a dokunun.",
+  "Or send one here with AirDrop or Share.": "Ya da AirDrop veya Paylaş ile buraya gönderin.",
   "Preparing for {}...": "{} için hazırlanıyor...",
   "Connecting to {}": "{} cihazına bağlanılıyor",
   "Pairing with {}": "{} ile eşleştiriliyor",

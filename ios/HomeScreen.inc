@@ -634,17 +634,12 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
     std::string open;          // tapped: opened after the drawing
     const HomeRow* removeIt = nullptr;
 
-    // ---- nothing yet: how files come in
+    // ---- nothing yet: how files come in (Files, at the top, opens them: no second button for it)
     if (all.empty() && computers.empty()) {
         const float cy = std::max(y + 120.0f, size.y * 0.42f);
-        centeredText(dl, ImVec2((L + R) * 0.5f, cy - 30), kGrey, T("Files, AirDrop, Share"), 16.0f);
-        const char* label = T("Open File...");
-        const float bw = std::min(W, textW(label, 17.0f) + 56.0f);
-        const ImVec2 ba((L + R - bw) * 0.5f, cy), bb(ba.x + bw, cy + 52);
-        dl->AddRectFilled(ba, bb, kTeal, 26.0f);
-        centeredText(dl, ImVec2((ba.x + bb.x) * 0.5f, (ba.y + bb.y) * 0.5f), kTealInk, label, 17.0f);
-        if (live && tapped(ba, bb)) openPicker();
-        y = cy + 80.0f;
+        centeredText(dl, ImVec2((L + R) * 0.5f, cy), kGrey, T("Tap Files to open a video."), 16.0f);
+        centeredText(dl, ImVec2((L + R) * 0.5f, cy + 24), kGrey, T("Or send one here with AirDrop or Share."), 14.0f);
+        y = cy + 70.0f;
     }
 
     // ---- the film left halfway
