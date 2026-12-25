@@ -97,6 +97,20 @@ int main() {
     const std::string movies = keyOf(body, "Movies");
     CHECK(!movies.empty());
     CHECK_EQ(httpGet(port, base + "/browse/" + movies, &body), 200);
+    {   // keys from an earlier run (another server, nothing listed yet): a folder inside isn't
+        // known until its shared folder is listed; the shared folder itself is found again
+        RemoteServer again;
+        CHECK(again.start(0, tok, [] {}, err));
+        again.setSharedFolders({{"Movies", (dir / "Movies").string()}});
+        const std::string inside = keyOf(body, "Inside");
+        CHECK(!inside.empty());
+        CHECK_EQ(httpGet(again.port(), base + "/browse/" + inside), 404);
+        std::string b;
+        CHECK_EQ(httpGet(again.port(), base + "/browse/" + movies, &b), 200);
+        CHECK(b.find("\"film.mkv\"") != std::string::npos);
+        CHECK_EQ(httpGet(again.port(), base + "/browse/" + inside), 200);   // (listed now)
+        again.stop();
+    }
     CHECK(body.find("\"film.mkv\"") != std::string::npos);
     CHECK(body.find("\"Inside\"") != std::string::npos);
     CHECK(body.find("\"LinkInside\"") != std::string::npos);   // (a link that stays inside)

@@ -484,9 +484,20 @@ std::string RemoteServer::browse(const std::string& key) {
         roots = m_roots;
         if (!key.empty()) {
             const auto it = m_folderKeys.find(key);
-            if (it == m_folderKeys.end()) return {};
-            path = it->second;
+            if (it != m_folderKeys.end()) path = it->second;
         }
+    }
+    if (!key.empty() && path.empty()) {
+        // A key from an earlier run (the phone keeps them; this side knows only what it listed
+        // since it started): one of the shared folders themselves is found by its key again
+        // (it is made from the path). A folder inside them has to be opened from above again.
+        for (const auto& [n, p] : roots)
+            if (pathKey(p) == key) path = p;
+        if (path.empty()) {
+            std::fprintf(stderr, "[remote] a folder asked for that wasn't listed since this started (an older key): not found\n");
+            return {};
+        }
+        std::fprintf(stderr, "[remote] a shared folder asked for by its key from before: %s\n", path.c_str());
     }
     nlohmann::json entries = nlohmann::json::array();
     std::map<std::string, std::string> folders, files;
