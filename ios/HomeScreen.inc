@@ -636,7 +636,7 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
 
     // ---- nothing yet: how files come in (Files, at the top, opens them: no second button for it)
     if (all.empty() && computers.empty()) {
-        const float cy = std::max(y + 120.0f, size.y * 0.42f);
+        const float cy = y + 50.0f;   // (under the title: nothing else above it)
         centeredText(dl, ImVec2((L + R) * 0.5f, cy), kGrey, T("Tap Files to open a video."), 16.0f);
         centeredText(dl, ImVec2((L + R) * 0.5f, cy + 24), kGrey, T("Or send one here with AirDrop or Share."), 14.0f);
         y = cy + 70.0f;

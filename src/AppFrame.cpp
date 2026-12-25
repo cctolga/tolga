@@ -644,10 +644,11 @@ OverlayActions App::drawFrame() {
         }
         overlay.setCustomChrome(chrome::customFrame(), (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
     }
-    // the idle screen a little see-through (macOS through Metal; Windows and Linux where the
-    // window was made with alpha; TOLGA_SEE_THROUGH=0: not)
-    static const bool seeThroughOff = [] { const char* v = std::getenv("TOLGA_SEE_THROUGH"); return v && *v == '0'; }();
-    const bool seeThrough = st.idle && !seeThroughOff &&
+    // the idle screen solid (what is behind the window showing through looked like smudges);
+    // TOLGA_SEE_THROUGH=1: a little see-through again (macOS through Metal; Windows and Linux
+    // where the window was made with alpha)
+    static const bool seeThroughOn = [] { const char* v = std::getenv("TOLGA_SEE_THROUGH"); return v && *v == '1'; }();
+    const bool seeThrough = st.idle && seeThroughOn &&
                             (macMetalActive() || (SDL_GetWindowFlags(window) & SDL_WINDOW_TRANSPARENT) != 0);
     overlay.setSeeThrough(seeThrough);
     renderer.setSeeThrough(seeThrough);

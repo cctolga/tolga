@@ -159,22 +159,15 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
     const std::vector<HomeItem>& items = m_home.recent;
     const bool empty = items.empty() && m_continueName.empty() && m_home.phones.empty();
 
-    if (empty) {   // nothing yet: how files come in
-        const float cy = std::max(y + 60.0f, pageTop + pageH * 0.36f) - pageTop + y0;
-        const char* hint = T("Drop a video here, or");
-        const ImVec2 hs = font->CalcTextSizeA(15.0f, FLT_MAX, 0, hint);
-        pd->AddText(font, 15.0f, {c.x - hs.x * 0.5f, cy - 34}, TC(255, 255, 255, 130), hint);
-        const char* label = T("Open File...");
-        const float bw = font->CalcTextSizeA(16.0f, FLT_MAX, 0, label).x + 56.0f;
-        const ImVec2 ba{c.x - bw * 0.5f, cy}, bb{ba.x + bw, cy + 46};
-        ImGui::SetCursorScreenPos(ba);
-        if (ImGui::InvisibleButton("##homeopen", {bw, 46})) out.openFile = true;
-        const bool h = ImGui::IsItemHovered();
-        if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        pd->AddRectFilled(ba, bb, h ? TC(70, 225, 218, 255) : teal, 23.0f);
-        const ImVec2 lsz = font->CalcTextSizeA(16.0f, FLT_MAX, 0, label);
-        bold(pd, 16.0f, {c.x - lsz.x * 0.5f, cy + (46 - lsz.y) * 0.5f}, tealInk, label);
-        y = cy + 80.0f;
+    if (empty) {   // nothing yet: how files come in (Files, at the top, opens them: no second button for it)
+        const float cy = y + 36.0f;   // (under the title: nothing else above it)
+        auto centered = [&](float yy, float sz, const char* t) {
+            const ImVec2 ts = font->CalcTextSizeA(sz, FLT_MAX, 0, t);
+            pd->AddText(font, sz, {c.x - ts.x * 0.5f, yy}, grey, t);
+        };
+        centered(cy, 16.0f, T("Click Files to open a video."));
+        centered(cy + 26, 14.0f, T("Or drop one here."));
+        y = cy + 90.0f;
     }
 
     // ---- the film left halfway: its picture beside what it is (a narrow window: above it)

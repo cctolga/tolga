@@ -81,6 +81,8 @@ FetchContent_MakeAvailable(json)
 
 # ---------------------------------------------------------------- translations (as the desktop app)
 file(GLOB _lang_files CONFIGURE_DEPENDS ${TOLGA_ROOT}/resources/lang/*.json)
+# (an edited translation builds them in again: CMake runs again when one of them changes)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_lang_files})
 set(_lang_inc "")
 foreach(_f ${_lang_files})
   get_filename_component(_code ${_f} NAME_WE)

@@ -146,11 +146,11 @@ std::optional<int> App::init(int argc, char** argv) {
 #endif
     const char* glslVersion = nullptr;
     std::string glError;
-    // Linux draws its own frame; a transparent window lets it round the corners. Windows and
-    // Linux: the idle screen is drawn a little see-through then (macOS does it through Metal). If
+    // Linux draws its own frame; a transparent window lets it round the corners. The idle screen
+    // is solid; TOLGA_SEE_THROUGH=1: a little see-through (macOS does it through Metal). If
     // no GL config with alpha is there, the same again without (square corners, opaque).
 #ifdef _WIN32
-    const bool wantTransparent = !std::getenv("TOLGA_SEE_THROUGH") || *std::getenv("TOLGA_SEE_THROUGH") != '0';
+    const bool wantTransparent = std::getenv("TOLGA_SEE_THROUGH") && *std::getenv("TOLGA_SEE_THROUGH") == '1';   // (solid by default)
 #else
     const bool wantTransparent = chrome::customFrame();
 #endif
