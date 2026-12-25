@@ -114,8 +114,10 @@
   .mac { position: absolute; left: 0; bottom: 0; width: 58%; aspect-ratio: 640 / 416; border-radius: 12px; overflow: hidden;
          background: #0a0a0d; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 40px 70px -18px rgba(0,0,0,.75); }
   /* the iPhone in front, the computer's remote */
-  .phone { position: absolute; right: 5%; bottom: 0; width: 19%; aspect-ratio: 645 / 1398; border-radius: 18% / 8.3%;
-           padding: 2.2%; background: #0b0c0f; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 30px 60px -16px rgba(0,0,0,.7); }
+  /* (an iPhone's own shape, 71.6 x 147.6 mm, with a thin edge round its screen: a padding in % is
+     of the stage's width, so 0.67% is 3.5% of the phone's) */
+  .phone { position: absolute; right: 5%; bottom: 0; width: 19%; aspect-ratio: 716 / 1476; border-radius: 17% / 8.2%;
+           padding: .67%; background: #0b0c0f; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 30px 60px -16px rgba(0,0,0,.7); }
   .phone img { display: block; width: 100%; height: 100%; border-radius: 15% / 7%; object-fit: cover; }
   .hero .actions .button.soon { font-size: 15px; padding: 12px 18px; }
   .mac .app { display: block; width: 100%; height: 100%;
@@ -257,7 +259,7 @@
   .dev-mac img { border-radius: 9px; }
   .dev-mac { left: 4%; top: 53.6%; width: 32%; aspect-ratio: 1600 / 900; border-radius: 9px; background: #000;
              box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 30px 60px -18px rgba(0,0,0,.8); }
-  .dev-phone { left: 82%; top: 54%; width: 9.8%; aspect-ratio: 645 / 1398; padding: .55%; border-radius: 18% / 8.3%; background: #000;
+  .dev-phone { left: 82%; top: 54%; width: 9.8%; aspect-ratio: 716 / 1476; padding: .34%; border-radius: 17% / 8.2%; background: #000;
                box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 26px 50px -16px rgba(0,0,0,.8); }
   .dev-phone img { border-radius: 15% / 7%; }
   .dev .name { position: absolute; left: 0; right: 0; top: calc(100% + 10px); text-align: center; font-size: 14px; color: var(--dim); white-space: nowrap; }
