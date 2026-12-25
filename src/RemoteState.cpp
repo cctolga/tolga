@@ -122,6 +122,10 @@ void updatePhoneRemote(RemoteServer& remote, Overlay& overlay, MpvPlayer& player
     j["audio"] = audio;
     j["subs"] = subs;
     j["subDelay"] = ps.subDelay;   // (the phone's ruler on its Subtitles page)
+    if (!tv) {   // how they look here: size, color, outline or box, how high (a TV has its own)
+        const Overlay::SubStyle& s = overlay.subStyle();
+        j["subStyle"] = {s.size, s.color, s.box, s.pos};
+    }
     j["subFind"] = nlohmann::json::object();   // (an empty one: this computer can be asked)
     if (!g_subNote.empty() && (g_subNoteBusy || SDL_GetTicks() - g_subNoteAt < 20000))
         j["subFind"] = {{"t", g_subNote}, {"busy", g_subNoteBusy}};

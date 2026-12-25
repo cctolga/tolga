@@ -233,6 +233,12 @@ struct State {
     std::string nextUpGone;           // the computer's next-episode card answered here (computer|title): hidden
     Uint64 nextUpSince = 0;           // (when it showed: a log line once)
     int64_t compSubPicked = 0;        // the result picked: back to the subtitles once it is added
+    // while something plays there the page is its remote alone; its folders and recent files are
+    // a page of their own (Files): a finger scrolling them can't leave the remote by a slip
+    bool compFiles = false;
+    // the computer's subtitle style as set here (size, color, box, position), shown till it says it back
+    int compStyle[4] = {1, 0, 0, 0};
+    Uint64 compStyleAt = 0;
     double compSeekTo = 0.0;
     int compVolume = 0;
     Uint64 compVolumeAt = 0;
@@ -1513,6 +1519,7 @@ void linkPaired(const std::string& id) {
     g->panel = 0;   // (its page is a screen of its own)
     g->folderStack.clear();
     g->compSub = 0;
+    g->compFiles = false;
     g->compScroll = 0.0f;
 }
 
@@ -1706,6 +1713,7 @@ void tickLink(Uint64 now) {
             g->autoRemoteFor = watch;
             g->compScroll = 0.0f;
             g->compSub = 0;
+            g->compFiles = false;
             g->folderStack.clear();
         }
         // opened by itself and it stopped there (nothing else done on the page): back home

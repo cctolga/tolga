@@ -428,6 +428,14 @@ int App::run(int argc, char** argv) {
                         setPhoneSubtitleNote(T("Downloading..."), true);
                     }
                 }
+                else if (c.name == "substyle") {   // the phone's Style rows: "size,color,box,pos"
+                    Overlay::SubStyle s = overlay.subStyle();
+                    if (std::sscanf(c.value.c_str(), "%d,%d,%d,%d", &s.size, &s.color, &s.box, &s.pos) == 4) {
+                        overlay.setSubStyle(s);
+                        act.setSubStyle = true;
+                        std::fprintf(stderr, "[remote] subtitle style from the phone: %s\n", c.value.c_str());
+                    }
+                }
                 else if (c.name == "subdelay") {   // the phone's ruler (seconds, + later)
                     const double d = std::clamp(v, -60.0, 60.0);
                     std::fprintf(stderr, "[remote] subtitle delay %+.2f s (from the phone)\n", d);

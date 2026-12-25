@@ -102,6 +102,8 @@ struct LinkState {           // what the computer's player is doing (its remote'
     int volume = 100;
     std::vector<LinkTrack> audio, subs;
     double subDelay = 0.0;           // its subtitles' delay (seconds, + later); hasSubDelay: said (newer computers)
+    bool hasSubStyle = false;        // how its subtitles look (newer computers; not while on a TV):
+    int subStyle[4] = {1, 0, 0, 0};  //   size 0-3 (80/100/125/150%), color 0-1, box 0-1, position 0-1
     bool hasSubDelay = false;
     // its search on OpenSubtitles for this phone ("subsearch", then "subdl" with a result's id):
     // how it goes (in the computer's language; "" none lately) and what it found

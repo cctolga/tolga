@@ -974,6 +974,9 @@ void folderPlay(const std::string& id, const LinkFolder& f, size_t index, Uint64
     const LinkFolder::Entry& e = f.entries[index];
     if (g->linkOnComputer) {
         g->link->command(id, "open", e.key);
+        g->folderStack.clear();   // (back to the remote: it plays there now)
+        g->compFiles = false;
+        g->compScroll = 0.0f;
         return;
     }
     LinkFile file;
@@ -1016,9 +1019,13 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
     chevron(dl, ImVec2(L + 4, barY + 24), -1, 0, kTeal);
     folderReset(id);
     const bool inFolder = !g->compSub && !g->folderStack.empty();
+    // something plays there: the page is its remote; its folders and files are a page of their own
+    const bool playingThere = ls.ok && lib.hasNow;
+    if (ls.ok && !playingThere) g->compFiles = false;   // (the next film there opens on its remote again)
+    const bool filesPage = playingThere && g->compFiles && !g->compSub && !inFolder;
     const char* subPage = g->compSub == 1 ? T("Audio") : g->compSub == 2 ? T("Subtitles")
                         : g->compSub == 3 ? T("Speed") : g->compSub == 4 ? T("Sleep Timer") : g->compSub == 5 ? "OpenSubtitles"
-                        : inFolder ? g->folderStack.back().second.c_str() : nullptr;
+                        : inFolder ? g->folderStack.back().second.c_str() : filesPage ? T("Files") : nullptr;
     boldText(dl, 22.0f, ImVec2(L + 26, barY + (subPage ? 12 : 4)), kWhite,
              fitText(subPage ? std::string(subPage) : c.name, 22.0f, R - L - 30).c_str());
     if (!subPage) {
@@ -1033,6 +1040,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
         if (g->compSub == 5) g->compSub = 2;   // (the results: back to the subtitles)
         else if (g->compSub) g->compSub = 0;
         else if (inFolder) folderBack(id);
+        else if (filesPage) g->compFiles = false;   // (back to the remote)
         else g->linkPage.clear();
         g->compScroll = 0.0f;
         return;
@@ -1174,6 +1182,56 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 g->compScroll = 0.0f;
             }
             y += rowH + 20.0f;
+        }
+        // how they look on the computer: size, color, outline or a box, how high (as its own
+        // Subtitles panel has them); a tap sends all four, shown here till the computer says it back
+        if (g->compSub == 2 && ls.hasSubStyle) {
+            const Uint64 nowMs = SDL_GetTicks();
+            if (g->compStyleAt && nowMs - g->compStyleAt > 2500) g->compStyleAt = 0;
+            int* style = g->compStyleAt ? g->compStyle : const_cast<int*>(ls.subStyle);
+            static const char* const kSizes[] = {"80%", "100%", "125%", "150%"};
+            static const char* const kColors[] = {"White", "Yellow"};
+            static const char* const kBacks[] = {"Outline", "Box"};
+            static const char* const kPlaces[] = {"Bottom", "Higher"};
+            struct Row { const char* title; const char* const* labels; int count; bool translate; };
+            const Row rows[4] = {{"Size", kSizes, 4, false}, {"Color", kColors, 2, true},
+                                 {"Background", kBacks, 2, true}, {"Position", kPlaces, 2, true}};
+            dl->AddText(ImGui::GetFont(), 16.0f, ImVec2(L, y + 8), kWhite, T("Style"));
+            y += 36.0f;
+            const float rowH = 74.0f;
+            dl->AddRectFilled(ImVec2(L, y), ImVec2(R, y + rowH * 4 + 8), kCard, 16.0f);
+            y += 8.0f;
+            int changed = -1, value = 0;
+            for (int r = 0; r < 4; ++r) {
+                dl->AddText(ImGui::GetFont(), 13.5f, ImVec2(L + 16, y + 6), kGrey, T(rows[r].title));
+                const ImVec2 sa(L + 12, y + 28), sb(R - 12, y + 66);
+                dl->AddRectFilled(sa, sb, kCardHi, 10.0f);
+                const float segW = (sb.x - sa.x - 6) / float(rows[r].count);
+                for (int i = 0; i < rows[r].count; ++i) {
+                    const ImVec2 oa(sa.x + 3 + segW * i, sa.y + 3), ob(oa.x + segW, sb.y - 3);
+                    const bool on = style[r] == i;
+                    if (on) dl->AddRectFilled(oa, ob, IM_COL32(72, 72, 80, 255), 8.0f);
+                    const char* label = rows[r].translate ? T(rows[r].labels[i]) : rows[r].labels[i];
+                    centeredText(dl, ImVec2((oa.x + ob.x) * 0.5f, (oa.y + ob.y) * 0.5f), on ? kWhite : kGrey, label, 14.5f);
+                    if (tap && !on && inRect(io.MouseClickedPos[0], oa, ob)) {
+                        changed = r;
+                        value = i;
+                    }
+                }
+                y += rowH;
+            }
+            if (changed >= 0) {
+                if (style != g->compStyle) std::copy(ls.subStyle, ls.subStyle + 4, g->compStyle);
+                g->compStyle[changed] = value;
+                g->compStyleAt = nowMs;
+                char v[32];
+                std::snprintf(v, sizeof v, "%d,%d,%d,%d", g->compStyle[0], g->compStyle[1], g->compStyle[2], g->compStyle[3]);
+                std::fprintf(stderr, "[link] substyle %s\n", v);
+                g->link->command(id, "substyle", v);
+                hapticTick();
+            }
+            if (g->compStyleAt) g->drawFrames = std::max(g->drawFrames, 2);
+            y += 28.0f;
         }
         if (g->compSub == 2 && ls.hasSubDelay) {
             constexpr float kGap = 9.0f;
@@ -1348,8 +1406,10 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
         }
         y += 20.0f;
     } else {
-        // ---- what plays there: a small remote
-        if (ls.ok && lib.hasNow) {
+        // ---- what plays there: a small remote (the page is that alone; Files under it)
+        if (filesPage) {
+            // (its folders and files below: the remote is a tap on back away)
+        } else if (ls.ok && lib.hasNow) {
             const double pos = std::min(ls.dur > 0 ? ls.dur : 1e9,
                                         ls.pos + (ls.paused || ls.idle ? 0.0 : double(steadyMs() - ls.atMs) / 1000.0));
             const bool tv = !lib.nowTv.empty();
@@ -1687,6 +1747,24 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             y += sz.y + 30;
         }
 
+        // ---- the remote's way to the computer's folders and files: a page of their own
+        if (playingThere && !filesPage) {
+            const float bH = 52.0f;
+            const ImVec2 ba(L, y), bb(R, y + bH);
+            const bool bDown = io.MouseDown[0] && !g->compDrag && g->compGrab == 0 && inRect(io.MouseClickedPos[0], ba, bb) &&
+                               io.MouseDragMaxDistanceSqr[0] < 14 * 14;
+            dl->AddRectFilled(ba, bb, bDown ? kCardHi : kCard, bH * 0.5f);
+            const char* label = T("Files");
+            const float lw = textW(label, 17.0f), bm = (ba.x + bb.x) * 0.5f, bmy = (ba.y + bb.y) * 0.5f;
+            folderIcon(dl, ImVec2(bm - lw * 0.5f - 16, bmy), kTeal);
+            boldText(dl, 17.0f, ImVec2(bm - lw * 0.5f + 6, bmy - 10), kWhite, label);
+            if (tap && inRect(io.MouseClickedPos[0], ba, bb)) {
+                g->compFiles = true;
+                g->compScroll = 0.0f;
+            }
+            y += bH + 22;
+        }
+        if (!playingThere || filesPage) {
         // ---- its folders (Movies, Music...): each opens as a page of its own
         const std::vector<LinkFolder::Entry> roots = ls.ok ? sharedFolders(id, now) : std::vector<LinkFolder::Entry>{};
         if (!roots.empty()) {
@@ -1731,6 +1809,10 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 if (!g->linkOnComputer) linkPlayHere(id, f, now);
                 else if (playlistIndex >= 0) g->link->command(id, "play", std::to_string(playlistIndex));
                 else g->link->command(id, "open", f.key);
+                if (g->linkOnComputer) {   // (back to the remote: it plays there now)
+                    g->compFiles = false;
+                    g->compScroll = 0.0f;
+                }
             };
             auto fileRow = [&](const LinkFile& f, bool current) {
                 constexpr float kRowH = 68.0f, kThumbW = 86.0f, kThumbH = 50.0f;
@@ -1788,6 +1870,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
         dl->AddText(ImGui::GetFont(), 16.0f, ImVec2(fa.x + 16, y + 16), kRed, forget);
         if (tap && inRect(io.MouseClickedPos[0], fa, fb)) askForgetComputer(id, c.name, false);   // (asked first)
         y += 60;
+        }   // (its folders and files)
     }
     dl->PopClipRect();
     g->compContentH = y + g->compScroll - top + (size.y - safe.y - safe.h) + 12.0f;

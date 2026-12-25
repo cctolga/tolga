@@ -732,6 +732,9 @@ bool parseLinkState(const std::string& body, LinkState& st) {
         st.style = j.value("style", "");
         st.hasSubDelay = j.contains("subDelay") && j["subDelay"].is_number();
         st.subDelay = st.hasSubDelay ? j["subDelay"].get<double>() : 0.0;
+        st.hasSubStyle = j.contains("subStyle") && j["subStyle"].is_array() && j["subStyle"].size() == 4;
+        for (int i = 0; st.hasSubStyle && i < 4; ++i)
+            st.subStyle[i] = j["subStyle"][size_t(i)].is_number_integer() ? j["subStyle"][size_t(i)].get<int>() : st.subStyle[i];
         st.hasSubFind = j.contains("subFind") && j["subFind"].is_object();
         st.subFindText = st.hasSubFind ? j["subFind"].value("t", "") : "";
         st.subFindBusy = st.hasSubFind && j["subFind"].value("busy", false);

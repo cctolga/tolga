@@ -359,6 +359,7 @@ public:
     // choices: size 80/100/125/150 %, color white/yellow, outline/box, bottom/higher.
     struct SubStyle { int size = 1, color = 0, box = 0, pos = 0; };
     const SubStyle& subStyle() const { return m_subStyle; }
+    void setSubStyle(const SubStyle& s);   // (a phone's remote: clamped and saved, as the panel does)
     static double subScale(int size);
     static const char* subColor(int color);
     static int subMarginY(int pos);

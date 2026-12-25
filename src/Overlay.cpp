@@ -92,6 +92,14 @@ void Overlay::setAutoSubtitles(bool on) {
     out << (on ? "on" : "off") << '\n';
 }
 
+void Overlay::setSubStyle(const SubStyle& s) {
+    m_subStyle.size = std::clamp(s.size, 0, 3);
+    m_subStyle.color = std::clamp(s.color, 0, 1);
+    m_subStyle.box = std::clamp(s.box, 0, 1);
+    m_subStyle.pos = std::clamp(s.pos, 0, 1);
+    saveSubStyle();
+}
+
 void Overlay::saveSubStyle() {
     std::ofstream out(utf8Path(subStyleFile()), std::ios::trunc);
     out << m_subStyle.size << ' ' << m_subStyle.color << ' ' << m_subStyle.box << ' ' << m_subStyle.pos << '\n';
