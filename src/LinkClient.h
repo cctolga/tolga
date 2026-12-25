@@ -14,8 +14,11 @@
 // with the getters (copies) on the main thread. `wake` is called when something changed.
 
 #include <atomic>
+#include <chrono>
+#include <ctime>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -25,6 +28,24 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+// The time of day to the millisecond ("15:24:07.123"), for log lines that are compared with
+// another device's (its lines relayed here with TOLGA_LINK_DEBUG=1)
+inline std::string linkClock() {
+    using namespace std::chrono;
+    const auto now = system_clock::now();
+    const std::time_t t = system_clock::to_time_t(now);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char b[32];
+    std::snprintf(b, sizeof b, "%02d:%02d:%02d.%03d", tm.tm_hour, tm.tm_min, tm.tm_sec,
+                  int(duration_cast<milliseconds>(now.time_since_epoch()).count() % 1000));
+    return b;
+}
 
 struct LinkComputer {
     std::string id;          // the computer's own ID (link-id.txt there)
@@ -156,6 +177,9 @@ public:
     void commandNow(const std::string& id, const std::string& name, const std::string& value);
     // whether each one answers, asked now (one just said it is there)
     void checkSoon();
+    // A paired device told us itself that it came on or is leaving (its "phone" / "phoneoff"
+    // command): taken as on / off at once, not at the next check (up to 15 s)
+    void heard(const std::string& id, bool on);
     // One whose file plays here: asked whether it answers every 1.5 s ("" none). Two answers
     // missed in a row and it is off (online false): the player stops it, says so.
     void keepAlive(const std::string& id);

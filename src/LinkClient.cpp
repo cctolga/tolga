@@ -532,6 +532,11 @@ bool LinkClient::get(const std::string& id, const std::string& path, int timeout
     return linkHttp(host, port, "GET", "/" + token + "/" + path, "", timeoutMs, status, body);
 }
 
+void LinkClient::heard(const std::string& id, bool on) {
+    setOnline(id, on, on ? "" : "Not on this network now.");
+    if (on) checkSoon();   // (its license and lists, as a check does)
+}
+
 void LinkClient::checkSoon() {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -649,7 +654,7 @@ void LinkClient::found(const std::string& id, const std::string& name, const std
                 }
             }
     }
-    std::fprintf(stderr, "[link] Bonjour: \"%s\" at %s:%d%s\n", name.c_str(), host.c_str(), port, known ? "" : " (not paired)");
+    std::fprintf(stderr, "%s [link] Bonjour: \"%s\" at %s:%d%s\n", linkClock().c_str(), name.c_str(), host.c_str(), port, known ? "" : " (not paired)");
     if (known) {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -887,7 +892,7 @@ void LinkClient::checkAll() {
         }
         if (!ok || !c.online) {   // (each miss, and its coming back)
             const std::string why = ok ? "" : " (" + (t_httpError.empty() ? "status " + std::to_string(status) : t_httpError) + ")";
-            std::fprintf(stderr, "[link] check \"%s\" at %s:%d: %s in %llu ms%s\n", c.name.c_str(), c.host.c_str(), c.port,
+            std::fprintf(stderr, "%s [link] check \"%s\" at %s:%d: %s in %llu ms%s\n", linkClock().c_str(), c.name.c_str(), c.host.c_str(), c.port,
                          ok ? "answers" : "no", static_cast<unsigned long long>(nowMs() - t0), why.c_str());
         }
         if (ok) askLicense(c);

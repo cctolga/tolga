@@ -284,6 +284,7 @@ struct State {
     std::string linkStartedWith;   // a computer's file loaded with its start (mpv seeks as it opens it)
     // "[open]" lines: a film opening, step by step, from the tap to its picture
     Uint64 openNs = 0;             // (0: not timed now)
+    Uint64 backNs = 0;             // back on the screen at (the steps until the computers know: timed; 0 when done)
     uint64_t openRestarts = 0;
     int openStage = 0;             // 0 load sent, 1 loaded, 2 playing, 3 drawn
     std::string openFrom;          // the computer the film comes from ("" one of this phone's)
@@ -291,6 +292,7 @@ struct State {
     bool linkSeen = false;            // it has opened (before: another file may still be the one open)
     // this phone's files for the computers (ios/PhoneShare.h)
     Uint64 shareRetryAt = 0, shareFilesAt = 0, shareAnnounceAt = 0;
+    std::set<std::string> shareAnnounced;   // the computers told where this phone is (since then)
     std::vector<std::pair<std::string, std::string>> shareRoots;   // the folders offered (tickShare)
     std::map<std::string, std::string> shareReadable;   // a recent file: its path made readable (bookmark)
     std::string shareStartPath;       // one of ours a computer gave back: where it goes on (pendingMutex)
@@ -1528,6 +1530,16 @@ void openLine(const std::string& line) {
     std::fprintf(stderr, "%s\n", line.c_str());
     if (g->link && !g->openFrom.empty()) g->link->commandNow(g->openFrom, "log", line);
 }
+// "[back]" lines: from coming back on the screen until the computers are told that it is here
+// (to each paired computer's log too, "[from the phone]" with TOLGA_LINK_DEBUG=1 there)
+void backLine(const std::string& what) {
+    if (!g->backNs) return;
+    char line[300];
+    std::snprintf(line, sizeof line, "[back] +%5.0f ms: %s", (SDL_GetTicksNS() - g->backNs) / 1e6, what.c_str());
+    std::fprintf(stderr, "%s\n", line);
+    if (g->link)
+        for (const LinkComputer& c : g->link->computers()) g->link->commandNow(c.id, "log", line);
+}
 void openStep(const char* what) {
     if (!g->openNs) return;
     char line[200];
@@ -1926,6 +1938,16 @@ std::string ownKeyOf(const std::string& url) {
     return key;
 }
 
+// The computers that are on told that this phone is leaving (going off the screen, ending):
+// they show it as off at once. Sent straight away (not queued): iOS gives the app only a moment.
+void tellLeaving() {
+    if (!g->link || !phoneshare::running()) return;
+    const std::string addr = phoneshare::address();
+    if (addr.empty()) return;
+    for (const LinkComputer& c : g->link->computers())
+        if (c.online) g->link->commandNow(c.id, "phoneoff", addr);
+}
+
 void tickShare(Uint64 now) {
     if (!g->link) return;
     const bool want = !g->link->computers().empty() && !g->background;
@@ -1936,10 +1958,13 @@ void tickShare(Uint64 now) {
     if (!phoneshare::running()) {
         if (now < g->shareRetryAt) return;
         if (!phoneshare::start(g->configDir, [] {})) {
+            backLine("this phone's server didn't start: tried again in 30 s");
             g->shareRetryAt = now + 30000;
             return;
         }
+        backLine("this phone's server on");
         g->shareAnnounceAt = 0;
+        g->shareAnnounced.clear();   // (a new server: each told again)
         g->shareFilesAt = 0;
         g->shareRoots.clear();   // (a new server: its folders set again)
         phoneshare::setPosters(phonePoster);
@@ -2002,14 +2027,24 @@ void tickShare(Uint64 now) {
             phoneshare::setFolders(roots);
         }
     }
-    // where it is, for each computer that is on (every 15 s; at once when one comes on)
-    if (g->shareAnnounceAt == 0 || now - g->shareAnnounceAt > 15000) {
-        const std::string addr = phoneshare::address();
-        if (!addr.empty()) {
+    // where it is, for each computer that is on: every 15 s, and at once when one comes on.
+    // (Once a round, for all of them, missed a computer this phone hadn't reached yet: it was
+    // told only in the next round, up to 15 s later, and showed this phone as off until then.)
+    if (const std::string addr = phoneshare::address(); !addr.empty()) {
+        if (g->shareAnnounceAt == 0 || now - g->shareAnnounceAt > 15000) {
             g->shareAnnounceAt = now;
-            for (const LinkComputer& c : g->link->computers())
-                if (c.online) g->link->command(c.id, "phone", addr);
+            g->shareAnnounced.clear();   // (all told again)
         }
+        for (const LinkComputer& c : g->link->computers()) {
+            if (!c.online) {
+                if (g->shareAnnounced.erase(c.id)) backLine("\"" + c.name + "\" taken as off here (" + c.problem + ")");
+                continue;
+            }
+            if (!g->shareAnnounced.insert(c.id).second) continue;
+            g->link->command(c.id, "phone", addr);
+            backLine("\"" + c.name + "\" told that this phone is here");
+        }
+        if (!g->shareAnnounced.empty()) g->backNs = 0;   // (timed until here)
     }
     // what the computers ask
     for (const RemoteCommand& c : phoneshare::takeCommands()) {
@@ -5100,6 +5135,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         std::fprintf(stderr, "[ios] AirPlay module: not in this build\n");
     }
     startStep("volume buttons, AirPlay module, OpenSubtitles");
+    g->backNs = SDL_GetTicksNS();   // (the "[back]" steps from here too: until the computers are told)
     showControls(SDL_GetTicks());
     return SDL_APP_CONTINUE;
 }
@@ -5233,6 +5269,7 @@ SDL_AppResult SDL_AppEvent(void*, SDL_Event* event) {
         if (g->resume) g->resume->flush();
         if (g->videoSettings) g->videoSettings->flush();
         linkReport();   // (a computer's film: where it was left, for the computer)
+        tellLeaving();
         [TolgaLiveActivity endNow];   // (the lock screen's: nothing will move it on now)
         return SDL_APP_SUCCESS;
     case SDL_EVENT_LOW_MEMORY:
@@ -5265,6 +5302,7 @@ SDL_AppResult SDL_AppEvent(void*, SDL_Event* event) {
         if (g->background) break;
         g->background = true;   // drawing with OpenGL now would get the app killed
         linkReport();           // (a computer's film: where it is, in case iOS ends the app)
+        tellLeaving();          // (the computers show this phone as off at once, not at their next check)
         phoneshare::stop();     // (iOS takes its network away in the background; on again when back)
         glFinish();
         g->videoBeforeBackground = 0;
@@ -5298,6 +5336,8 @@ SDL_AppResult SDL_AppEvent(void*, SDL_Event* event) {
         }
         if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND && g->background) {
             g->background = false;
+            g->backNs = SDL_GetTicksNS();
+            backLine("back on the screen");
             if (g->link) g->link->readRecentsSoon();   // (the computers' recent files, with ours)
             g->statsAt = SDL_GetTicks() + 2000;   // how it decodes now, in the log
             showControls(SDL_GetTicks());

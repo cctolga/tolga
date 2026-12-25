@@ -379,7 +379,7 @@ int App::run(int argc, char** argv) {
             for (const RemoteCommand& c : remote.takeCommands()) {
                 const double v = std::atof(c.value.c_str());
                 if (c.name == "log") {   // a paired device's log line, for measuring (TOLGA_LINK_DEBUG=1)
-                    if (std::getenv("TOLGA_LINK_DEBUG")) std::fprintf(stderr, "[from the phone] %s\n", c.value.substr(0, 400).c_str());
+                    if (std::getenv("TOLGA_LINK_DEBUG")) std::fprintf(stderr, "%s [from the phone] %s\n", linkClock().c_str(), c.value.substr(0, 400).c_str());
                 }
                 else if (c.name == "toggle")     act.togglePause = !act.togglePause;
                 else if (c.name == "seek")       { act.seekRelative += v; act.seekRelativeExact = true; }
@@ -453,10 +453,13 @@ int App::run(int argc, char** argv) {
                 // a phone offering its files: where it is (paired once, or again when it moved)
                 else if (c.name == "phone") {
                     bool known = false, on = false;
+                    std::string phoneId, phoneName;
                     for (const LinkComputer& ph : phones->computers())
                         if (phones->address(ph.id) == c.value) {
                             known = true;
                             on = ph.online;
+                            phoneId = ph.id;
+                            phoneName = ph.name;
                         }
                     static std::string lastAnnounce;   // (each new one logged, not every 15 s)
                     if (c.value != lastAnnounce) {
@@ -464,9 +467,10 @@ int App::run(int argc, char** argv) {
                         std::fprintf(stderr, "[phones] a phone says it is at %s (%s)\n", c.value.c_str(),
                                      !known ? "not paired at that address" : on ? "paired, on" : "paired, taken as off");
                     }
-                    if (known && !on) {   // (it has just come on: asked now, not in 15 s)
-                        std::fprintf(stderr, "[phones] a phone is back at %s\n", c.value.c_str());
-                        phones->checkSoon();
+                    if (known && !on) {   // (it has just come on: it says so itself, so on at once)
+                        std::fprintf(stderr, "%s [phones] \"%s\" is back at %s: on now (it said so itself)\n", linkClock().c_str(),
+                                     phoneName.c_str(), c.value.c_str());
+                        phones->heard(phoneId, true);
                     }
                     Uint64& askedAt = phoneOffered[c.value];
                     if (!known && (askedAt == 0 || SDL_GetTicks() - askedAt > 30000)) {
@@ -474,6 +478,17 @@ int App::run(int argc, char** argv) {
                         std::fprintf(stderr, "[phones] a phone offers its files at %s\n", c.value.c_str());
                         phones->pair(c.value, true);
                     }
+                }
+                // a paired phone leaving (its app went off the screen or ended): off at once
+                else if (c.name == "phoneoff") {
+                    bool known = false;
+                    for (const LinkComputer& ph : phones->computers())
+                        if (phones->address(ph.id) == c.value) {
+                            known = true;
+                            std::fprintf(stderr, "%s [phones] \"%s\" says it is leaving: off now\n", linkClock().c_str(), ph.name.c_str());
+                            phones->heard(ph.id, false);
+                        }
+                    if (!known) std::fprintf(stderr, "[phones] a phone not known at %s says it is leaving\n", c.value.c_str());
                 }
                 // a paired device showing our recent files with its own: one taken off its list
                 // (it is one list: taken off here too), or all of them
