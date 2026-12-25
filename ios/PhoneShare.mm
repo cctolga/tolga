@@ -187,25 +187,50 @@ bool exportAsset(AVAsset* asset, NSString* preset, AVFileType type, const std::s
     return std::rename(tmp.c_str(), to.c_str()) == 0;
 }
 
-std::string photoFile(const std::string& localId) {
+std::string photoFile(const std::string& localId, const std::function<void(double)>& told = {}) {
     PHFetchResult<PHAsset*>* r = [PHAsset fetchAssetsWithLocalIdentifiers:@[@(localId.c_str())] options:nil];
     PHAsset* a = r.firstObject;
-    if (!a) return {};
+    if (!a) {
+        std::fprintf(stderr, "[share] Photos video %s: not found (no access to it?)\n", localId.c_str());
+        return {};
+    }
     const std::string copy = exportDir() + "/" + keyOf(localId) + ".mov";
     if (readableFile(copy)) return copy;
+    std::fprintf(stderr, "[share] Photos video %s: asking Photos for it (%.0f s, %lux%lu)\n", localId.c_str(), a.duration,
+                 (unsigned long)a.pixelWidth, (unsigned long)a.pixelHeight);
     PHVideoRequestOptions* o = [PHVideoRequestOptions new];
     o.networkAccessAllowed = YES;   // (an iCloud one comes down first)
     o.version = PHVideoRequestOptionsVersionCurrent;
     o.deliveryMode = PHVideoRequestOptionsDeliveryModeHighQualityFormat;
+    // (an iCloud one comes down first: how far, every tenth)
+    __block int tenths = -1;
+    std::function<void(double)> tell = told;
+    o.progressHandler = ^(double progress, NSError* error, BOOL*, NSDictionary*) {
+        if (tell) tell(progress);
+        const int t = int(progress * 10.0);
+        if (t != tenths || error) {
+            tenths = t;
+            std::fprintf(stderr, "[share] Photos video: from iCloud %d%%%s%s\n", int(progress * 100.0), error ? ": " : "",
+                         error ? str(error.localizedDescription).c_str() : "");
+        }
+    };
     __block AVAsset* got = nil;
+    __block NSDictionary* gotInfo = nil;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     [[PHImageManager defaultManager] requestAVAssetForVideo:a options:o
-                                              resultHandler:^(AVAsset* asset, AVAudioMix*, NSDictionary*) {
+                                              resultHandler:^(AVAsset* asset, AVAudioMix*, NSDictionary* info) {
                                                   got = asset;
+                                                  gotInfo = info;
                                                   dispatch_semaphore_signal(done);
                                               }];
-    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, int64_t(300) * NSEC_PER_SEC));
-    if (!got) return {};
+    const long waited = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, int64_t(300) * NSEC_PER_SEC));
+    if (!got) {
+        NSError* e = gotInfo[PHImageErrorKey];
+        std::fprintf(stderr, "[share] Photos video %s: Photos gave nothing (%s%s%s)\n", localId.c_str(),
+                     waited ? "no answer in 300 s" : "answered", e ? ": " : "", e ? str(e.localizedDescription).c_str() : "");
+        return {};
+    }
+    std::fprintf(stderr, "[share] Photos video %s: Photos gave a %s\n", localId.c_str(), str(NSStringFromClass([got class])).c_str());
     if ([got isKindOfClass:[AVURLAsset class]]) {
         const std::string path = str(((AVURLAsset*)got).URL.path);
         if (readableFile(path)) {
@@ -338,12 +363,16 @@ std::string lookup(const std::string& key) {
     return it == s->files.end() ? std::string() : it->second;
 }
 
-std::string readable(const std::string& path) {
+std::string readable(const std::string& path, const std::function<void(double)>& progress) {
     @autoreleasepool {
         if (path.rfind("photos:", 0) == 0 || path.rfind("music:", 0) == 0) {
-            std::lock_guard<std::mutex> lock(exportMutex);
+            std::unique_lock<std::mutex> lock(exportMutex, std::try_to_lock);
+            if (!lock.owns_lock()) {   // (one is being copied out already: a computer's, say)
+                std::fprintf(stderr, "[share] %s: waiting for another copy to end\n", path.c_str());
+                lock.lock();
+            }
             const auto t0 = std::chrono::steady_clock::now();
-            const std::string file = path[0] == 'p' ? photoFile(path.substr(7)) : songFile(path.substr(6));
+            const std::string file = path[0] == 'p' ? photoFile(path.substr(7), progress) : songFile(path.substr(6));
             std::fprintf(stderr, "[share] %s -> %s (%.0f ms)\n", path.c_str(), file.empty() ? "nothing" : file.c_str(),
                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             return file;

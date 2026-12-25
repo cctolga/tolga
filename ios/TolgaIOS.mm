@@ -18,6 +18,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
 #import <Photos/Photos.h>
+#import <PhotosUI/PhotosUI.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <imgui.h>
@@ -421,6 +422,97 @@ static void openPicker(bool append = false, bool folder = false) {
     if (!g_picker) g_picker = [TolgaPicker new];
     picker.delegate = g_picker;
     picker.allowsMultipleSelection = !folder;
+    [root presentViewController:picker animated:YES completion:nil];
+}
+
+// ---------------------------------------------------------------- Photos picker
+// The camera's videos, picked in the system's Photos picker (no permission needed to pick). In
+// the order they were picked: the first plays, the rest after it (a playlist). When Tolga Player
+// may read Photos, a video is read where it is ("photos:<id>", PhoneShare.mm: an iCloud one comes
+// down first, how far shown on the screen); otherwise its file is copied into the app.
+@interface TolgaPhotosPicker : NSObject <PHPickerViewControllerDelegate>
+@end
+@implementation TolgaPhotosPicker
+- (void)picker:(PHPickerViewController*)picker didFinishPicking:(NSArray<PHPickerResult*>*)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    if (results.count == 0) return;
+    std::fprintf(stderr, "[photos] picked %lu\n", (unsigned long)results.count);
+    g->note = T("Getting it from Photos...");
+    g->noteUntil = SDL_GetTicks() + 4000;
+    NSArray<PHPickerResult*>* picked = [results copy];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        const PHAuthorizationStatus ps = [PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite];
+        const bool mayRead = ps == PHAuthorizationStatusAuthorized || ps == PHAuthorizationStatusLimited;
+        NSString* dir = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
+            stringByAppendingPathComponent:@"from-photos"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        bool append = false;
+        for (PHPickerResult* r in picked) {
+            const auto t0 = std::chrono::steady_clock::now();
+            NSItemProvider* item = r.itemProvider;
+            const bool video = [item hasItemConformingToTypeIdentifier:UTTypeMovie.identifier];
+            std::fprintf(stderr, "[photos] %s: %s, Photos may be read: %s, kinds: %s\n", video ? "a video" : "a photo",
+                         r.assetIdentifier ? r.assetIdentifier.UTF8String : "(no id)", mayRead ? "yes" : "no",
+                         [[item.registeredTypeIdentifiers componentsJoinedByString:@" "] UTF8String]);
+            std::string file;
+            if (video && mayRead && r.assetIdentifier) {
+                // (an iCloud one comes down first: how far, on the screen)
+                file = phoneshare::readable("photos:" + std::string(r.assetIdentifier.UTF8String), [](double p) {
+                    const int pct = int(p * 100.0);
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        g->note = TF("Downloading from iCloud: {}%", {std::to_string(pct)});
+                        g->noteUntil = SDL_GetTicks() + (pct >= 100 ? 1500 : 8000);
+                        g->frameReady = true;
+                    });
+                });
+            }
+            if (file.empty()) {   // (copied out: the picker's file is there only while it is handed over)
+                if (!video) continue;
+                NSString* type = UTTypeMovie.identifier;
+                __block std::string copied;
+                dispatch_semaphore_t done = dispatch_semaphore_create(0);
+                [item loadFileRepresentationForTypeIdentifier:type completionHandler:^(NSURL* url, NSError* error) {
+                    if (url) {
+                        NSString* to = [dir stringByAppendingPathComponent:
+                            [NSString stringWithFormat:@"%@-%@", [NSUUID UUID].UUIDString.lowercaseString, url.lastPathComponent]];
+                        NSError* e = nil;
+                        if ([[NSFileManager defaultManager] copyItemAtPath:url.path toPath:to error:&e]) copied = to.UTF8String;
+                        else std::fprintf(stderr, "[photos] copying: %s\n", e.localizedDescription.UTF8String);
+                    } else {
+                        std::fprintf(stderr, "[photos] not handed over: %s\n", error.localizedDescription.UTF8String ?: "?");
+                    }
+                    dispatch_semaphore_signal(done);
+                }];
+                dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, int64_t(600) * NSEC_PER_SEC));
+                file = copied;
+            }
+            std::fprintf(stderr, "[photos] %s %s in %.0f ms: %s\n", video ? "video" : "photo",
+                         file.empty() ? "not read" : "read",
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                         file.empty() ? "" : file.c_str());
+            if (file.empty()) continue;
+            queueFile(file, append);
+            append = true;
+        }
+    });
+}
+@end
+static TolgaPhotosPicker* g_photosPicker = nil;
+
+static void openPhotosPicker() {
+    SDL_PropertiesID props = SDL_GetWindowProperties(g->window);
+    UIWindow* window = (__bridge UIWindow*)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, nullptr);
+    UIViewController* root = window.rootViewController;
+    while (root.presentedViewController) root = root.presentedViewController;
+    if (!root) return;
+    PHPickerConfiguration* cfg = [[PHPickerConfiguration alloc] initWithPhotoLibrary:[PHPhotoLibrary sharedPhotoLibrary]];
+    cfg.filter = PHPickerFilter.videosFilter;
+    cfg.selectionLimit = 0;   // (as many as wanted)
+    cfg.selection = PHPickerConfigurationSelectionOrdered;
+    cfg.preferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationModeCurrent;
+    PHPickerViewController* picker = [[PHPickerViewController alloc] initWithConfiguration:cfg];
+    if (!g_photosPicker) g_photosPicker = [TolgaPhotosPicker new];
+    picker.delegate = g_photosPicker;
     [root presentViewController:picker animated:YES completion:nil];
 }
 
@@ -2581,6 +2673,10 @@ void drawPanel(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
                 g->panel = 0;
                 openPicker();
             }
+            if (row(T("From Photos..."), false)) {   // (the camera's videos)
+                g->panel = 0;
+                openPhotosPicker();
+            }
             if (row(T("Open Folder..."), false)) {
                 g->panel = 0;
                 openPicker(false, true);
@@ -3379,6 +3475,16 @@ void closePlayer() {
     g->controls = false;
     g->recentRead = false;   // (the home screen reads the list again: this one at its top)
     g->idleScroll = 0.0f;
+}
+
+// The "x" over the TV's remote: the TV stops (it goes back to its own screen), the film's
+// place is kept where the TV was, and the home screen comes back
+void closeCast() {
+    const double pos = g->airplay ? g->airplay->stopCast() : -1.0;
+    std::fprintf(stderr, "[cast] closed with the x at %.1f s\n", pos);
+    if (pos > 0.0) g->player.noteTimePos(pos);   // (closePlayer keeps this place)
+    g->cast = CastStatus{};
+    closePlayer();
 }
 
 // Playing here: the video, its title on top and the control bar at the bottom (as on the Mac).
@@ -4256,16 +4362,31 @@ void drawCastScreen(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 no
         padA = ImVec2(barA.x, top + 8.0f);
         padB = ImVec2(barB.x, volA.y - 16.0f);
     } else {
-        dl->AddText(ImGui::GetFont(), 18.0f, ImVec2(barA.x + 4.0f, safe.y + 12.0f), kWhite,
-                    fitText(title, 18.0f, barB.x - barA.x - 8.0f).c_str());
+        // (right of the "x")
+        const float tx = std::max(barA.x + 4.0f, safe.x + 64.0f);
+        dl->AddText(ImGui::GetFont(), 18.0f, ImVec2(tx, safe.y + 12.0f), kWhite,
+                    fitText(title, 18.0f, barB.x - tx - 4.0f).c_str());
         const std::string where = line + "  ·  " + protocol + (c.notice.empty() ? "" : "  ·  " + std::string(T(c.notice.c_str())));
-        dl->AddText(ImGui::GetFont(), 14.0f, ImVec2(barA.x + 4.0f, safe.y + 36.0f), kMuted,
-                    fitText(where, 14.0f, barB.x - barA.x - 8.0f).c_str());
+        dl->AddText(ImGui::GetFont(), 14.0f, ImVec2(tx, safe.y + 36.0f), kMuted,
+                    fitText(where, 14.0f, barB.x - tx - 4.0f).c_str());
         const float top = safe.y + 70.0f, bottom = barA.y - 12.0f;
         // (the bar has the TV's volume here: the pad takes the whole width)
         padA = ImVec2(barA.x, top);
         padB = ImVec2(barB.x, bottom);
         volA = volB = ImVec2(0, 0);
+    }
+
+    // ---- the "x" at the top left, as over a film playing here: the TV stops, home screen
+    {
+        const ImVec2 closeC(safe.x + 30.0f, safe.y + 22.0f), closeA(closeC.x - 26, closeC.y - 22), closeB(closeC.x + 26, closeC.y + 24);
+        const bool down = !panelOpen && io.MouseDown[0] && inRect(io.MouseClickedPos[0], closeA, closeB);
+        dl->AddCircleFilled(closeC, 17.0f, down ? IM_COL32(255, 255, 255, 70) : IM_COL32(255, 255, 255, 22), 32);
+        dl->AddLine(ImVec2(closeC.x - 6, closeC.y - 6), ImVec2(closeC.x + 6, closeC.y + 6), kWhite, 2.2f);
+        dl->AddLine(ImVec2(closeC.x - 6, closeC.y + 6), ImVec2(closeC.x + 6, closeC.y - 6), kWhite, 2.2f);
+        if (press(closeA, closeB)) {
+            closeCast();
+            return;
+        }
     }
 
     // ---- the touch pad

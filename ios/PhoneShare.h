@@ -52,8 +52,9 @@ std::string fileUrl(const std::string& path, const std::string& name);
 // the file behind a key of ours: a path here, or "photos:<id>" / "music:<id>" ("" none)
 std::string lookup(const std::string& key);
 // That file made readable (a Photos video or a Music song copied out first). Blocking: not on
-// the main thread for those.
-std::string readable(const std::string& path);
+// the main thread for those. `progress`: told how far an iCloud video has come down (0..1),
+// on another thread.
+std::string readable(const std::string& path, const std::function<void(double)>& progress = {});
 std::vector<RemoteCommand> takeCommands();
 
 // Photos and Music: the system asks the user once (and the lists are read again after)

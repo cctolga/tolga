@@ -184,7 +184,7 @@ target_include_directories(tolga_ios PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/curlshi
 target_link_libraries(tolga_ios PRIVATE imgui SDL3::SDL3 nlohmann_json::nlohmann_json ${TOLGA_XCFRAMEWORKS} ${TOLGA_AIRPLAY_LIB}
   "-framework UIKit" "-framework AVFoundation" "-framework AudioToolbox" "-framework CoreMedia"
   "-framework CoreVideo" "-framework VideoToolbox" "-framework CoreText" "-framework CoreGraphics"
-  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security" "-framework MediaPlayer" "-framework Vision" "-framework Photos" "-framework StoreKit"
+  "-framework QuartzCore" "-framework OpenGLES" "-framework UniformTypeIdentifiers" "-framework Security" "-framework MediaPlayer" "-framework Vision" "-framework Photos" "-framework PhotosUI" "-framework StoreKit"
   iconv z)
 target_compile_definitions(tolga_ios PRIVATE TOLGA_VERSION="${TOLGA_VERSION}" TOLGA_IOS=1)
 set_source_files_properties(TolgaIOS.mm CurlShim.mm IosLibrary.mm PhoneShare.mm IosDownloads.mm ${TOLGA_ROOT}/src/SubtitleOcrMac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
