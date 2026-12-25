@@ -994,6 +994,37 @@ void folderPlay(const std::string& id, const LinkFolder& f, size_t index, Uint64
 }
 
 // ---------------------------------------------------------------- a computer's page
+// The computer's picture at a time (asked for while a finger seeks: the pad, the seek bar): the
+// nearest one that came, as a texture (g->compThumbTex)
+void askCompThumb(const std::string& id, double seconds, Uint64 now) {
+    if (std::fabs(seconds - g->compThumbAsked) >= 1.0 && now - g->compThumbAskedAt > 120) {
+        g->compThumbAsked = seconds;
+        g->compThumbAskedAt = now;
+        g->link->askThumbnail(id, seconds);
+    }
+}
+void takeCompThumb() {
+    std::string jpeg;
+    double at = -1.0;
+    uint64_t serial = 0;
+    if (!g->link->thumbnail(jpeg, at, serial) || serial == g->compThumbSerial) return;
+    g->compThumbSerial = serial;
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!decodeImage(reinterpret_cast<const uint8_t*>(jpeg.data()), jpeg.size(), rgba, w, h)) return;
+    if (!g->compThumbTex) glGenTextures(1, &g->compThumbTex);
+    glBindTexture(GL_TEXTURE_2D, g->compThumbTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    g->compThumbW = w;
+    g->compThumbH = h;
+    g->compThumbAt = at;
+}
+
 // The computer's track names come in its own language ("English (UK) - SDH"); shown as they are.
 void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now) {
     ImGuiIO& io = ImGui::GetIO();
@@ -1433,8 +1464,9 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 cardH = std::clamp(bottom - y - 14.0f, 290.0f, 520.0f);   // (an iPad: not the whole screen)
                 padH = cardH - 84.0f - (canContinue ? 58.0f : 0.0f);   // ("Continue" under it)
             } else {   // (most of an upright screen's room)
-                padH = std::clamp((bottom - top) * 0.32f, 170.0f, 280.0f);
-                cardH = 18 + 18 + 30 + padH + 14 + 46 + 84 + (tv ? 0 : 40) + 8 + nLines * lineH;
+                // (the pad has the 10 s buttons' room too: they are at its sides now)
+                padH = std::clamp((bottom - top) * 0.32f + 20.0f, 190.0f, 300.0f);
+                cardH = 18 + 18 + 30 + padH + 14 + 46 + 80 + (tv ? 0 : 40) + 8 + nLines * lineH;
             }
             const float colR = wide ? cL + (cR - cL) * 0.55f : cR;   // the pad's column ends here
             const ImVec2 ca(cL, y), cb(cR, y + cardH);
@@ -1452,6 +1484,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 const ImVec2 pA(cL + 12, cy + 4), pB(colR - (wide ? 4 : 12), cy + 4 + padH);
                 const float padW = pB.x - pA.x;
                 if (io.MouseClicked[0] && inRect(io.MouseClickedPos[0], pA, pB)) {
+                    g->padHintUntil = 0;   // (the first time's words: gone at a touch)
                     g->compGrab = 3;
                     g->compPadTouch = 1;
                     g->compPadStartPos = pos;
@@ -1466,11 +1499,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                         // a short move is a few seconds, the whole pad about 11 minutes
                         const double x = std::clamp(double(dx / padW), -1.0, 1.0);
                         g->compPadTo = std::clamp(g->compPadStartPos + 600.0 * x * std::fabs(x) + 60.0 * x, 0.0, ls.dur > 0 ? ls.dur : 1e9);
-                        if (std::fabs(g->compPadTo - g->compThumbAsked) >= 1.0 && now - g->compThumbAskedAt > 120) {
-                            g->compThumbAsked = g->compPadTo;
-                            g->compThumbAskedAt = now;
-                            g->link->askThumbnail(id, g->compPadTo);
-                        }
+                        askCompThumb(id, g->compPadTo, now);
                     } else if (g->compPadTouch == 3) {
                         const int vol = int(std::lround(std::clamp(g->compPadStartVol - dy / padH * 120.0f, 0.0f, 100.0f)));
                         if (vol != g->compVolume || !io.MouseDown[0]) {
@@ -1484,8 +1513,23 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                     }
                     if (!io.MouseDown[0]) {
                         if (g->compPadTouch == 1) {
-                            std::fprintf(stderr, "[link] pad tap: %s\n", ls.paused ? "play" : "pause");
-                            g->link->command(id, "toggle", "");
+                            // a tap: its left third back 10 s, its right third on 10 s, the
+                            // middle plays or pauses (no buttons for these under it)
+                            const float at = (io.MouseClickedPos[0].x - pA.x) / padW;
+                            const int kind = at < 1.0f / 3.0f ? 2 : at > 2.0f / 3.0f ? 3 : 1;
+                            if (kind == 1) {
+                                std::fprintf(stderr, "[link] pad tap: %s\n", ls.paused ? "play" : "pause");
+                                g->link->command(id, "toggle", "");
+                                g->padFlashSecs = ls.paused ? 1 : 0;   // (1: it plays now, 0: paused)
+                            } else {
+                                std::fprintf(stderr, "[link] pad tap: %s 10 s\n", kind == 2 ? "back" : "on");
+                                g->link->command(id, "seek", kind == 2 ? "-10" : "10");
+                                // (taps in a row on one side: the seconds add up on the pad)
+                                g->padFlashSecs = g->padFlashKind == kind && now - g->padFlashAt < 1200 ? g->padFlashSecs + 10 : 10;
+                            }
+                            g->padFlashKind = kind;
+                            g->padFlashAt = now;
+                            hapticTick();
                         } else if (g->compPadTouch == 2) {
                             char v[32];
                             std::snprintf(v, sizeof v, "%.1f", g->compPadTo);
@@ -1499,46 +1543,30 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                         g->compGrab = 0;
                     }
                 }
-                const int touch = g->compGrab == 3 ? g->compPadTouch : 0;
+                // a finger seeking, here or on the seek bar: the computer's picture there, in the pad
+                const bool barSeek = g->compGrab == 1 && io.MouseDown[0] && ls.dur > 0;
+                const int touch = g->compGrab == 3 ? g->compPadTouch : barSeek ? 2 : 0;
+                const double seekTo = barSeek ? g->compSeekTo : g->compPadTo, seekFrom = barSeek ? pos : g->compPadStartPos;
+                if (touch == 2) g->drawFrames = std::max(g->drawFrames, 2);   // (the picture comes a moment later)
                 dl->AddRectFilled(pA, pB, IM_COL32(255, 255, 255, touch ? 24 : 10), 18.0f);
                 dl->AddRect(pA, pB, IM_COL32(255, 255, 255, 34), 18.0f, 0, 1.0f);
                 const ImVec2 pm((pA.x + pB.x) * 0.5f, (pA.y + pB.y) * 0.5f);
                 const ImU32 hint = IM_COL32(255, 255, 255, 70);
                 if (touch == 2) {
-                    const double off = g->compPadTo - g->compPadStartPos;
+                    const double off = seekTo - seekFrom;
                     const std::string jump = (off < 0 ? "-" : "+") + fmtTime(std::fabs(off));
                     // the computer's picture there (the nearest one that came)
-                    std::string jpeg;
-                    double at = -1.0;
-                    uint64_t serial = 0;
-                    if (g->link->thumbnail(jpeg, at, serial) && serial != g->compThumbSerial) {
-                        g->compThumbSerial = serial;
-                        std::vector<uint8_t> rgba;
-                        int w = 0, h = 0;
-                        if (decodeImage(reinterpret_cast<const uint8_t*>(jpeg.data()), jpeg.size(), rgba, w, h)) {
-                            if (!g->compThumbTex) glGenTextures(1, &g->compThumbTex);
-                            glBindTexture(GL_TEXTURE_2D, g->compThumbTex);
-                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-                            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-                            g->compThumbW = w;
-                            g->compThumbH = h;
-                            g->compThumbAt = at;
-                        }
-                    }
-                    if (g->compThumbTex && padH > 150.0f && std::fabs(g->compThumbAt - g->compPadTo) < 30.0) {
+                    takeCompThumb();
+                    if (g->compThumbTex && padH > 150.0f && std::fabs(g->compThumbAt - seekTo) < 30.0) {
                         const float dh = std::min(padH - 70.0f, 150.0f), dw = std::min(padW - 40.0f, dh * float(g->compThumbW) / float(std::max(1, g->compThumbH)));
                         const float dh2 = dw * float(g->compThumbH) / float(std::max(1, g->compThumbW));
                         const ImVec2 ia(pm.x - dw * 0.5f, pm.y - dh2 * 0.5f + 8.0f), ib(pm.x + dw * 0.5f, ia.y + dh2);
                         dl->AddImageRounded(ImTextureRef((ImTextureID)(intptr_t)g->compThumbTex), ia, ib, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 10.0f);
                         centeredText(dl, ImVec2(pm.x, ia.y - 18.0f), kWhite, jump.c_str(), 24.0f);
-                        centeredText(dl, ImVec2(pm.x, ib.y + 13.0f), kGrey, fmtTime(g->compPadTo).c_str(), 14.0f);
+                        centeredText(dl, ImVec2(pm.x, ib.y + 13.0f), kGrey, fmtTime(seekTo).c_str(), 14.0f);
                     } else {
                         centeredText(dl, ImVec2(pm.x, pm.y - 12.0f), kWhite, jump.c_str(), 34.0f);
-                        centeredText(dl, ImVec2(pm.x, pm.y + 22.0f), kGrey, fmtTime(g->compPadTo).c_str(), 16.0f);
+                        centeredText(dl, ImVec2(pm.x, pm.y + 22.0f), kGrey, fmtTime(seekTo).c_str(), 16.0f);
                     }
                 } else if (touch == 3) {
                     const float bw = std::min(220.0f, padW - 60.0f);
@@ -1548,15 +1576,60 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                     dl->AddRectFilled(ta, ImVec2(ta.x + (tb.x - ta.x) * g->compVolume / 100.0f, tb.y), kWhite, 3.0f);
                     centeredText(dl, ImVec2(pm.x, pm.y - 16.0f), kWhite, std::to_string(g->compVolume).c_str(), 34.0f);
                 } else {
-                    // what the pad does, faintly
-                    if (ls.paused) playIcon(dl, ImVec2(pm.x + 2, pm.y), 24.0f, hint);
-                    else pauseIcon(dl, pm, 22.0f, hint);
-                    chevron(dl, ImVec2(pA.x + 22.0f, pm.y), -1, 0, hint);
-                    chevron(dl, ImVec2(pB.x - 22.0f, pm.y), 1, 0, hint);
+                    // what the pad does, faintly: its sides, set off by thin dashed lines, 10 s back
+                    // and on (a tap there); in the middle only the volume (up and down). No play or
+                    // pause mark there: the one button for that is under the bar.
+                    const float third = padW / 3.0f;
+                    for (int k = 1; k <= 2; ++k) {
+                        const float lx = pA.x + third * k;
+                        for (float ly = pA.y + 14.0f; ly < pB.y - 14.0f; ly += 9.0f)
+                            dl->AddLine(ImVec2(lx, ly), ImVec2(lx, std::min(ly + 4.0f, pB.y - 14.0f)), IM_COL32(255, 255, 255, 30), 1.0f);
+                    }
+                    const bool flashing = g->padFlashKind && now - g->padFlashAt < 700;
+                    if (flashing) g->drawFrames = std::max(g->drawFrames, 2);
+                    const int fade = flashing ? int(255 * (1.0f - float(now - g->padFlashAt) / 700.0f)) : 0;
+                    for (int side = 0; side < 2; ++side) {   // back, on
+                        const float sx = side == 0 ? pA.x + third * 0.5f : pB.x - third * 0.5f;
+                        const bool lit = flashing && g->padFlashKind == (side == 0 ? 2 : 3);
+                        if (lit) {   // (the side tapped lights up, with the seconds so far)
+                            const ImVec2 ga(side == 0 ? pA.x : pB.x - third, pA.y), gb(side == 0 ? pA.x + third : pB.x, pB.y);
+                            dl->AddRectFilled(ga, gb, IM_COL32(255, 255, 255, fade / 8), 18.0f,
+                                              side == 0 ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight);
+                            const std::string t = (side == 0 ? "-" : "+") + std::to_string(g->padFlashSecs);
+                            centeredText(dl, ImVec2(sx, pm.y), IM_COL32(255, 255, 255, std::max(fade, 90)), t.c_str(), 26.0f);
+                        } else {
+                            tenIcon(dl, ImVec2(sx, pm.y), 15.0f, hint, side == 1);
+                        }
+                    }
+                    if (flashing && g->padFlashKind == 1) {   // (what the tap did: plays, or paused)
+                        const ImU32 ink = IM_COL32(255, 255, 255, std::max(fade, 70));
+                        if (g->padFlashSecs == 1) playIcon(dl, ImVec2(pm.x + 2, pm.y), 28.0f, ink);
+                        else pauseIcon(dl, pm, 26.0f, ink);
+                    }
                     if (padH > 150.0f && !tv) {
                         speakerIcon(dl, ImVec2(pm.x - 1.0f, pA.y + 26.0f), hint, 2);
                         chevron(dl, ImVec2(pm.x, pA.y + 46.0f), 0, -1, hint);
                         chevron(dl, ImVec2(pm.x, pB.y - 22.0f), 0, 1, hint);
+                    }
+                    // the first time: what it does, in words, a few seconds (a touch ends it)
+                    if (!g->padHintChecked) {
+                        g->padHintChecked = true;
+                        const std::string seen = g->configDir + "remote-hint-seen";
+                        if (!std::ifstream(seen)) {
+                            g->padHintUntil = now + 6000;
+                            std::ofstream(seen) << "1\n";
+                            std::fprintf(stderr, "[link] the remote's pad: its hint shown (once)\n");
+                        }
+                    }
+                    if (g->padHintUntil && now < g->padHintUntil) {
+                        const float a = std::min(1.0f, float(g->padHintUntil - now) / 600.0f);
+                        dl->AddRectFilled(ImVec2(pA.x + 1, pA.y + 1), ImVec2(pB.x - 1, pB.y - 1), IM_COL32(20, 20, 24, int(225 * a)), 17.0f);
+                        centeredText(dl, ImVec2(pm.x, pm.y - 12.0f), IM_COL32(255, 255, 255, int(235 * a)), T("Tap the sides: 10 seconds"), 15.5f);
+                        centeredText(dl, ImVec2(pm.x, pm.y + 14.0f), IM_COL32(255, 255, 255, int(170 * a)),
+                                     tv ? T("Swipe sideways to seek") : T("Swipe: seek and volume"), 14.0f);
+                        g->drawFrames = std::max(g->drawFrames, 2);
+                    } else {
+                        g->padHintUntil = 0;
                     }
                 }
                 cy += padH + 14;
@@ -1577,6 +1650,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 if (io.MouseDown[0]) {
                     g->compSeekTo = f * ls.dur;
                     shown = g->compSeekTo;
+                    if (ls.dur > 0) askCompThumb(id, g->compSeekTo, now);
                 } else {
                     char v[32];
                     std::snprintf(v, sizeof v, "%.1f", g->compSeekTo);
@@ -1592,19 +1666,16 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             dl->AddText(ImGui::GetFont(), 12.5f, ImVec2(sL, sy + 12), kGrey, t0.c_str());
             dl->AddText(ImGui::GetFont(), 12.5f, ImVec2(sR - textW(t1.c_str(), 12.5f), sy + 12), kGrey, t1.c_str());
             cy += 46;
-            // -10, play/pause, +10
-            const float mx = (xL + xR) * 0.5f, my = cy + (wide ? 35 : 40);
-            const ImVec2 pc(mx, my), bc(mx - 92, my), fc(mx + 92, my);
-            const bool pDown = io.MouseDown[0] && inRect(io.MouseClickedPos[0], ImVec2(pc.x - 38, pc.y - 38), ImVec2(pc.x + 38, pc.y + 38));
-            dl->AddCircleFilled(pc, pDown ? 34.0f : 36.0f, kWhite, 48);
-            if (ls.paused) playIcon(dl, ImVec2(pc.x + 2, pc.y), 26.0f, IM_COL32(0, 0, 0, 255));
-            else pauseIcon(dl, pc, 24.0f, IM_COL32(0, 0, 0, 255));
-            tenIcon(dl, bc, 17.0f, kWhite, false);
-            tenIcon(dl, fc, 17.0f, kWhite, true);
-            if (tapped(ImVec2(pc.x - 40, pc.y - 40), ImVec2(pc.x + 40, pc.y + 40))) g->link->command(id, "toggle", "");
-            if (tapped(ImVec2(bc.x - 30, bc.y - 30), ImVec2(bc.x + 30, bc.y + 30))) g->link->command(id, "seek", "-10");
-            if (tapped(ImVec2(fc.x - 30, fc.y - 30), ImVec2(fc.x + 30, fc.y + 30))) g->link->command(id, "seek", "10");
-            cy += wide ? 74 : 84;
+            // play / pause: one big button (the pad's sides do 10 s; its middle a tap too)
+            {
+                const ImVec2 pc((xL + xR) * 0.5f, cy + (wide ? 32 : 36));
+                const bool pDown = io.MouseDown[0] && g->compGrab == 0 && inRect(io.MouseClickedPos[0], ImVec2(pc.x - 38, pc.y - 38), ImVec2(pc.x + 38, pc.y + 38));
+                dl->AddCircleFilled(pc, pDown ? 31.0f : 33.0f, kWhite, 48);
+                if (ls.paused) playIcon(dl, ImVec2(pc.x + 2, pc.y), 24.0f, IM_COL32(0, 0, 0, 255));
+                else pauseIcon(dl, pc, 22.0f, IM_COL32(0, 0, 0, 255));
+                if (tapped(ImVec2(pc.x - 40, pc.y - 40), ImVec2(pc.x + 40, pc.y + 40))) g->link->command(id, "toggle", "");
+                cy += wide ? 74 : 80;
+            }
             // the computer's volume (a TV has its own)
             if (!tv) {
                 const float vL = xL + 28, vR = xR - 28, vy = cy + 14;

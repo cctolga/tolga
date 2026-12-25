@@ -236,6 +236,13 @@ struct State {
     // while something plays there the page is its remote alone; its folders and recent files are
     // a page of their own (Files): a finger scrolling them can't leave the remote by a slip
     bool compFiles = false;
+    // the remote's pad: what a tap did, shown there a moment (1 play/pause, 2 back, 3 on; the
+    // seconds of taps in a row on one side add up: "-30")
+    int padFlashKind = 0, padFlashSecs = 0;
+    Uint64 padFlashAt = 0;
+    // what the pad does, said once on it the first time a remote shows (then never again)
+    bool padHintChecked = false;
+    Uint64 padHintUntil = 0;
     // the computer's subtitle style as set here (size, color, box, position), shown till it says it back
     int compStyle[4] = {1, 0, 0, 0};
     Uint64 compStyleAt = 0;
