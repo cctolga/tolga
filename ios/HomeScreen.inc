@@ -1057,8 +1057,21 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
     const char* subPage = g->compSub == 1 ? T("Audio") : g->compSub == 2 ? T("Subtitles")
                         : g->compSub == 3 ? T("Speed") : g->compSub == 4 ? T("Sleep Timer") : g->compSub == 5 ? "OpenSubtitles"
                         : inFolder ? g->folderStack.back().second.c_str() : filesPage ? T("Files") : nullptr;
+    // (the remote: its Files at the top right, a small button, so the remote fits on the screen)
+    const bool filesButton = playingThere && !subPage;
     boldText(dl, 22.0f, ImVec2(L + 26, barY + (subPage ? 12 : 4)), kWhite,
-             fitText(subPage ? std::string(subPage) : c.name, 22.0f, R - L - 30).c_str());
+             fitText(subPage ? std::string(subPage) : c.name, 22.0f, R - L - 30 - (filesButton ? 50 : 0)).c_str());
+    if (filesButton) {
+        const ImVec2 fc(R - 20, barY + 24), fa(fc.x - 24, fc.y - 24), fb(fc.x + 24, fc.y + 24);
+        const bool fDown = io.MouseDown[0] && inRect(io.MouseClickedPos[0], fa, fb);
+        dl->AddCircleFilled(fc, 20.0f, fDown ? kCardHi : kCard, 32);
+        folderIcon(dl, fc, kTeal);
+        if (tapped(fa, fb)) {
+            g->compFiles = true;
+            g->compScroll = 0.0f;
+            return;
+        }
+    }
     if (!subPage) {
         std::string status = !c.problem.empty() && !ls.ok ? std::string(T(c.problem.c_str()))
                            : !ls.ok ? std::string(T("Connecting..."))
@@ -1081,8 +1094,12 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
     // a finger on the seek bar or the volume moves it, not the page
     const bool onSlider = g->compGrab != 0;
     if (onSlider) g->compDrag = false;   // (before it moves the page)
-    Scroller sc = scroller(g->compScroll, g->compDrag, g->compDragY, g->compContentH, top, bottom, !onSlider);
+    // the remote fits on the screen (the pad takes what is left): the page doesn't move then, so
+    // a finger on the pad or beside it can't push it up (it moved a little before)
+    if (g->compFits) g->compScroll = 0.0f;
+    Scroller sc = scroller(g->compScroll, g->compDrag, g->compDragY, g->compFits ? 0.0f : g->compContentH, top, bottom, !onSlider);
     const bool tap = sc.tap && !onSlider;
+    g->compFits = false;   // (said again below by the remote, while it is shown and fits)
     dl->PushClipRect(ImVec2(0, top), ImVec2(size.x, bottom), true);
     float y = top + 6.0f - g->compScroll;
 
@@ -1462,11 +1479,20 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             float padH, cardH;
             if (wide) {
                 cardH = std::clamp(bottom - y - 14.0f, 290.0f, 520.0f);   // (an iPad: not the whole screen)
+                if (bottom - y - 14.0f >= 290.0f && !subPage) g->compFits = true;
                 padH = cardH - 84.0f - (canContinue ? 58.0f : 0.0f);   // ("Continue" under it)
             } else {   // (most of an upright screen's room)
                 // (the pad has the 10 s buttons' room too: they are at its sides now)
-                padH = std::clamp((bottom - top) * 0.32f + 20.0f, 190.0f, 300.0f);
-                cardH = 18 + 18 + 30 + padH + 14 + 46 + 80 + (tv ? 0 : 40) + 8 + nLines * lineH;
+                // the pad takes what the rest leaves: the whole remote on the screen, no scrolling
+                // (a small phone: the pad smaller, down to 150 pt; only below that it scrolls)
+                const float rowsH = float((nLines + 1) / 2) * 52.0f;   // (the tracks: two to a row)
+                const float rest = 18 + 18 + 30 + 14 + 46 + 80 + (tv ? 0 : 40) + 8 + rowsH;
+                const float footH = canContinue ? 54.0f + 16.0f : 0.0f;
+                const float inset = size.y - float(safe.y + safe.h);
+                const float room = bottom - inset - y - rest - footH - 12.0f;
+                padH = std::clamp(room, 150.0f, 340.0f);
+                cardH = rest + padH;
+                if (room >= 150.0f && !subPage) g->compFits = true;
             }
             const float colR = wide ? cL + (cR - cL) * 0.55f : cR;   // the pad's column ends here
             const ImVec2 ca(cL, y), cb(cR, y + cardH);
@@ -1726,7 +1752,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 if (t.selected) audioNow = t.name;
             for (const LinkTrack& t : ls.subs)
                 if (t.selected) subsNow = t.name;
-            if (wide && nLines > 0) {
+            if (nLines > 0) {
                 // sideways: side by side, each a small card (what it is, above what is on)
                 // (two to a row)
                 std::vector<std::tuple<const char*, std::string, int>> chips;
@@ -1818,23 +1844,6 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             y += sz.y + 30;
         }
 
-        // ---- the remote's way to the computer's folders and files: a page of their own
-        if (playingThere && !filesPage) {
-            const float bH = 52.0f;
-            const ImVec2 ba(L, y), bb(R, y + bH);
-            const bool bDown = io.MouseDown[0] && !g->compDrag && g->compGrab == 0 && inRect(io.MouseClickedPos[0], ba, bb) &&
-                               io.MouseDragMaxDistanceSqr[0] < 14 * 14;
-            dl->AddRectFilled(ba, bb, bDown ? kCardHi : kCard, bH * 0.5f);
-            const char* label = T("Files");
-            const float lw = textW(label, 17.0f), bm = (ba.x + bb.x) * 0.5f, bmy = (ba.y + bb.y) * 0.5f;
-            folderIcon(dl, ImVec2(bm - lw * 0.5f - 16, bmy), kTeal);
-            boldText(dl, 17.0f, ImVec2(bm - lw * 0.5f + 6, bmy - 10), kWhite, label);
-            if (tap && inRect(io.MouseClickedPos[0], ba, bb)) {
-                g->compFiles = true;
-                g->compScroll = 0.0f;
-            }
-            y += bH + 22;
-        }
         if (!playingThere || filesPage) {
         // ---- its folders (Movies, Music...): each opens as a page of its own
         const std::vector<LinkFolder::Entry> roots = ls.ok ? sharedFolders(id, now) : std::vector<LinkFolder::Entry>{};

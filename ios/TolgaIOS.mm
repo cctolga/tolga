@@ -222,6 +222,7 @@ struct State {
     bool lengthsRead = false;
     // a computer's page (a screen of its own): scrolling, its track lists, its sliders
     float compScroll = 0.0f, compDragY = 0.0f, compContentH = 0.0f;
+    bool compFits = false;   // the remote is on the screen whole: the page doesn't scroll
     bool compDrag = false;
     int compSub = 0;                  // 0 the page, 1 its sound tracks, 2 its subtitles
     int compGrab = 0;                 // a finger on: 1 the seek bar, 2 the volume, 4 the subtitles' delay
