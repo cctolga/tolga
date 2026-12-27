@@ -528,9 +528,16 @@ void Overlay::endGroup() {
 std::string playlistEntryName(const PlaylistEntry& e) { return displayName(e); }
 
 std::string phoneTrackName(const Track& t) {
-    std::string name = !t.title.empty() ? t.title : languageName(t.lang);
+    // (a title that is only its format, "srt", as a file added may have: no name, so its
+    // language, or its file's name, instead)
+    std::string fmt = t.title;
+    for (char& ch : fmt) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    const bool onlyFormat = fmt == "srt" || fmt == "ass" || fmt == "ssa" || fmt == "vtt" || fmt == "webvtt" || fmt == "sub" ||
+                            fmt == "subrip" || fmt == "mov_text";
+    const std::string title = onlyFormat ? std::string() : t.title;
+    std::string name = !title.empty() ? title : languageName(t.lang);
     if (name.empty()) name = t.external ? fileName(t.externalFile) : TF("Track {}", {std::to_string(t.id)});
-    else if (!t.title.empty() && !languageName(t.lang).empty() && t.title.find(languageName(t.lang)) == std::string::npos)
+    else if (!title.empty() && !languageName(t.lang).empty() && title.find(languageName(t.lang)) == std::string::npos)
         name = languageName(t.lang) + " - " + name;
     if (t.type == "audio" && t.channels == 6) name += " (5.1)";
     if (t.type == "audio" && t.channels == 8) name += " (7.1)";

@@ -30,17 +30,18 @@ inline bool allDigits(const std::string& s, size_t from, size_t to) {
     return true;
 }
 
-// "S01E04", "s1e4", "S01E04E05", "1x04": season and episode
+// "S01E04", "s1e4", "S01E04E05", "s02ep4", "1x04": season and episode
 inline bool episode(const std::string& t, int& season, int& ep) {
     const std::string l = lower(t);
     if (l.size() >= 4 && l[0] == 's') {
         const size_t e = l.find('e', 1);
         if (e != std::string::npos && e > 1 && e <= 3 && allDigits(l, 1, e)) {
-            size_t end = e + 1;
+            const size_t from = e + 1 < l.size() && l[e + 1] == 'p' ? e + 2 : e + 1;   // ("ep4")
+            size_t end = from;
             while (end < l.size() && std::isdigit(static_cast<unsigned char>(l[end]))) ++end;
-            if (end > e + 1 && end - e - 1 <= 3) {
+            if (end > from && end - from <= 3) {
                 season = std::atoi(l.substr(1, e - 1).c_str());
-                ep = std::atoi(l.substr(e + 1, end - e - 1).c_str());
+                ep = std::atoi(l.substr(from, end - from).c_str());
                 return true;
             }
         }

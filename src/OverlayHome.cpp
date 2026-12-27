@@ -145,7 +145,8 @@ void Overlay::drawIdleScreen(OverlayActions& out) {
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         dl->AddRectFilled(ba, bb, hov ? TC(70, 225, 218, 255) : teal, bh * 0.5f);
         iconFolder(dl, {ba.x + 18 + 10, ba.y + bh * 0.5f}, 18, tealInk, false);
-        bold(dl, 15.0f, {ba.x + 18 + 20 + 8, ba.y + (bh - 15.0f) * 0.5f - 1}, tealInk, label);
+        // (dark on turquoise: one draw, not the doubled "heavier" one, which smears there)
+        dl->AddText(font, 15.0f, {ba.x + 18 + 20 + 8, ba.y + (bh - 15.0f) * 0.5f - 1}, tealInk, label);
     }
 
     // ---- the page (it scrolls)

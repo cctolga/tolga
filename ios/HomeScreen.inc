@@ -594,7 +594,8 @@ void drawIdle(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe) {
         const bool down = live && io.MouseDown[0] && inRect(io.MouseClickedPos[0], ba, bb);
         dl->AddRectFilled(ba, bb, down ? IM_COL32(36, 186, 180, 255) : kTeal, bh * 0.5f);
         folderIcon(dl, ImVec2(ba.x + 16 + 11, ba.y + bh * 0.5f), kTealInk);
-        boldText(dl, 16.0f, ImVec2(ba.x + 16 + 22 + 8, ba.y + (bh - 16.0f) * 0.5f - 1), kTealInk, label);
+        // (dark on turquoise: one draw, not the doubled "heavier" one, which smears there)
+        dl->AddText(ImGui::GetFont(), 16.0f, ImVec2(ba.x + 16 + 22 + 8, ba.y + (bh - 16.0f) * 0.5f - 1), kTealInk, label);
         if (live && tapped(ImVec2(ba.x - 4, ba.y - 6), ImVec2(bb.x + 4, bb.y + 6))) {
             g->filesComputer.clear();
             g->panel = 7;
@@ -1474,19 +1475,22 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             // Subtitles: also with none in the film, when the computer can look for some online
             // (a phone's own film played there has none in it, often)
             const bool hasSubs = !ls.subs.empty() || ls.hasSubFind;
+            // its file's name under the title, small (the episode, the release, as it is there)
+            const bool fileLine = !lib.now.name.empty();
+            const float fileH = fileLine ? 18.0f : 0.0f;
             const int nLines = int(ls.audio.size() > 1) + int(hasSubs) + int(hasSpeed) + int(hasSleep);
             const float lineH = wide ? 46.0f : 54.0f;
             float padH, cardH;
             if (wide) {
                 cardH = std::clamp(bottom - y - 14.0f, 290.0f, 520.0f);   // (an iPad: not the whole screen)
                 if (bottom - y - 14.0f >= 290.0f && !subPage) g->compFits = true;
-                padH = cardH - 84.0f - (canContinue ? 58.0f : 0.0f);   // ("Continue" under it)
+                padH = cardH - 84.0f - fileH - (canContinue ? 58.0f : 0.0f);   // ("Continue" under it)
             } else {   // (most of an upright screen's room)
                 // (the pad has the 10 s buttons' room too: they are at its sides now)
                 // the pad takes what the rest leaves: the whole remote on the screen, no scrolling
                 // (a small phone: the pad smaller, down to 150 pt; only below that it scrolls)
-                const float rowsH = float((nLines + 1) / 2) * 52.0f;   // (the tracks: two to a row)
-                const float rest = 18 + 18 + 30 + 14 + 46 + 80 + (tv ? 0 : 40) + 8 + rowsH;
+                const float rowsH = float(nLines <= 3 ? 1 : 2) * 52.0f;   // (the tracks: up to three in a row, four two by two)
+                const float rest = 18 + 18 + 30 + fileH + 14 + 46 + 80 + (tv ? 0 : 40) + 8 + rowsH;
                 const float footH = canContinue ? 54.0f + 16.0f : 0.0f;
                 const float inset = size.y - float(safe.y + safe.h);
                 const float room = bottom - inset - y - rest - footH - 12.0f;
@@ -1501,9 +1505,38 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             dl->AddText(ImGui::GetFont(), 13.0f, ImVec2(cL + 18, cy), kTeal,
                         tv ? TF("Playing on {}", {lib.nowTv}).c_str() : T("Playing on the computer"));
             cy += 18;
-            const std::string title = niceTitle(lib.nowTitle.empty() ? lib.now.name : lib.nowTitle);
+            // (a show's episode as its file's name says it: "Breaking Bad · S01E05"; the title
+            // there may be the show's alone)
+            const CleanTitle fileTitle = cleanTitle(lib.now.name);
+            std::string title;
+            if (fileTitle.season > 0 && fileTitle.episode > 0) {
+                char se[24];
+                std::snprintf(se, sizeof se, "S%02dE%02d", fileTitle.season, fileTitle.episode);
+                title = fileTitle.title + " · " + se;
+            } else {
+                title = niceTitle(lib.nowTitle.empty() ? lib.now.name : lib.nowTitle);
+            }
             boldText(dl, 20.0f, ImVec2(cL + 18, cy + 2), kWhite, fitText(title, 20.0f, colR - cL - 36).c_str());
             cy += 30;
+            if (fileLine) {   // (the whole name, its middle left out when it is long)
+                std::string name = lib.now.name;
+                const float maxW = colR - cL - 36;
+                if (textW(name.c_str(), 12.5f) > maxW) {
+                    std::string head = name, tail = name;
+                    size_t keep = name.size() / 2;
+                    while (keep > 4) {
+                        head = name.substr(0, keep);
+                        tail = name.substr(name.size() - keep);
+                        while (!head.empty() && (static_cast<unsigned char>(head.back()) & 0xC0) == 0x80) head.pop_back();
+                        while (!tail.empty() && (static_cast<unsigned char>(tail.front()) & 0xC0) == 0x80) tail.erase(0, 1);
+                        if (textW((head + "..." + tail).c_str(), 12.5f) <= maxW) break;
+                        --keep;
+                    }
+                    name = head + "..." + tail;
+                }
+                dl->AddText(ImGui::GetFont(), 12.5f, ImVec2(cL + 18, cy - 2), kGrey, name.c_str());
+                cy += fileH;
+            }
             // ---- the touch pad (as the TV's remote has it): a tap plays or pauses, sideways
             // seeks (the computer's picture there over it), up and down is the volume
             {
@@ -1624,7 +1657,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                             const std::string t = (side == 0 ? "-" : "+") + std::to_string(g->padFlashSecs);
                             centeredText(dl, ImVec2(sx, pm.y), IM_COL32(255, 255, 255, std::max(fade, 90)), t.c_str(), 26.0f);
                         } else {
-                            tenIcon(dl, ImVec2(sx, pm.y), 15.0f, hint, side == 1);
+                            tenIcon(dl, ImVec2(sx, pm.y), 19.0f, IM_COL32(255, 255, 255, 150), side == 1);
                         }
                     }
                     if (flashing && g->padFlashKind == 1) {   // (what the tap did: plays, or paused)
@@ -1663,7 +1696,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             // the rest: under the pad (upright), or beside it, in the middle of its height
             const float xL = wide ? colR + 22 : cL + 18, xR = cR - (wide ? 24 : 18);
             if (wide) {
-                const float h = 46 + 74 + (tv ? 0 : 40) + 8 + float((nLines + 1) / 2) * 52;
+                const float h = 46 + 74 + (tv ? 0 : 40) + 8 + float(nLines <= 3 ? 1 : 2) * 52;
                 cy = y + std::max(16.0f, (cardH - h) * 0.5f);
             }
             // the seek bar: a finger on it moves the knob; let go, the computer goes there
@@ -1752,19 +1785,22 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                 if (t.selected) audioNow = t.name;
             for (const LinkTrack& t : ls.subs)
                 if (t.selected) subsNow = t.name;
+            // (on its small card: the language alone; the whole name is in its list)
+            if (const size_t dash = subsNow.find(" - "); dash != std::string::npos && dash > 0) subsNow.erase(dash);
             if (nLines > 0) {
-                // sideways: side by side, each a small card (what it is, above what is on)
-                // (two to a row)
+                // side by side, each a small card (what it is, above what is on): up to three in
+                // one row, evenly; four two by two (no card left alone half a row wide)
                 std::vector<std::tuple<const char*, std::string, int>> chips;
                 if (ls.audio.size() > 1) chips.emplace_back(T("Audio"), audioNow, 1);
                 if (hasSubs) chips.emplace_back(T("Subtitles"), subsNow, 2);
                 if (hasSpeed) chips.emplace_back(T("Speed"), ls.speedText, 3);
                 if (hasSleep) chips.emplace_back(T("Sleep Timer"), sleepNowText(ls), 4);
-                const float gap = 10.0f, cw = chips.size() > 1 ? (xR - xL - gap) * 0.5f : xR - xL;
+                const size_t perRow = chips.size() == 4 ? 2 : chips.size();
+                const float gap = 10.0f, cw = (xR - xL - gap * float(perRow - 1)) / float(perRow);
                 float cx = xL;
                 for (size_t ci = 0; ci < chips.size(); ++ci) {
                     const auto& [label, value, page] = chips[ci];
-                    if (ci > 0 && ci % 2 == 0) {   // (the next row)
+                    if (ci > 0 && ci % perRow == 0) {   // (the next row)
                         cx = xL;
                         cy += 52;
                     }
@@ -1772,7 +1808,7 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
                     const bool down = io.MouseDown[0] && !g->compDrag && g->compGrab == 0 && inRect(io.MouseClickedPos[0], ra, rb) &&
                                       io.MouseDragMaxDistanceSqr[0] < 14 * 14;
                     dl->AddRectFilled(ra, rb, IM_COL32(255, 255, 255, down ? 30 : 14), 12.0f);
-                    dl->AddText(ImGui::GetFont(), 12.0f, ImVec2(cx + 12, cy + 7), kGrey, label);
+                    dl->AddText(ImGui::GetFont(), 12.0f, ImVec2(cx + 12, cy + 7), kGrey, fitText(label, 12.0f, cw - 32).c_str());
                     dl->AddText(ImGui::GetFont(), 15.0f, ImVec2(cx + 12, cy + 23), kWhite, fitText(value, 15.0f, cw - 40).c_str());
                     chevron(dl, ImVec2(cx + cw - 16, cy + 23), 1, 0, kGrey);
                     if (tap && inRect(io.MouseClickedPos[0], ra, rb)) {
@@ -1795,14 +1831,15 @@ void drawComputer(ImDrawList* dl, ImVec2 size, const SDL_Rect& safe, Uint64 now)
             if (canContinue) {
             const float bH = wide ? 48.0f : 54.0f;
             // (sideways: under the pad)
-            const float padFoot = ca.y + 66 + 4 + padH;
+            const float padFoot = ca.y + 66 + fileH + 4 + padH;
             const ImVec2 ba = wide ? ImVec2(cL + 12, padFoot + 10) : ImVec2(L, y), bb = wide ? ImVec2(colR - 4, padFoot + 10 + bH) : ImVec2(R, y + bH);
             const bool bDown = io.MouseDown[0] && !g->compDrag && inRect(io.MouseClickedPos[0], ba, bb);
             dl->AddRectFilled(ba, bb, bDown ? IM_COL32(36, 186, 180, 255) : kTeal, bH * 0.5f);
             const char* label = g->isPad ? T("Continue on This iPad") : T("Continue on This iPhone");
             const float lw = textW(label, 17.0f), bm = (ba.x + bb.x) * 0.5f, bmy = (ba.y + bb.y) * 0.5f;
             phoneIcon(dl, ImVec2(bm - lw * 0.5f - 16, bmy), kTealInk);
-            boldText(dl, 17.0f, ImVec2(bm - lw * 0.5f + 4, bmy - 10), kTealInk, label);
+            // (dark on turquoise: one draw, not the doubled "heavier" one, which smears there)
+            dl->AddText(ImGui::GetFont(), 17.0f, ImVec2(bm - lw * 0.5f + 4, bmy - 10), kTealInk, label);
             if (tap && inRect(io.MouseClickedPos[0], ba, bb)) {
                 if (!ls.paused) g->link->command(id, "toggle", "");
                 // (its sound, subtitles, delays as they are there: applied once loaded here)
