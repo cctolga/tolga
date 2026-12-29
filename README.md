@@ -29,8 +29,13 @@ iPhone and iPad: coming soon to the App Store
 ## Free player, paid casting
 
 - **The player is free and open source** (Apache License 2.0), on the computer and on the iPhone.
-- **Casting to your TV is the paid part:** free for 14 days, then $9.99 once. One license covers
-  AirPlay and Google Cast. On the iPhone it is bought in the app.
+- **Casting to your TV is the paid part:** free for 14 days, then $9.99 once, for AirPlay and
+  Google Cast.
+- **One license is all you need:** the one for the device that sends the movie to the TV.
+  Casting from your computer? Buy it on the computer (one key works on all your Macs and PCs,
+  with a 30-day refund). Casting from your iPhone? Buy it in the iPhone app.
+- **Your iPhone as the computer's remote is free.** Cast from your computer and control it from
+  your iPhone: $9.99 covers it all.
 - **No account, nothing uploaded:** movies go from device to device over your own Wi-Fi.
 
 ## On your TV
