@@ -83,8 +83,8 @@ More in the [user guide](docs/GUIDE.md).
 
 - **Media servers (DLNA/UPnP)** show up by themselves under Network, on the computer and on the
   iPhone: Plex, Jellyfin, Emby, Kodi, minidlna, and the media server of a Synology, QNAP or other
-  NAS. Browse their folders and play; the rest of the folder becomes the playlist, and the movie
-  can go on to the TV like a local one. If yours doesn't show up, turn on its DLNA option (in
+  NAS. Browse their folders and play; the rest of the folder becomes the playlist. On the
+  computer, the movie can go on to the TV like a local one. If yours doesn't show up, turn on its DLNA option (in
   Jellyfin, the DLNA plugin).
 - **Shared folders (SMB)** from a NAS, a Windows PC or a Mac. On the computer, type the address in
   Network (Cmd/Ctrl+K), like `smb://nas/Movies`: the system connects it and asks for the password
