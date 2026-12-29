@@ -589,7 +589,7 @@
       <div class="feature">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>
         <h3>Your media server and NAS</h3>
-        <p>Plex, Jellyfin, Emby and NAS boxes on your network show up by themselves, and shared folders open too. Browse them and play, there or on the TV.</p>
+        <p>Plex, Jellyfin, Emby and NAS media servers (DLNA) show up by themselves, and shared folders (SMB) open on the computer and the iPhone. Browse them and play, there or on the TV.</p>
       </div>
       <div class="feature">
         <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/></svg>
@@ -736,6 +736,9 @@
         <p>Only on a Mac: Linux and Windows PCs can't mirror to an Apple TV at all. And even on a Mac, mirroring sends a recording of your screen: the picture is compressed again, surround sound becomes stereo, and your computer has to keep the movie on screen the whole time. Tolga Player sends the movie file itself, so you get the original picture and 5.1 sound, and you can keep using your computer.</p></details>
       <details><summary>What about VLC or IINA?</summary>
         <p>Both are great players, and Tolga Player runs on mpv, the same engine as IINA. It adds the things you otherwise do by hand: a preview on the seek bar, the next episode with a countdown, subtitles found online, every video remembered with its tracks and settings, and your media server in the same window. It is the same player on Mac, Windows, Linux and iPhone; IINA is Mac only. And neither VLC nor IINA can send a movie to your Apple TV: on a Mac you can mirror your whole screen, on Linux or Windows not even that. Tolga Player sends the movie itself, with every audio track and subtitle.</p></details>
+      <details><summary>Can it play the movies on my NAS, Plex or Jellyfin?</summary>
+        <p>Yes, in two ways. <strong>Media servers</strong> (DLNA: Plex, Jellyfin, Emby, Kodi, and the media server of a Synology, QNAP or other NAS) show up by themselves under Network, on the computer and on the iPhone. Browse their folders and tap a movie: the rest of the folder becomes the playlist, and the movie can go on to the TV like any other. If yours doesn't show up, turn on its DLNA option (in Jellyfin, the DLNA plugin).</p>
+        <p><strong>Shared folders</strong> (SMB: a NAS, or a folder shared from a Windows PC or a Mac) open too. On the computer, type the address in Network (Cmd/Ctrl+K), like <code>smb://nas/Movies</code>; your system connects it and asks for the password itself. On the iPhone, Network &gt; Add Server takes the address and your login, kept only on the phone. The movie plays as it is read, from any point, without being copied to the phone first, as the Files app would.</p></details>
       <details><summary>Are my movies uploaded anywhere?</summary>
         <p>No. Tolga Player sends them straight from your computer or iPhone to your TV, and between your computer and your iPhone, over your home network. There is no account and no cloud.</p></details>
       <details><summary>What happens after the 14 days?</summary>

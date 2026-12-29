@@ -56,6 +56,16 @@ The same window takes an SMB address (`smb://nas/Movies`). The system connects i
 for the password itself: Finder on macOS, the file manager (GVfs) on Linux, Explorer on
 Windows. Tolga then opens the share's folder in the file dialog.
 
+A media server that doesn't show up usually has its DLNA option off: turn it on in the server's
+settings (in Jellyfin, install the DLNA plugin). The computer and the server must be on the same
+network; some routers keep Wi-Fi and wired devices, or a guest network, apart.
+
+On the **iPhone and iPad**, Network lists the same media servers, and **Add Server** opens a shared
+folder: its address (`nas.local`, `192.168.1.20`) and a user name and password (or none, as a
+guest). The login is kept only on the phone, never as part of an address. The app reads the
+share itself (libsmb2), so a movie plays as it is read, from any point; the Files app would copy
+the whole file to the phone first.
+
 ## Open URL
 
 **Open URL...** (Cmd/Ctrl+U) plays a direct link (MP4, MKV...) or a live stream (`.m3u8`).

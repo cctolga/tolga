@@ -72,13 +72,25 @@ the movie back at the same second. If the TV isn't found or the movie stutters, 
   size, color, background and position.
 - Audio: output device, 10-band equalizer, night mode, and Dolby/DTS passthrough to a receiver
   on Windows and Linux.
-- Media servers on your network (Plex, Jellyfin, Emby, Kodi, NAS boxes) and shared folders (SMB).
 - Open URL: direct links, live streams, and YouTube and similar pages through
   [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 - A-B loop, frame stepping, screenshots, picture in picture; every shortcut can be changed.
 - Updates itself (the Microsoft Store build is updated by the Store).
 
 More in the [user guide](docs/GUIDE.md).
+
+## Your NAS and media servers
+
+- **Media servers (DLNA/UPnP)** show up by themselves under Network, on the computer and on the
+  iPhone: Plex, Jellyfin, Emby, Kodi, minidlna, and the media server of a Synology, QNAP or other
+  NAS. Browse their folders and play; the rest of the folder becomes the playlist, and the movie
+  can go on to the TV like a local one. If yours doesn't show up, turn on its DLNA option (in
+  Jellyfin, the DLNA plugin).
+- **Shared folders (SMB)** from a NAS, a Windows PC or a Mac. On the computer, type the address in
+  Network (Cmd/Ctrl+K), like `smb://nas/Movies`: the system connects it and asks for the password
+  (Finder, the Linux file manager, Explorer). On the iPhone, Network > Add Server takes the address
+  and the login, kept only on the phone; a movie plays as it is read, from any point, without
+  being copied to the phone first.
 
 ## Your computer and your iPhone together
 
